@@ -2,7 +2,7 @@
 <!-- Contributors: OpenAI Codex (deleted message author label, #241). -->
 <!-- Contributors: OpenAI Codex (group chat copy from the approved #236 design, #238). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (Unsend's shared copy, from #430's Figma section
-     25, #436). -->
+     25, #436; the group chat's confirmation, #440). -->
 <resources>
     <string name="chat_header_summary">%1$s · %2$s · %3$s</string>
     <plurals name="chat_members">
@@ -30,4 +30,5 @@
     <string name="chat_unsend_offline">You’re offline. Nothing changed.</string>
     <string name="chat_unsend_failed">Couldn’t unsend the message</string>
     <string name="chat_unsend_try_again">Try again</string>
+    <string name="group_chat_unsend_body">Everyone in the group won’t see it any more. It stays in the chat as “This message was deleted”.</string>
 </resources>

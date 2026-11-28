@@ -1,7 +1,8 @@
 // Contributors: OpenAI Codex (group chat UI and Figma avatar colors, #236 and #238).
 // Contributors: OpenAI Codex (neutral deleted author label, #241).
 // Contributors: Claude (Opus 5.5, Anthropic) (the timeline, bubbles and composer moved to
-// ChatComponents.kt, to share them with the one-to-one chat, #431).
+// ChatComponents.kt, to share them with the one-to-one chat, #431; Unsend's menu, confirmation and
+// failure notice, #440).
 package com.polysocial.ui.chat
 
 import androidx.compose.foundation.background
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -71,10 +73,27 @@ internal fun GroupChatRoute(onBack: () -> Unit, viewModel: GroupChatViewModel = 
                 today,
                 viewModel.zone,
                 state.offline,
+                onUnsend = viewModel::askUnsend,
             )
+      }
+      val unsend = state.unsend
+      if (unsend?.stage == ChatUnsend.Stage.OFFLINE || unsend?.stage == ChatUnsend.Stage.FAILED) {
+        UnsendNotice(
+            unsend.stage,
+            viewModel::unsend,
+            viewModel::closeUnsend,
+            Modifier.align(Alignment.BottomCenter).padding(horizontal = 20.dp, vertical = 12.dp),
+        )
       }
     }
     ChatComposer(state.draft, ready != null, viewModel::edit, viewModel::send)
+  }
+  if (state.unsend?.stage == ChatUnsend.Stage.CONFIRMING) {
+    UnsendSheet(
+        stringResource(R.string.group_chat_unsend_body),
+        viewModel::unsend,
+        viewModel::closeUnsend,
+    )
   }
 }
 

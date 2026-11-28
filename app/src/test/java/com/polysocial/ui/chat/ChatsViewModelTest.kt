@@ -1,6 +1,6 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, #364; one-to-one chats in the
 // list, #432; one-to-one chats that don't answer in time, from #521's review; an unsent latest
-// message, #436).
+// message, #436; an unsent group message, #440).
 package com.polysocial.ui.chat
 
 import com.polysocial.model.auth.AuthUser
@@ -417,6 +417,36 @@ class ChatsViewModelTest {
             ),
         ),
         viewModel.oneToOneRows(),
+    )
+  }
+
+  @Test
+  fun unsendingAGroupsLatestMessage_updatesItsRowLive_withoutChangingTheOrder() {
+    val party = groups.seedGroup("party", listOf(ME, "lea"))
+    val climb = groups.seedGroup("climb", listOf(ME, "tom"))
+    messages.seedMessage("party", party.id, "m1", ME, "On my way", NOON)
+    messages.seedMessage("climb", climb.id, "m2", "tom", "See you", NOON.minusSeconds(60))
+    val viewModel = viewModel()
+    runPending()
+
+    assertEquals(
+        UnsendMessageResult.Unsent,
+        runBlocking { messages.unsendMessage("party", party.id, "m1") },
+    )
+    runPending()
+
+    assertEquals(
+        listOf(
+            party.id to
+                LatestMessage(Sender.You, UNSENT_MESSAGE_TEXT, ChatTime.Today(LocalTime.of(12, 0))),
+            climb.id to
+                LatestMessage(
+                    Sender.Named("Tom"),
+                    "See you",
+                    ChatTime.Today(LocalTime.of(11, 59)),
+                ),
+        ),
+        viewModel.rows().map { it.groupId to it.latest },
     )
   }
 
