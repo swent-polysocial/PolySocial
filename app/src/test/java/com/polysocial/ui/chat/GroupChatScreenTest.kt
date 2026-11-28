@@ -1,6 +1,8 @@
 // Contributors: OpenAI Codex (tested chat, stable history and sender names, connectivity, and
 // input with fakes, #238).
 // Contributors: OpenAI Codex (explicit deleted-author rendering regression, #241).
+// Contributors: Claude (Opus 5.5, Anthropic) (Unsend's menu, confirmation, placeholder and
+// failures in the group chat, #440).
 package com.polysocial.ui.chat
 
 import android.content.Context
@@ -9,13 +11,16 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -26,10 +31,13 @@ import com.polysocial.model.chat.FakeMessageRepository
 import com.polysocial.model.chat.MAX_MESSAGE_LENGTH
 import com.polysocial.model.chat.MessageRepository
 import com.polysocial.model.chat.SendMessageResult
+import com.polysocial.model.chat.UnsendMessageResult
+import com.polysocial.model.chat.isUnsent
 import com.polysocial.model.event.FakeEventRepository
 import com.polysocial.model.event.validEvent
 import com.polysocial.model.group.FakeGroupRepository
 import com.polysocial.model.group.GroupRepository
+import com.polysocial.model.group.GroupWriteResult
 import com.polysocial.model.group.MyGroupResult
 import com.polysocial.model.network.FakeNetworkMonitor
 import com.polysocial.model.user.FakePublicProfileRepository
@@ -49,6 +57,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -427,6 +436,206 @@ class GroupChatScreenTest {
     compose.onAllNodesWithText("Test Peer").assertCountEquals(1)
   }
 
+  // ---- Unsend (#440) ----
+
+  /** The peer's message [THEIRS] and the student's [MINE], shown. */
+  private fun showMessages(repository: MessageRepository = messages): GroupChatViewModel {
+    messages.seedMessage(EVENT, group.id, THEIRS, PEER, "Meet at 20:00?", NOW)
+    messages.seedMessage(EVENT, group.id, MINE, ME, "Perfect, see you there!", NOW.plusSeconds(60))
+    return show(repository)
+  }
+
+  private fun longPress(id: String) {
+    compose.onNodeWithTag(ChatUnsendTags.bubble(id)).performTouchInput { longClick() }
+    settle()
+  }
+
+  private fun askToUnsendMine() {
+    longPress(MINE)
+    tap(ChatUnsendTags.MENU)
+  }
+
+  private fun stored(id: String) = messages.messagesOf(EVENT, group.id).single { it.id == id }
+
+  private fun assertPlaceholder(id: String) {
+    compose
+        .onNodeWithTag(ChatUnsendTags.bubble(id))
+        .assertTextEquals(context.getString(R.string.chat_unsent))
+  }
+
+  @Test
+  fun unsendingMyMessage_asksFirst_thenShowsThePlaceholderInPlace() {
+    showMessages()
+
+    longPress(MINE)
+    compose.onNodeWithTag(ChatUnsendTags.MENU).assertIsDisplayed()
+    tap(ChatUnsendTags.MENU)
+    text(R.string.group_chat_unsend_body).assertIsDisplayed()
+    tap(ChatUnsendTags.CONFIRM)
+
+    assertTrue(stored(MINE).isUnsent)
+    compose.onNodeWithText("Perfect, see you there!").assertDoesNotExist()
+    assertPlaceholder(MINE)
+    compose.onNodeWithText("Meet at 20:00?").assertIsDisplayed()
+    compose.onNodeWithTag(ChatUnsendTags.CONFIRM).assertDoesNotExist()
+    compose.onNodeWithTag(ChatUnsendTags.NOTICE).assertDoesNotExist()
+  }
+
+  @Test
+  fun cancellingTheConfirmation_keepsTheMessage() {
+    showMessages()
+    askToUnsendMine()
+
+    tap(ChatUnsendTags.CANCEL)
+
+    assertFalse(stored(MINE).isUnsent)
+    compose.onNodeWithText("Perfect, see you there!").assertIsDisplayed()
+    compose.onNodeWithTag(ChatUnsendTags.CONFIRM).assertDoesNotExist()
+  }
+
+  @Test
+  fun anotherMembersUnsend_showsThePlaceholderLive_andTheirMessagesHaveNoMenu() {
+    showMessages()
+    messages.seedMessage(EVENT, group.id, "m3", PEER, "", NOW.plusSeconds(120))
+    settle()
+    longPress(THEIRS)
+    longPress("m3")
+    compose.onNodeWithTag(ChatUnsendTags.MENU).assertDoesNotExist()
+
+    // The listener already runs for the student, so the peer's unsend reaches it as for every
+    // member.
+    messages.currentUid = PEER
+    assertEquals(
+        UnsendMessageResult.Unsent,
+        runBlocking { messages.unsendMessage(EVENT, group.id, THEIRS) },
+    )
+    settle()
+
+    assertPlaceholder(THEIRS)
+    assertPlaceholder("m3")
+    compose.onNodeWithText("Meet at 20:00?").assertDoesNotExist()
+  }
+
+  @Test
+  fun myUnsentMessage_hasNoMenu() {
+    messages.seedMessage(EVENT, group.id, MINE, ME, "", NOW)
+    val viewModel = show()
+
+    longPress(MINE)
+    viewModel.askUnsend(stored(MINE))
+    settle()
+
+    assertPlaceholder(MINE)
+    compose.onNodeWithTag(ChatUnsendTags.MENU).assertDoesNotExist()
+    compose.onNodeWithTag(ChatUnsendTags.CONFIRM).assertDoesNotExist()
+  }
+
+  @Test
+  fun aMessageStillSending_hasNoMenu() {
+    val finish = CompletableDeferred<Unit>()
+    show(
+        object : MessageRepository by messages {
+          override suspend fun sendMessage(
+              eventId: String,
+              groupId: String,
+              text: String,
+              messageId: String?,
+          ): SendMessageResult {
+            finish.await()
+            return messages.sendMessage(eventId, groupId, text, messageId)
+          }
+        }
+    )
+    enter("On my way")
+    tap(ChatTags.SEND)
+
+    compose.onNodeWithText("On my way").performTouchInput { longClick() }
+    settle()
+
+    compose.onNodeWithTag(ChatUnsendTags.MENU).assertDoesNotExist()
+    finish.complete(Unit)
+    settle()
+  }
+
+  @Test
+  fun anOfflineUnsend_saysNothingChanged_andTryAgainUnsends() {
+    showMessages()
+    messages.online = false
+
+    askToUnsendMine()
+    tap(ChatUnsendTags.CONFIRM)
+
+    text(R.string.chat_unsend_offline).assertIsDisplayed()
+    compose.onNodeWithText("Perfect, see you there!").assertIsDisplayed()
+    messages.online = true
+    tap(ChatUnsendTags.TRY_AGAIN)
+
+    assertTrue(stored(MINE).isUnsent)
+    compose.onNodeWithTag(ChatUnsendTags.NOTICE).assertDoesNotExist()
+  }
+
+  @Test
+  fun aFailedUnsend_keepsTheMessage_withTryAgain() {
+    showMessages()
+    messages.unsendFailure = UnsendMessageResult.UnexpectedError
+
+    askToUnsendMine()
+    tap(ChatUnsendTags.CONFIRM)
+
+    compose.onNodeWithTag(ChatUnsendTags.NOTICE).assertIsDisplayed()
+    text(R.string.chat_unsend_failed).assertIsDisplayed()
+    compose.onNodeWithText("Perfect, see you there!").assertIsDisplayed()
+    assertFalse(stored(MINE).isUnsent)
+    compose.onNodeWithTag(ChatUnsendTags.TRY_AGAIN).assertIsDisplayed()
+  }
+
+  @Test
+  fun leavingTheGroupWhileConfirming_unsendsNothing_andRejoiningGivesUnsendBack() {
+    val viewModel = showMessages()
+    askToUnsendMine()
+
+    assertTrue(runBlocking { groups.leaveGroup(EVENT, group.id) } is GroupWriteResult.Success)
+    settle()
+    viewModel.unsend()
+    settle()
+
+    assertFalse(stored(MINE).isUnsent)
+    assertEquals(null, viewModel.state.value.unsend)
+    viewModel.askUnsend(stored(MINE))
+    settle()
+    assertEquals(null, viewModel.state.value.unsend)
+
+    assertTrue(runBlocking { groups.joinGroup(EVENT, group.id) } is GroupWriteResult.Success)
+    settle()
+    askToUnsendMine()
+    tap(ChatUnsendTags.CONFIRM)
+
+    assertTrue(stored(MINE).isUnsent)
+  }
+
+  @Test
+  fun anotherAccount_cantConfirmTheUnsend() {
+    val viewModel = showMessages()
+    askToUnsendMine()
+
+    auth.user = AuthUser(PEER, "peer@epfl.ch", true)
+    viewModel.unsend()
+    settle()
+
+    assertFalse(stored(MINE).isUnsent)
+    compose.onNodeWithTag(ChatUnsendTags.CONFIRM).assertDoesNotExist()
+  }
+
+  @Test
+  fun anotherMembersMessage_cantBeAskedToUnsend() {
+    val viewModel = showMessages()
+
+    viewModel.askUnsend(stored(THEIRS))
+    settle()
+
+    assertEquals(null, viewModel.state.value.unsend)
+  }
+
   private fun show(
       repository: MessageRepository = messages,
       groupRepository: GroupRepository = groups,
@@ -478,6 +687,8 @@ class GroupChatScreenTest {
     const val ME = "student"
     const val PEER = "peer"
     const val EVENT = "event"
+    const val THEIRS = "theirs"
+    const val MINE = "mine"
     val NOW = Instant.parse("2030-01-01T12:00:00Z")
   }
 }

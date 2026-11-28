@@ -2,14 +2,16 @@
 // and retry state, #238).
 // Contributors: Claude (Opus 5.5, Anthropic) (the draft and today's date moved to ChatDraft.kt, to
 // share them with the one-to-one chat, #431; the history and its first read's timeout moved to
-// ChatHistory.kt, from #520's review).
+// ChatHistory.kt, from #520's review; unsending the student's own messages, #440).
 package com.polysocial.ui.chat
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.polysocial.model.auth.AuthRepository
+import com.polysocial.model.chat.Message
 import com.polysocial.model.chat.MessageRepository
+import com.polysocial.model.chat.isUnsent
 import com.polysocial.model.event.EventRepository
 import com.polysocial.model.group.GroupRepository
 import com.polysocial.model.group.MyGroupResult
@@ -43,11 +45,16 @@ internal data class ChatState(
     val history: ChatHistory = ChatHistory.Loading,
     val draft: ChatDraft = ChatDraft(),
     val offline: Boolean = false,
+    val unsend: ChatUnsend? = null,
 )
 
 /**
  * Holds the route's draft and observes messages while the student belongs to the selected group. An
  * unchanged failed draft keeps its document ID across manual retries.
+ *
+ * While a member, the student can unsend one of their own stored messages that isn't unsent yet,
+ * after confirming ([ChatUnsends], #440); a failure keeps it, with Try again. The placeholder then
+ * comes from the message listener, for every member.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -72,6 +79,7 @@ constructor(
           .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), LocalDate.now(clock))
   private val reads = MutableStateFlow(0)
   private val drafts = ChatDrafts(viewModelScope)
+  private val unsends = ChatUnsends(viewModelScope)
 
   private val history = reads.flatMapLatest { observeHistory(groups) }
 
@@ -81,8 +89,9 @@ constructor(
               history,
               drafts.draft,
               network.observeOnline(),
-          ) { event, history, draft, online ->
-            ChatState(event, history, draft, offline = !online)
+              unsends.unsend,
+          ) { event, history, draft, online, unsend ->
+            ChatState(event, history, draft, offline = !online, unsend = unsend)
           }
           .stateIn(
               viewModelScope,
@@ -99,6 +108,30 @@ constructor(
   internal fun send() {
     if (state.value.history !is ChatHistory.Ready || auth.currentUser()?.uid != myUid) return
     drafts.send { text, id -> messages.sendMessage(eventId, groupId, text, id) }
+  }
+
+  /** Asks to confirm unsending [message], if it is the student's own and can still be unsent. */
+  internal fun askUnsend(message: Message) {
+    if (
+        state.value.history is ChatHistory.Ready && message.senderId == myUid && !message.isUnsent
+    ) {
+      unsends.ask(message.id)
+    }
+  }
+
+  /** Closes Unsend's confirmation or failure notice, keeping the message. */
+  internal fun closeUnsend() = unsends.close()
+
+  /**
+   * Unsends the confirmed message, or tries a failed one again. Once the student is no longer a
+   * member or the account changed, it closes instead: the Security Rules would refuse it.
+   */
+  internal fun unsend() {
+    if (state.value.history !is ChatHistory.Ready || auth.currentUser()?.uid != myUid) {
+      unsends.close()
+      return
+    }
+    unsends.confirm { id -> messages.unsendMessage(eventId, groupId, id) }
   }
 
   /** Share one membership listener, but only restart messages when access itself changes. */

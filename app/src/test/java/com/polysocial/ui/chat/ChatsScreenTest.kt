@@ -1,5 +1,5 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, #364; one-to-one rows and the
-// partly failed note, #432; an unsent latest message, #436).
+// partly failed note, #432; an unsent latest message, #436; in a group chat, #440).
 package com.polysocial.ui.chat
 
 import android.app.Application
@@ -131,6 +131,25 @@ class ChatsScreenTest {
     assertInRow("g1", "3 members")
     assertInRow("g1", "See you")
     assertInRow("g2", "Deleted account: Old")
+  }
+
+  @Test
+  fun aGroupsUnsentLatestMessage_saysItWasDeleted_withoutItsSender() {
+    show(
+        ChatsUiState.Chats(
+            listOf(
+                row("g1", latest = LatestMessage(Sender.Named("Léa"), "", ChatTime.Yesterday)),
+                row("g2", latest = LatestMessage(Sender.You, "", ChatTime.Yesterday)),
+            ),
+            isOffline = false,
+        )
+    )
+
+    assertInRow("g1", "This message was deleted")
+    assertInRow("g1", "Yesterday")
+    assertInRow("g2", "This message was deleted")
+    composeTestRule.onNodeWithText("Léa: ", substring = true).assertDoesNotExist()
+    composeTestRule.onNodeWithText("You: ", substring = true).assertDoesNotExist()
   }
 
   @Test
