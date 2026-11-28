@@ -12,7 +12,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the notice's new date, what a cancelled event and a
 // group's last member leaving delete, and how long a deleted account's messages stay, #382).
 // Contributors: Claude (Opus 5.5, Anthropic) (the notice's date and its one-to-one chat sentences,
-// #433; unsending a one-to-one message, #436).
+// #433; unsending a one-to-one message, #436; and a group chat message, #440).
 // Contributors: Claude (Opus 5.5, Anthropic) (the notice's new date and matching with friends,
 // #497).
 // Contributors: Claude (Opus 5.5, Anthropic) (the notice's new date, for the number going, #407).
@@ -392,6 +392,39 @@ class PrivacyScreenTest {
                 "unsend.",
             "Deleting your account doesn't erase their text; only unsending does.",
         )
+  }
+
+  @Test
+  fun summaryAndNoticeSayWhatUnsendingAGroupMessageErases_andWhileWhoCan() {
+    openFromProfile()
+    rule
+        .onNodeWithText(text(R.string.privacy_chats_body))
+        .performScrollTo()
+        .says(
+            "In your group's chat, you can unsend your own message while you're a member, again " +
+                "if you rejoin",
+            "its text is erased for every member",
+            "copies on other devices, including those of members who have left, may persist " +
+                "until refreshed or cleared",
+        )
+    rule.onNodeWithTag(C.Tag.privacy_full_notice).performScrollTo().performClick()
+    rule
+        .onNodeWithTag(C.Tag.privacy_notice_chats)
+        .performScrollTo()
+        .says(
+            "While you are a member of a group, you can unsend your own messages in its chat, " +
+                "also earlier ones after you rejoin",
+            "unsending erases the text for every member",
+            "the message stays in the chat as \"This message was deleted\", with its sender " +
+                "and send time",
+            "Copies on other devices, including those of members who have left, may persist " +
+                "until refreshed or cleared",
+            "what others already read or copied can't be taken back",
+            "While you are out of the group, or once it is deleted, you can no longer unsend " +
+                "there.",
+            "Deleting your account doesn't erase a group message's text; only unsending does.",
+        )
+    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 28 November 2026")
   }
 
   @Test
