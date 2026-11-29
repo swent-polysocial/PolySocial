@@ -6,6 +6,7 @@
 // out, after review, #230); Claude Opus 5.5 (the cache-only read, #368 review); Konstantinos
 // Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (the username read, #448).
+// Contributors: Claude (Opus 5.5, Anthropic) (following one public profile, #552).
 package com.polysocial.model.user
 
 import com.google.android.gms.tasks.TaskCompletionSource
@@ -13,16 +14,22 @@ import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.EventListener
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.SnapshotMetadata
 import com.google.firebase.firestore.Source
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -74,11 +81,20 @@ class FirestorePublicProfileRepositoryTest {
   /** What Firestore throws when it is used after being shut down: not a FirebaseException. */
   private fun terminated() = IllegalStateException("The client has already been terminated")
 
-  /** A stored `publicProfiles/[id]` document with [fields], or a missing one when null. */
-  private fun snapshot(id: String = "u1", fields: Map<String, Any?>? = storedFields) =
+  /**
+   * A stored `publicProfiles/[id]` document with [fields], or a missing one when null, read from
+   * the cache when [fromCache].
+   */
+  private fun snapshot(
+      id: String = "u1",
+      fields: Map<String, Any?>? = storedFields,
+      fromCache: Boolean = false,
+  ) =
       mockk<DocumentSnapshot> {
         every { this@mockk.id } returns id
         every { exists() } returns (fields != null)
+        every { metadata } returns
+            mockk<SnapshotMetadata> { every { isFromCache } returns fromCache }
         every { getString(any()) } answers { fields?.get(firstArg()) as String? }
         every { this@mockk.get(any<String>()) } answers { fields?.get(firstArg()) }
       }
@@ -461,5 +477,107 @@ class FirestorePublicProfileRepositoryTest {
 
     assertTrue(call.isCancelled)
     assertEquals(null, result)
+  }
+
+  // ---- observePublicProfile (#552) ----
+
+  private val registration = mockk<ListenerRegistration>(relaxed = true)
+  private val listener = slot<EventListener<DocumentSnapshot>>()
+
+  private fun stubListener() {
+    every { ref.addSnapshotListener(capture(listener)) } returns registration
+  }
+
+  @Test
+  fun observePublicProfile_emitsTheProfileAndEachChange_andRemovesTheListenerWhenCancelled() =
+      runTest {
+        stubListener()
+        val results = mutableListOf<PublicProfileResult>()
+        val collecting =
+            launch(UnconfinedTestDispatcher(testScheduler)) {
+              repository.observePublicProfile("u1").toList(results)
+            }
+
+        listener.captured.onEvent(snapshot(), null)
+        listener.captured.onEvent(snapshot(fields = storedFields + ("section" to "MA")), null)
+
+        assertEquals(
+            listOf(
+                PublicProfileResult.Found(profile),
+                PublicProfileResult.Found(profile.copy(section = "MA")),
+            ),
+            results,
+        )
+        // By UID only, as the rules require: never a query on the collection.
+        verify { profiles.document("u1") }
+        verify(exactly = 0) { profiles.get() }
+        collecting.cancel()
+        collecting.join()
+        verify(exactly = 1) { registration.remove() }
+      }
+
+  @Test
+  fun observePublicProfile_aMissingDocument_isNotFoundFromTheServer_butUnknownFromTheCache() =
+      runTest {
+        stubListener()
+        val results = mutableListOf<PublicProfileResult>()
+        val collecting =
+            launch(UnconfinedTestDispatcher(testScheduler)) {
+              repository.observePublicProfile("u1").toList(results)
+            }
+
+        listener.captured.onEvent(snapshot(fields = null, fromCache = true), null)
+        listener.captured.onEvent(snapshot(fields = null), null)
+        listener.captured.onEvent(snapshot(fields = storedFields - "section"), null)
+
+        assertEquals(
+            listOf(
+                PublicProfileResult.NetworkError,
+                PublicProfileResult.NotFound,
+                PublicProfileResult.UnexpectedError,
+            ),
+            results,
+        )
+        // None of these ends the listener.
+        assertTrue(collecting.isActive)
+        collecting.cancel()
+      }
+
+  @Test
+  fun observePublicProfile_aListenerFailure_emitsItsKindAndEnds() = runTest {
+    for ((failure, expected) in
+        listOf(
+            offline() to PublicProfileResult.NetworkError,
+            denied() to PublicProfileResult.UnexpectedError,
+        )) {
+      stubListener()
+      val results = mutableListOf<PublicProfileResult>()
+      val collecting =
+          launch(UnconfinedTestDispatcher(testScheduler)) {
+            repository.observePublicProfile("u1").toList(results)
+          }
+
+      listener.captured.onEvent(null, failure)
+
+      assertEquals(listOf(expected), results)
+      assertTrue(collecting.isCompleted)
+    }
+  }
+
+  @Test
+  fun observePublicProfile_aNullSnapshotOrAFailureToStart_isAnUnexpectedErrorThatEnds() = runTest {
+    stubListener()
+    val results = mutableListOf<PublicProfileResult>()
+    launch(UnconfinedTestDispatcher(testScheduler)) {
+      repository.observePublicProfile("u1").toList(results)
+    }
+    listener.captured.onEvent(null, null)
+
+    every { ref.addSnapshotListener(any()) } throws terminated()
+
+    assertEquals(
+        listOf(PublicProfileResult.UnexpectedError, PublicProfileResult.UnexpectedError),
+        results + repository.observePublicProfile("u1").toList(),
+    )
   }
 }

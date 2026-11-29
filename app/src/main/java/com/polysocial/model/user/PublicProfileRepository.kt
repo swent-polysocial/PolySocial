@@ -5,8 +5,11 @@
 // cache-only read, #368 review); Konstantinos Perdikeas (directed, reviewed and owns it).
 // Contributors: OpenAI Codex (6.2 Sol, high; shared bounded profile lookup, #360 review).
 // Contributors: Claude (Opus 5.5, Anthropic) (the username field, #448).
+// Contributors: Claude (Opus 5.5, Anthropic) (following one public profile, #552).
 package com.polysocial.model.user
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -102,6 +105,18 @@ interface PublicProfileRepository {
    */
   suspend fun getCachedPublicProfile(uid: String): PublicProfileResult =
       PublicProfileResult.NetworkError
+
+  /**
+   * Follows the public profile of [uid] (#552): emits it, then again each time it changes, also
+   * after the student's own edit on this device. It reads that one document, as the Security Rules
+   * require, from the offline cache while offline, where a document the cache doesn't hold is a
+   * [PublicProfileResult.NetworkError] that doesn't end the flow. A listener failure emits
+   * [PublicProfileResult.NetworkError] or [PublicProfileResult.UnexpectedError] and ends the flow;
+   * it never throws. A repository that can't listen emits one [getPublicProfile].
+   */
+  fun observePublicProfile(uid: String): Flow<PublicProfileResult> = flow {
+    emit(getPublicProfile(uid))
+  }
 
   /**
    * The public profiles of [uids] (duplicates count once), one document read per UID, in parallel:

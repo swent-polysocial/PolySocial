@@ -1,6 +1,7 @@
 // Contributors: Claude (the shared failure reporting, moved here from
 // FirestoreUserProfileRepository
 // to share it with FirestorePublicProfileRepository, #229).
+// Contributors: Claude (Opus 5.5, Anthropic) (the offline check shared with a listener, #552).
 package com.polysocial.model.user
 
 import com.google.firebase.FirebaseException
@@ -27,5 +28,5 @@ internal suspend fun <T> reportFailures(offline: T, failed: T, call: suspend () 
       failed
     }
 
-private fun FirebaseException.isOffline(): Boolean =
+internal fun FirebaseException.isOffline(): Boolean =
     this is FirebaseFirestoreException && code == FirebaseFirestoreException.Code.UNAVAILABLE

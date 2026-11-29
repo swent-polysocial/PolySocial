@@ -5,6 +5,7 @@
 // left out after review, #230); Claude Opus 5.5 (the cache-only read, #368 review); Konstantinos
 // Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (the username copied and read, #448).
+// Contributors: Claude (Opus 5.5, Anthropic) (following one public profile, #552).
 package com.polysocial.model.user
 
 import com.google.android.gms.tasks.Task
@@ -12,9 +13,16 @@ import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.tasks.await
 
 /** Firestore collection holding the public profiles, one document per student's Auth UID. */
@@ -39,6 +47,43 @@ class FirestorePublicProfileRepository(private val database: () -> FirebaseFires
   /** Firestore's offline cache only; a document it doesn't hold fails with UNAVAILABLE. */
   override suspend fun getCachedPublicProfile(uid: String): PublicProfileResult =
       read(uid) { it.get(Source.CACHE) }
+
+  /**
+   * A snapshot listener on `publicProfiles/[uid]`. Like the other repositories' listeners, the flow
+   * is conflated, and a listener error or an unexpected exception ends it with a failure instead of
+   * throwing.
+   */
+  override fun observePublicProfile(uid: String): Flow<PublicProfileResult> = callbackFlow {
+    fun fail(result: PublicProfileResult) {
+      trySend(result)
+      close()
+    }
+    // Nothing in this try suspends, so it can't catch the collector's cancellation, and
+    // awaitClose still ends a cancelled collection.
+    val registration =
+        try {
+          collection.document(uid).addSnapshotListener { snapshot, failure ->
+            when {
+              failure != null ->
+                  fail(
+                      if (failure.isOffline()) PublicProfileResult.NetworkError
+                      else PublicProfileResult.UnexpectedError
+                  )
+              snapshot == null -> fail(PublicProfileResult.UnexpectedError)
+              else -> trySend(snapshot.toPublicProfileResult())
+            }
+          }
+        } catch (e: Exception) {
+          fail(PublicProfileResult.UnexpectedError)
+          null
+        }
+    awaitClose { registration?.remove() }
+  }
+      .buffer(Channel.CONFLATED)
+      .catch { failure ->
+        if (failure is CancellationException) throw failure
+        emit(PublicProfileResult.UnexpectedError)
+      }
 
   /** Reads `publicProfiles/[uid]` with [get]: from the server or cache, or from the cache only. */
   private suspend fun read(
@@ -86,6 +131,20 @@ internal fun UserProfile.toPublicProfileDocument(username: String?): Map<String,
         "year" to year,
         "interests" to orderedInterests(interests),
     ) + toProfileDetailsDocument() + listOfNotNull(username?.let { USERNAME_FIELD to it })
+
+/**
+ * What a listener's snapshot says: offline, a document the cache doesn't hold may still exist on
+ * the server, so only the server confirms a missing one.
+ */
+private fun DocumentSnapshot.toPublicProfileResult(): PublicProfileResult =
+    when {
+      !exists() ->
+          if (metadata.isFromCache) PublicProfileResult.NetworkError
+          else PublicProfileResult.NotFound
+      else ->
+          toPublicProfile()?.let { PublicProfileResult.Found(it) }
+              ?: PublicProfileResult.UnexpectedError
+    }
 
 /**
  * The public profile in this document, or `null` if a field is missing or stored with the wrong
