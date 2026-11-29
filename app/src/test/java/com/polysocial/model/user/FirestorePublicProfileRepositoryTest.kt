@@ -580,4 +580,22 @@ class FirestorePublicProfileRepositoryTest {
         results + repository.observePublicProfile("u1").toList(),
     )
   }
+
+  @Test
+  fun observePublicProfile_aSnapshotThatCantBeRead_isAnUnexpectedErrorThatEnds() = runTest {
+    stubListener()
+    val unreadable = snapshot()
+    every { unreadable.exists() } throws IllegalStateException("The client has been terminated")
+    val results = mutableListOf<PublicProfileResult>()
+    val collecting =
+        launch(UnconfinedTestDispatcher(testScheduler)) {
+          repository.observePublicProfile("u1").toList(results)
+        }
+
+    // Thrown on Firestore's callback thread, it would crash the app.
+    listener.captured.onEvent(unreadable, null)
+
+    assertEquals(listOf(PublicProfileResult.UnexpectedError), results)
+    assertTrue(collecting.isCompleted)
+  }
 }
