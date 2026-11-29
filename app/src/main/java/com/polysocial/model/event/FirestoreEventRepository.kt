@@ -360,11 +360,10 @@ class FirestoreEventRepository(
           if (network.isOnline()) emit(Unit)
         }
       }
-      val found =
-          merge(reconnections, onlineRetries)
-              .map { viewerSection(user.uid) }
-              .firstOrNull { it != null }
-      found?.let { emit(Viewer.SignedIn(it)) }
+      merge(reconnections, onlineRetries)
+          .map { viewerSection(user.uid) }
+          .firstOrNull { it != null }
+          ?.let { emit(Viewer.SignedIn(it)) }
     }
     emitAll(
         publicProfiles.observePublicProfile(user.uid).mapNotNull { result ->
