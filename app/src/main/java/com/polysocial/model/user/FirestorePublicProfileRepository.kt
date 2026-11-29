@@ -13,7 +13,6 @@ import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
@@ -22,7 +21,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.tasks.await
 
 /** Firestore collection holding the public profiles, one document per student's Auth UID. */
@@ -50,8 +48,8 @@ class FirestorePublicProfileRepository(private val database: () -> FirebaseFires
 
   /**
    * A snapshot listener on `publicProfiles/[uid]`. Like the other repositories' listeners, the flow
-   * is conflated, and a listener error or an unexpected exception ends it with a failure instead of
-   * throwing.
+   * is conflated, and a listener error, a snapshot that can't be read, or an unexpected exception
+   * while starting ends it with a failure instead of throwing.
    */
   override fun observePublicProfile(uid: String): Flow<PublicProfileResult> = callbackFlow {
     fun fail(result: PublicProfileResult) {
@@ -70,7 +68,13 @@ class FirestorePublicProfileRepository(private val database: () -> FirebaseFires
                       else PublicProfileResult.UnexpectedError
                   )
               snapshot == null -> fail(PublicProfileResult.UnexpectedError)
-              else -> trySend(snapshot.toPublicProfileResult())
+              else ->
+                  try {
+                    trySend(snapshot.toPublicProfileResult())
+                  } catch (e: Exception) {
+                    // Thrown here, it would crash the app on Firestore's callback thread.
+                    fail(PublicProfileResult.UnexpectedError)
+                  }
             }
           }
         } catch (e: Exception) {
@@ -80,10 +84,6 @@ class FirestorePublicProfileRepository(private val database: () -> FirebaseFires
     awaitClose { registration?.remove() }
   }
       .buffer(Channel.CONFLATED)
-      .catch { failure ->
-        if (failure is CancellationException) throw failure
-        emit(PublicProfileResult.UnexpectedError)
-      }
 
   /** Reads `publicProfiles/[uid]` with [get]: from the server or cache, or from the cache only. */
   private suspend fun read(
