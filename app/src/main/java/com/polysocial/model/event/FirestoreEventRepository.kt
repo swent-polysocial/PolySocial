@@ -9,6 +9,7 @@
 // with the SDK's default attempts, #373).
 // Contributors: Claude (Sonnet 5.5, Anthropic) (the upcoming events open to the student's section,
 // #369).
+// Contributors: Claude (Opus 5.5, Anthropic) (the student's section followed live, #552).
 package com.polysocial.model.event
 
 import com.google.firebase.FirebaseException
@@ -43,12 +44,15 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.tasks.await
@@ -294,8 +298,10 @@ class FirestoreEventRepository(
    * start), or who is offline without a cached one, gets only the events open to every section,
    * which the rules accept without it; when the section becomes available later (the device comes
    * back online), the query is rebuilt with it and the same flow goes on, so the events open to
-   * that section appear instead of staying missing behind a successful result. The window is read
-   * once when collection starts. This needs the composite indexes in
+   * that section appear instead of staying missing behind a successful result. Once known, the
+   * section is followed live (#552): when the student changes it, the query is rebuilt the same
+   * way, so the map and the Events list don't keep the old section's events until a restart. The
+   * window is read once when collection starts. This needs the composite indexes in
    * `firebase/firestore/firestore.indexes.json`. See [listenToEvents] for how it emits and fails.
    */
   @OptIn(ExperimentalCoroutinesApi::class)
@@ -330,6 +336,13 @@ class FirestoreEventRepository(
    * start (a profile saved before #229). The lookup is bounded with a cache fallback (see
    * [viewerSection]). A student with no public profile at all costs a few reads at startup and one
    * per reconnection, which is cheap.
+   *
+   * Once the section is known, it follows [PublicProfileRepository.observePublicProfile] (#552), so
+   * a change of section rebuilds the query; each distinct section is emitted once, so the listener
+   * isn't restarted when the profile changes otherwise. That costs one read when it starts and one
+   * per change of the student's own public profile. Only a profile it reads changes the section: a
+   * missing or unreadable one keeps the last known section, and a failed listener ends only the
+   * following, not the events.
    */
   private fun viewerSectionsFlow(): Flow<Viewer> = flow {
     val user = auth.currentUser()
@@ -347,12 +360,19 @@ class FirestoreEventRepository(
           if (network.isOnline()) emit(Unit)
         }
       }
-      merge(reconnections, onlineRetries)
-          .map { viewerSection(user.uid) }
-          .firstOrNull { it != null }
-          ?.let { emit(Viewer.SignedIn(it)) }
+      val found =
+          merge(reconnections, onlineRetries)
+              .map { viewerSection(user.uid) }
+              .firstOrNull { it != null }
+      found?.let { emit(Viewer.SignedIn(it)) }
     }
+    emitAll(
+        publicProfiles.observePublicProfile(user.uid).mapNotNull { result ->
+          (result as? PublicProfileResult.Found)?.let { Viewer.SignedIn(it.profile.section) }
+        }
+    )
   }
+      .distinctUntilChanged()
 
   /** The upcoming events query for [section] (null is the open-to-all query). */
   private fun upcomingListener(section: String?, windowDays: Int): Flow<PublicEventsResult> =

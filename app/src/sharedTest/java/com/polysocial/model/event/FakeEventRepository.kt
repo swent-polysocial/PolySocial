@@ -6,6 +6,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) added co-organizer changes to this fake, #370, and
 // read the registrations from a FakeRegistrationRepository, #370 review.
 // Contributors: Claude (Sonnet 5.5, Anthropic) (events restricted to sections, #369).
+// Contributors: Claude (Opus 5.5, Anthropic) (the section followed live, #552).
 package com.polysocial.model.event
 
 import java.time.Instant
@@ -87,9 +88,14 @@ class FakeEventRepository(
    * The signed-in student's section, which decides the events restricted to sections that
    * [getUpcomingPublicEvents] and [getEvent] show them (#369). Null, the default, is a student whose
    * section can't be read: only the events open to every section. An organizer reads their event
-   * whatever their section, like the Security Rules.
+   * whatever their section, like the Security Rules. Changing it makes [getUpcomingPublicEvents]
+   * emit again, like the repository following the student's section live (#552).
    */
   var viewerSection: String? = null
+    set(value) {
+      field = value
+      changes.value++
+    }
 
   /** The `fromCache` flag the event flows report, to simulate being offline. */
   var readFromCache = false

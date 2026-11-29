@@ -1,6 +1,7 @@
 // Contributors: OpenAI Codex (map stream, day labels, selection and privacy regression tests
 // for #50; optional location test dependency and lifecycle-safe setup for #51).
 // Contributors: Claude (the association names dependency, #128).
+// Contributors: Claude (Opus 5.5, Anthropic) (a change of section followed live, #552).
 package com.polysocial.ui.map
 
 import com.polysocial.model.association.FakeAssociationNames
@@ -234,6 +235,35 @@ class MapViewModelTest {
             RepositoryMapEventSource(repository).observeEvents().first(),
         )
       }
+
+  @Test
+  fun aChangeOfSection_showsTheNewSectionsEvents_withoutANewViewModel() {
+    // A student in MA, then in IN: the map must follow without a restart (#552).
+    val repository =
+        FakeEventRepository().apply {
+          viewerSection = "MA"
+          seed(
+              event.copy(id = "in-only", allowedSections = listOf("IN")),
+              event.copy(id = "ma-only", allowedSections = listOf("MA")),
+              event.copy(id = "everyone"),
+          )
+        }
+    val map =
+        MapViewModel(
+            RepositoryMapEventSource(repository),
+            FakeLocationService(),
+            MAP_TEST_CLOCK,
+            FakeAssociationNames(),
+        )
+    fun shown() = map.uiState.value.events.map { it.id }.toSet()
+    mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle()
+    assertEquals(setOf("ma-only", "everyone"), shown())
+
+    repository.viewerSection = "IN"
+    mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(setOf("in-only", "everyone"), shown())
+  }
 
   @Test
   fun retryCancelsPreviousSourceCollection() {

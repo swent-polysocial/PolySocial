@@ -8,6 +8,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) tested saving co-organizer changes, #370.
 // Contributors: Claude (Opus 5.5, Anthropic) (a new event's attendee count, organizer writes with
 // the SDK's default attempts, #373).
+// Contributors: Claude (Opus 5.5, Anthropic) (the student's section followed live, #552).
 package com.polysocial.model.event
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -53,6 +54,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -454,6 +456,9 @@ class FirestoreEventRepositoryTest {
     override suspend fun getCachedPublicProfile(uid: String) =
         cached?.let { PublicProfileResult.Found(it) } ?: PublicProfileResult.NetworkError
 
+    /** A listener offline is served from the cache. */
+    override fun observePublicProfile(uid: String) = flow { emit(getCachedPublicProfile(uid)) }
+
     override suspend fun getPublicProfiles(uids: Collection<String>) =
         PublicProfilesResult.NetworkError
   }
@@ -554,6 +559,116 @@ class FirestoreEventRepositoryTest {
 
     assertEquals(1, filters.size)
     verify(exactly = 0) { registration.remove() }
+    collecting.cancel()
+  }
+
+  // Following the section live (#552)
+
+  /** The query filter for a student in [section]: public, in the window, open to [section]. */
+  private fun upcomingFilterFor(section: String) =
+      Filter.and(
+          Filter.equalTo("isPrivate", false),
+          Filter.greaterThanOrEqualTo("startTime", windowStart),
+          Filter.lessThan("startTime", windowEnd),
+          Filter.or(
+              Filter.equalTo("allowedSections", emptyList<String>()),
+              Filter.arrayContains("allowedSections", section),
+          ),
+      )
+
+  @Test
+  fun upcomingEvents_aSectionChangedWhileCollecting_rebuildsTheQueryOnTheSameFlow() = runTest {
+    stubEveryPublicEventsQuery()
+    val results = mutableListOf<PublicEventsResult>()
+    val collecting =
+        launch(UnconfinedTestDispatcher(testScheduler)) {
+          repository.getUpcomingPublicEvents().toList(results)
+        }
+    listener.captured.onEvent(snapshot(), null)
+
+    // The student moves to MA in Edit profile, which writes their public profile.
+    publicProfiles.update("creator", inSection.copy(section = "MA"))
+
+    assertEquals(listOf(upcomingFilterFor("IN"), upcomingFilterFor("MA")), filters)
+    verify(exactly = 1) { registration.remove() }
+    assertTrue(collecting.isActive)
+    listener.captured.onEvent(snapshot(document("e1", stored.toFirestoreMap())), null)
+    assertEquals(1, (results.last() as PublicEventsResult.Events).events.size)
+    collecting.cancel()
+  }
+
+  @Test
+  fun upcomingEvents_aProfileChangeThatKeepsTheSection_doesNotRestartTheListener() = runTest {
+    stubEveryPublicEventsQuery()
+    val collecting =
+        launch(UnconfinedTestDispatcher(testScheduler)) {
+          repository.getUpcomingPublicEvents().collect {}
+        }
+
+    publicProfiles.update("creator", inSection.copy(displayName = "Renamed"))
+
+    assertEquals(1, filters.size)
+    verify(exactly = 0) { registration.remove() }
+    collecting.cancel()
+  }
+
+  @Test
+  fun upcomingEvents_aProfileThatCantBeReadAnyMore_keepsTheLastSection() = runTest {
+    stubEveryPublicEventsQuery()
+    val collecting =
+        launch(UnconfinedTestDispatcher(testScheduler)) {
+          repository.getUpcomingPublicEvents().collect {}
+        }
+
+    publicProfiles.update("creator", null)
+
+    assertEquals(1, filters.size)
+    verify(exactly = 0) { registration.remove() }
+    collecting.cancel()
+  }
+
+  @Test
+  fun upcomingEvents_aFailedProfileListener_keepsTheEvents() = runTest {
+    stubEveryPublicEventsQuery()
+    val results = mutableListOf<PublicEventsResult>()
+    val collecting =
+        launch(UnconfinedTestDispatcher(testScheduler)) {
+          repository.getUpcomingPublicEvents().toList(results)
+        }
+
+    // The profile listener fails and ends.
+    publicProfiles.failure = FakePublicProfileRepository.Failure.Unexpected
+    publicProfiles.update("creator", inSection.copy(section = "MA"))
+
+    assertTrue(collecting.isActive)
+    listener.captured.onEvent(snapshot(document("e1", stored.toFirestoreMap())), null)
+    assertEquals(1, (results.last() as PublicEventsResult.Events).events.size)
+    // It isn't followed any more, and the events listener stays as it was.
+    publicProfiles.failure = null
+    publicProfiles.update("creator", inSection.copy(section = "MA"))
+    assertEquals(1, filters.size)
+    verify(exactly = 0) { registration.remove() }
+    collecting.cancel()
+  }
+
+  @Test
+  fun upcomingEvents_aSectionFoundAfterTheStartupRepair_isFollowedToo() = runTest {
+    val students = FakePublicProfileRepository()
+    stubEveryPublicEventsQuery()
+    val collecting =
+        launch(UnconfinedTestDispatcher(testScheduler)) {
+          repositoryWith(students, FakeNetworkMonitor(online = true))
+              .getUpcomingPublicEvents()
+              .collect {}
+        }
+    students.profiles["creator"] = inSection
+    advanceTimeBy(3_000L)
+    assertEquals(2, filters.size)
+
+    students.update("creator", inSection.copy(section = "MA"))
+
+    assertEquals(3, filters.size)
+    assertEquals(upcomingFilterFor("MA"), filters.last())
     collecting.cancel()
   }
 
