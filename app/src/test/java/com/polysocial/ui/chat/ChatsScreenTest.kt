@@ -3,13 +3,18 @@
 package com.polysocial.ui.chat
 
 import android.app.Application
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.polysocial.model.event.EventCategory
 import com.polysocial.resources.C
@@ -32,9 +37,10 @@ class ChatsScreenTest {
 
   private val opened = mutableListOf<Pair<String, String>>()
   private val openedPairs = mutableListOf<String>()
+  private val deletedForMe = mutableListOf<String>()
   private var retries = 0
 
-  private fun show(state: ChatsUiState) {
+  private fun show(state: ChatsUiState, withDeleteForMe: Boolean = true) {
     composeTestRule.setContent {
       PolySocialTheme {
         ChatsScreen(
@@ -42,6 +48,7 @@ class ChatsScreenTest {
             onOpenChat = { e, g -> opened += e to g },
             onRetry = { retries++ },
             onOpenOneToOneChat = { openedPairs += it },
+            onDeleteForMe = if (withDeleteForMe) ({ deletedForMe += it }) else null,
         )
       }
     }
@@ -318,5 +325,80 @@ class ChatsScreenTest {
     show(ChatsUiState.Chats(listOf(row("g1")), isOffline = false))
 
     composeTestRule.onNodeWithTag(ChatsTags.PARTLY_FAILED).assertDoesNotExist()
+  }
+
+  // ---- Delete for me (#438, Figma "Delete for me · row action") ----
+
+  private val hasLongClick = SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick)
+
+  @Test
+  fun aLongPressOnAOneToOneRow_offersDeleteForMe_forADeletedAccountAndAnUnnamedFriendToo() {
+    show(
+        ChatsUiState.Chats(
+            listOf(
+                pairRow("lea~me", ChatListFriend.Named("Léa Martin"), Sender.You, "On my way"),
+                pairRow("gone~me", ChatListFriend.Deleted, Sender.Unknown, "Bye"),
+                pairRow("x~me", ChatListFriend.Unavailable, Sender.Unknown, "Hi"),
+            ),
+            isOffline = false,
+        )
+    )
+
+    for (pairId in listOf("lea~me", "gone~me", "x~me")) {
+      composeTestRule.onNodeWithTag(ChatsTags.oneToOneRow(pairId)).performTouchInput { longClick() }
+      composeTestRule
+          .onNodeWithTag(ChatsTags.DELETE_FOR_ME)
+          .assertIsDisplayed()
+          .assert(hasText("Delete for me"))
+          .performClick()
+      composeTestRule.onNodeWithTag(ChatsTags.DELETE_FOR_ME).assertDoesNotExist()
+    }
+
+    assertEquals(listOf("lea~me", "gone~me", "x~me"), deletedForMe)
+    assertEquals(emptyList<String>(), openedPairs)
+  }
+
+  @Test
+  fun deleteForMe_isNamedForAccessibility_onOneToOneRowsOnly() {
+    show(
+        ChatsUiState.Chats(
+            listOf(
+                pairRow("lea~me", ChatListFriend.Named("Léa Martin"), Sender.You, "On my way"),
+                row("g1"),
+            ),
+            isOffline = false,
+        )
+    )
+
+    composeTestRule
+        .onNodeWithTag(ChatsTags.oneToOneRow("lea~me"))
+        .assert(
+            SemanticsMatcher("long click labelled Delete for me") {
+              it.config.getOrNull(SemanticsActions.OnLongClick)?.label == "Delete for me"
+            }
+        )
+    val group = composeTestRule.onNodeWithTag(ChatsTags.row("party", "g1"))
+    group.assert(hasLongClick.not())
+    group.performTouchInput { longClick() }
+    composeTestRule.onNodeWithTag(ChatsTags.DELETE_FOR_ME).assertDoesNotExist()
+    assertEquals(emptyList<String>(), deletedForMe)
+  }
+
+  @Test
+  fun withoutDeleteForMe_noRowHasTheMenu_andALongPressOpensTheChat() {
+    show(
+        ChatsUiState.Chats(
+            listOf(pairRow("lea~me", ChatListFriend.Named("Léa Martin"), Sender.You, "Hi")),
+            isOffline = false,
+        ),
+        withDeleteForMe = false,
+    )
+
+    val lea = composeTestRule.onNodeWithTag(ChatsTags.oneToOneRow("lea~me"))
+    lea.assert(hasLongClick.not())
+    // As before the menu, a long press is then only a tap.
+    lea.performTouchInput { longClick() }
+    composeTestRule.onNodeWithTag(ChatsTags.DELETE_FOR_ME).assertDoesNotExist()
+    assertEquals(listOf("lea~me"), openedPairs)
   }
 }
