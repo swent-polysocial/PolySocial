@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (preserve concurrent profile edits, #449).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; profile visibility and bio for #446 under
 // Lucas Pinto Ricardo’s supervision and approval).
 // Contributors: OpenAI Codex (refresh Firestore and handle blocked cache access, #156).
@@ -77,7 +78,10 @@ class FirestoreUserProfileRepository(private val database: () -> FirebaseFiresto
         if (created) CreateProfileResult.Created else CreateProfileResult.AlreadyExists
       }
 
-  override suspend fun updateProfile(profile: UserProfile): UpdateProfileResult =
+  override suspend fun updateProfile(
+      profile: UserProfile,
+      original: UserProfile?,
+  ): UpdateProfileResult =
       reportFailures(UpdateProfileResult.NetworkError, UpdateProfileResult.UnexpectedError) {
         profile.requireValidBio()
         val ref = document(profile.uid)
@@ -86,16 +90,26 @@ class FirestoreUserProfileRepository(private val database: () -> FirebaseFiresto
                   val stored = transaction.get(ref)
                   if (!stored.exists()) false
                   else {
+                    val edited =
+                        if (original == null) profile
+                        else {
+                          require(original.uid == profile.uid)
+                          val latest = requireNotNull(stored.toUserProfile())
+                          require(
+                              latest.accountType == AccountType.STUDENT && latest.uid == profile.uid
+                          )
+                          latest.applyEdits(original, profile)
+                        }
                     transaction.update(
                         ref,
-                        profile.toEditableFields() + profile.detailsUpdate(stored),
+                        edited.toEditableFields() + edited.detailsUpdate(stored),
                     )
                     // Also writes one a student saved before #229 lacks. The stored username is
                     // kept: it isn't an editable field.
                     if (stored.getString("accountType") != AccountType.ASSOCIATION.value)
                         transaction.set(
                             publicDocument(profile.uid),
-                            profile.toPublicProfileDocument(stored.get(USERNAME_FIELD) as? String),
+                            edited.toPublicProfileDocument(stored.get(USERNAME_FIELD) as? String),
                         )
                     true
                   }
@@ -129,6 +143,20 @@ class FirestoreUserProfileRepository(private val database: () -> FirebaseFiresto
             .await()
       }
 }
+
+/** Apply only changes made in this form to the latest transaction snapshot. */
+private fun UserProfile.applyEdits(original: UserProfile, edited: UserProfile): UserProfile =
+    copy(
+        displayName =
+            if (edited.displayName != original.displayName) edited.displayName else displayName,
+        section = if (edited.section != original.section) edited.section else section,
+        year = if (edited.year != original.year) edited.year else year,
+        interests = if (edited.interests != original.interests) edited.interests else interests,
+        bio = if (edited.bio != original.bio) edited.bio else bio,
+        profileVisibility =
+            if (edited.profileVisibility != original.profileVisibility) edited.profileVisibility
+            else profileVisibility,
+    )
 
 /** The fields of a new `users/{uid}` document. `isAssociationVerified` is never written here. */
 private fun UserProfile.toNewDocument(): Map<String, Any> =

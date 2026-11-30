@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (optional bio and retryable saves, #449).
 // Contributors: OpenAI Codex (student profile editing and retryable saves, #235).
 package com.polysocial.ui.profile
 
@@ -6,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.polysocial.model.auth.AuthRepository
 import com.polysocial.model.user.AccountType
 import com.polysocial.model.user.INTERESTS
+import com.polysocial.model.user.MAX_PROFILE_BIO_LENGTH
 import com.polysocial.model.user.ProfileResult
 import com.polysocial.model.user.SECTIONS
 import com.polysocial.model.user.UpdateProfileResult
@@ -32,6 +34,7 @@ sealed interface EditProfileState {
       val section: String = original.section,
       val year: String = original.year,
       val interests: Set<String> = original.interests,
+      val bio: String = original.bio.orEmpty(),
       val saving: Boolean = false,
       val failure: Failure? = null,
       val saved: Boolean = false,
@@ -44,7 +47,10 @@ sealed interface EditProfileState {
 
     val changed
       get() =
-          section != original.section || year != original.year || interests != original.interests
+          section != original.section ||
+              year != original.year ||
+              interests != original.interests ||
+              bio != original.bio.orEmpty()
   }
 
   enum class Failure {
@@ -54,7 +60,7 @@ sealed interface EditProfileState {
 }
 
 /**
- * Edits only section, year and interests on the signed-in student's existing profile. The
+ * Edits study details, interests and bio on the signed-in student's existing profile. The
  * repository writes the private and public copies together. Each visit is scoped to its navigation
  * entry; a different account can never save the previous account's form. Missing or failed reads
  * offer Retry and Back, and a failed write retains the form for an explicit retry.
@@ -95,9 +101,25 @@ constructor(
         }
   }
 
+  fun bio(value: String) {
+    if (value.length <= MAX_PROFILE_BIO_LENGTH) edit { it.copy(bio = value) }
+  }
+
   fun save() {
     val form = state.value as? EditProfileState.Editing ?: return
     if (form.locked || !form.valid || !form.changed) return
+    persist(
+        form,
+        form.original.copy(
+            section = form.section,
+            year = form.year,
+            interests = form.interests,
+            bio = form.bio.ifEmpty { null },
+        ),
+    )
+  }
+
+  private fun persist(form: EditProfileState.Editing, edited: UserProfile) {
     if (!sameAccount()) {
       state.value = form.copy(failure = EditProfileState.Failure.UNEXPECTED)
       return
@@ -106,13 +128,7 @@ constructor(
     viewModelScope.launch {
       val result =
           try {
-            profiles.updateProfile(
-                form.original.copy(
-                    section = form.section,
-                    year = form.year,
-                    interests = form.interests,
-                )
-            )
+            profiles.updateProfile(edited, form.original)
           } catch (cancelled: CancellationException) {
             state.value = form
             throw cancelled

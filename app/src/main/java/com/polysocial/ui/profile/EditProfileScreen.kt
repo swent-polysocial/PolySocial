@@ -1,38 +1,53 @@
+// Contributors: OpenAI Codex (bio field, counter and visibility hint, #449).
 // Contributors: OpenAI Codex (profile editor reusing setup fields and chips, #235).
 // Contributors: Claude (Sonnet 5.5, Anthropic) (its own screen tag now the pencil is gone, #495).
 package com.polysocial.ui.profile
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.polysocial.R
 import com.polysocial.model.user.INTERESTS
+import com.polysocial.model.user.MAX_PROFILE_BIO_LENGTH
 import com.polysocial.model.user.SECTIONS
 import com.polysocial.model.user.YEARS
 import com.polysocial.ui.common.ErrorBanner
 import com.polysocial.ui.common.ErrorState
+import com.polysocial.ui.common.FieldLabel
 import com.polysocial.ui.common.LoadingState
 import com.polysocial.ui.common.PrimaryButton
 import com.polysocial.ui.theme.Bg
+import com.polysocial.ui.theme.Border
+import com.polysocial.ui.theme.Ink
 import com.polysocial.ui.theme.Ink2
+import com.polysocial.ui.theme.Surface
 
 object EditProfileTags {
   const val SCREEN = "edit_profile_screen"
   const val BACK = "edit_profile_back"
   const val SECTION = "edit_profile_section"
   const val YEAR = "edit_profile_year"
+  const val BIO = "edit_profile_bio"
+  const val BIO_COUNTER = "edit_profile_bio_counter"
+  const val BIO_HINT = "edit_profile_bio_hint"
   const val SAVE = "edit_profile_save"
   const val ERROR = "edit_profile_error"
 
@@ -64,6 +79,7 @@ fun EditProfileRoute(onBack: () -> Unit, viewModel: EditProfileViewModel = hiltV
       viewModel::year,
       viewModel::toggleInterest,
       viewModel::save,
+      viewModel::bio,
   )
 }
 
@@ -78,6 +94,7 @@ fun EditProfileScreen(
     onYear: (String) -> Unit,
     onInterest: (String) -> Unit,
     onSave: () -> Unit,
+    onBio: (String) -> Unit,
 ) {
   val form = state as? EditProfileState.Editing
   val locked = form?.locked == true
@@ -131,6 +148,8 @@ fun EditProfileScreen(
               )
             }
             Spacer(Modifier.height(24.dp))
+            BioField(state.bio, onBio, !locked)
+            Spacer(Modifier.height(16.dp))
             Text(
                 stringResource(R.string.profile_interests_title),
                 style = MaterialTheme.typography.titleSmall,
@@ -168,7 +187,8 @@ fun EditProfileScreen(
             }
             PrimaryButton(
                 stringResource(
-                    if (state.failure == null) R.string.edit_profile_save else R.string.retry
+                    if (state.failure == null) R.string.edit_profile_save
+                    else R.string.edit_profile_try_again
                 ),
                 enabled = !locked && state.valid && state.changed,
                 tag = EditProfileTags.SAVE,
@@ -178,5 +198,43 @@ fun EditProfileScreen(
             Spacer(Modifier.height(28.dp))
           }
     }
+  }
+}
+
+@Composable
+private fun BioField(value: String, onChange: (String) -> Unit, enabled: Boolean) {
+  val label = stringResource(R.string.edit_profile_bio)
+  val shape = RoundedCornerShape(12.dp)
+  FieldLabel(R.string.edit_profile_bio)
+  Spacer(Modifier.height(6.dp))
+  BasicTextField(
+      value = value,
+      onValueChange = onChange,
+      enabled = enabled,
+      textStyle = MaterialTheme.typography.bodyMedium.copy(color = Ink),
+      cursorBrush = SolidColor(Ink),
+      modifier =
+          Modifier.fillMaxWidth()
+              .heightIn(min = 74.dp)
+              .background(Surface, shape)
+              .border(1.dp, Border, shape)
+              .padding(12.dp)
+              .semantics { contentDescription = label }
+              .testTag(EditProfileTags.BIO),
+  )
+  Spacer(Modifier.height(12.dp))
+  Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Text(
+        stringResource(R.string.edit_profile_bio_hint),
+        Modifier.weight(1f).testTag(EditProfileTags.BIO_HINT),
+        color = Ink2,
+        style = MaterialTheme.typography.bodySmall,
+    )
+    Text(
+        stringResource(R.string.edit_profile_bio_count, value.length, MAX_PROFILE_BIO_LENGTH),
+        Modifier.testTag(EditProfileTags.BIO_COUNTER),
+        color = Ink2,
+        style = MaterialTheme.typography.bodySmall,
+    )
   }
 }

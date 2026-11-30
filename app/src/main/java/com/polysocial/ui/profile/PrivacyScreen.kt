@@ -1,4 +1,5 @@
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared student UI primitives, #475).
+// Contributors: OpenAI Codex (student-only visibility controls within Privacy and data, #449).
 // Contributors: OpenAI Codex (Profile privacy entry, dated offline notice, Figma UI and contact,
 // #103).
 // Contributors: OpenAI Codex (offline group and chat collection/access notice, #241).
@@ -62,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.polysocial.R
+import com.polysocial.model.user.ProfileVisibility
 import com.polysocial.resources.C
 import com.polysocial.ui.common.screenTextStyle
 import com.polysocial.ui.theme.AccentText
@@ -85,10 +87,10 @@ fun ProfilePrivacyEntry(onOpenPrivacy: () -> Unit, modifier: Modifier = Modifier
 }
 
 /**
- * Navigation boundary for the privacy screen. The notice needs no backend or device access; Delete
- * account opens its sheet (#207). Once this device is cleared and signed out, [onSessionEnded]
- * leaves the app for Welcome, told whether the server confirmed the deletion (false after a lost
- * session).
+ * Navigation boundary for the privacy screen. Its notice works offline; [student] enables the
+ * audience editor in the same ViewModel. Delete account opens its sheet (#207). Once this device is
+ * cleared and signed out, [onSessionEnded] leaves the app for Welcome, told whether the server
+ * confirmed the deletion (false after a lost session).
  */
 @Composable
 fun PrivacyRoute(
@@ -97,7 +99,9 @@ fun PrivacyRoute(
     onSessionEnded: (accountDeleted: Boolean) -> Unit,
     viewModel: PrivacyViewModel = hiltViewModel(),
     deleteViewModel: DeleteAccountViewModel = hiltViewModel(),
+    student: Boolean = false,
 ) {
+  LaunchedEffect(student) { viewModel.enableVisibility(student) }
   val state by viewModel.uiState.collectAsStateWithLifecycle()
   val deleteState by deleteViewModel.uiState.collectAsStateWithLifecycle()
   val ended by rememberUpdatedState(onSessionEnded)
@@ -129,6 +133,8 @@ fun PrivacyRoute(
       viewModel::onUnavailableAction,
       viewModel::onMessageDismissed,
       deleteViewModel::request,
+      onVisibilityRetry = viewModel::retryVisibility,
+      onVisibilityChoice = viewModel::setVisibility,
   )
   if (deleteState.step != DeleteAccountStep.Hidden) {
     DeleteAccountSheet(deleteState, state.contactMessage, actions)
@@ -136,8 +142,8 @@ fun PrivacyRoute(
 }
 
 /**
- * Notice summary with unavailable actions that do not change consent or collect any new data, and
- * the Delete account entry ([onDeleteAccount]).
+ * Notice summary, the student-only audience editor, unavailable export/matching actions, and the
+ * Delete account entry ([onDeleteAccount]).
  */
 @Composable
 fun PrivacyScreen(
@@ -148,6 +154,8 @@ fun PrivacyScreen(
     onMessageDismissed: () -> Unit,
     onDeleteAccount: () -> Unit,
     modifier: Modifier = Modifier,
+    onVisibilityRetry: () -> Unit = {},
+    onVisibilityChoice: (ProfileVisibility) -> Unit = {},
 ) {
   val unavailable = stringResource(R.string.privacy_unavailable)
   val matchingLabel = stringResource(R.string.privacy_matching)
@@ -162,6 +170,8 @@ fun PrivacyScreen(
     Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
       PrivacyHeader(R.string.privacy_title, C.Tag.privacy_heading, onBack)
       Column(Modifier.padding(horizontal = 20.dp)) {
+        if (state.visibility != ProfileVisibilityState.Hidden)
+            ProfileVisibilitySettings(state.visibility, onVisibilityRetry, onVisibilityChoice)
         Text(
             stringResource(R.string.privacy_summary),
             style = screenTextStyle(13, 16.4f, FontWeight.Bold),

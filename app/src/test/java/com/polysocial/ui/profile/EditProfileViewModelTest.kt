@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (preserve concurrent profile edits, #449).
 // Contributors: OpenAI Codex (tests for editing section, year and interests and recovering from
 // repository failures, #235).
 package com.polysocial.ui.profile
@@ -6,6 +7,7 @@ import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.user.AccountType
 import com.polysocial.model.user.FakeUserProfileRepository
+import com.polysocial.model.user.MAX_PROFILE_BIO_LENGTH
 import com.polysocial.model.user.ProfileResult
 import com.polysocial.model.user.UpdateProfileResult
 import com.polysocial.model.user.UserProfile
@@ -72,6 +74,7 @@ class EditProfileViewModelTest {
         listOf(profile.copy(section = "EL", year = "MA1", interests = setOf("cinema"))),
         profiles.updatedProfiles,
     )
+    assertEquals(listOf(profile), profiles.updateOriginals)
     assertTrue(vm.form().saved)
   }
 
@@ -82,6 +85,28 @@ class EditProfileViewModelTest {
     settle()
 
     assertTrue(profiles.updatedProfiles.isEmpty())
+  }
+
+  @Test
+  fun existingBioCanBeClearedAndResaved() {
+    profiles.getProfileResult = ProfileResult.Found(profile.copy(bio = "Old bio"))
+    val vm = viewModel()
+    assertEquals("Old bio", vm.form().bio)
+    vm.bio("")
+    vm.save()
+    settle()
+    assertEquals(profile, profiles.updatedProfiles.single())
+  }
+
+  @Test
+  fun bioAtTheLimitIsAcceptedAndLongerInputLeavesTheValidDraft() {
+    val vm = viewModel()
+    val limit = "x".repeat(MAX_PROFILE_BIO_LENGTH)
+    vm.bio(limit)
+    vm.bio(limit + "x")
+    vm.save()
+    settle()
+    assertEquals(limit, profiles.updatedProfiles.single().bio)
   }
 
   @Test
@@ -131,9 +156,12 @@ class EditProfileViewModelTest {
     var writeFails = true
     val repository =
         object : UserProfileRepository by profiles {
-          override suspend fun updateProfile(profile: UserProfile): UpdateProfileResult {
+          override suspend fun updateProfile(
+              profile: UserProfile,
+              original: UserProfile?,
+          ): UpdateProfileResult {
             if (writeFails) error("Simulated repository failure")
-            return profiles.updateProfile(profile)
+            return profiles.updateProfile(profile, original)
           }
         }
     val vm = viewModel(repository)
@@ -157,8 +185,10 @@ class EditProfileViewModelTest {
   fun aCancelledWrite_unlocksTheFormAndKeepsTheEdits() {
     val repository =
         object : UserProfileRepository by profiles {
-          override suspend fun updateProfile(profile: UserProfile): UpdateProfileResult =
-              throw CancellationException("Simulated cancelled write")
+          override suspend fun updateProfile(
+              profile: UserProfile,
+              original: UserProfile?,
+          ): UpdateProfileResult = throw CancellationException("Simulated cancelled write")
         }
     val vm = viewModel(repository)
     vm.year("BA4")

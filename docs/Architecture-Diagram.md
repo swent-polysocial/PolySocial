@@ -9,6 +9,7 @@
 <!-- Contributors: OpenAI Codex (GPT-6.2 Sol, high; #447 under Lucas Pinto Ricardo’s supervision and approval). -->
 <!-- Contributors: Claude Opus 5.5 (your own row opens My profile, #501); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 <!-- Contributors: OpenAI Codex (GPT-6.2 Sol, high; documented the location path for #469 under Lucas Pinto Ricardo’s supervision and approval). -->
+<!-- Contributors: OpenAI Codex (profile edit concurrency and visibility controls, #449). -->
 <!-- Contributors: OpenAI Codex (GPT-6.2 Sol, high; documented #446 under Lucas Pinto Ricardo’s supervision and approval). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the check-in window, venue check and repository contract built, #467; the Firestore repository, location rules and TTL policy built, #467). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the entrance code's storage and rules built, #468). -->
@@ -736,6 +737,7 @@ flowchart TB
   - **Never by email:** nobody is looked up by email, which the public profile never holds.
 - **Account deletion** (decision 15): `deleteAccount` deletes the `usernames/{name}` document in the profile transaction (built, #448), so the name is free at once and a retry never finds the profile gone with its name still held, then the photo file after it. Deleting the friendships (#338) fires the trigger, which removes the student from each friend's list and empties their own.
 - **Offline:** a profile and its friends list show from the cache; changing the visibility, bio, photo or username is refused offline with Try again, like the friends actions.
+- **Visibility and bio editing (#449):** Privacy & data shows both friends-list audiences as radio choices and keeps the last confirmed choice selected until a save succeeds. Edit profile has an optional bio and 150-character counter, with its visibility explained alongside it. The bio appears on the shared student profile card at either setting. Both forms pass the originally displayed profile to `updateProfile`, which applies only changed fields to the latest transaction snapshot; an open bio editor cannot reverse a concurrent change to private.
 
 ### 3.10 Check-in at the venue (Product Backlog, decided in #374)
 

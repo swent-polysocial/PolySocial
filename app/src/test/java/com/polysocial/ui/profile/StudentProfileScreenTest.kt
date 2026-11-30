@@ -1,4 +1,5 @@
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared student UI primitives, #475).
+// Contributors: OpenAI Codex (bio visibility and absent bio coverage, #449).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; #450 under Lucas Pinto Ricardo's supervision and
 // approval).
 // Contributors: Claude Opus 5.5 (wrote these tests, #368); Konstantinos Perdikeas (directed,
@@ -26,6 +27,7 @@ import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.polysocial.R
+import com.polysocial.model.user.ProfileVisibility
 import com.polysocial.model.user.PublicProfile
 import com.polysocial.resources.C
 import com.polysocial.ui.friend.FriendActionError
@@ -68,6 +70,25 @@ class StudentProfileScreenTest {
     compose.onNodeWithText(string(R.string.interest_sports)).assertIsDisplayed()
     compose.onAllNodesWithTag(C.Tag.error_state).assertCountEquals(0)
     compose.onAllNodesWithTag(C.Tag.loading_state).assertCountEquals(0)
+    compose.onNodeWithTag(C.Tag.student_profile_bio).assertDoesNotExist()
+  }
+
+  @Test
+  fun bioStaysVisibleWhenTheProfileBecomesPrivate() {
+    var profile by
+        mutableStateOf(
+            lea.copy(bio = "Hiking and board games", profileVisibility = ProfileVisibility.PUBLIC)
+        )
+    compose.setContent {
+      PolySocialTheme {
+        StudentProfileScreen(StudentProfileUiState.Found(profile), onBack = {}, onRetry = {})
+      }
+    }
+    compose.onNodeWithTag(C.Tag.student_profile_bio).assertTextEquals("Hiking and board games")
+    compose.runOnIdle { profile = profile.copy(profileVisibility = ProfileVisibility.PRIVATE) }
+    compose.onNodeWithTag(C.Tag.student_profile_bio).assertTextEquals("Hiking and board games")
+    compose.runOnIdle { profile = profile.copy(bio = "") }
+    compose.onNodeWithTag(C.Tag.student_profile_bio).assertDoesNotExist()
   }
 
   @Test

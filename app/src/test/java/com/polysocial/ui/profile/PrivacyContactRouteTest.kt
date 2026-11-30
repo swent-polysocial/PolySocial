@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (explicit student audience dependencies, #449).
 // Contributors: OpenAI Codex (configured privacy contact through the default Android wiring, #103).
 package com.polysocial.ui.profile
 
@@ -15,7 +16,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.polysocial.R
+import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.privacy.PrivacyModule
+import com.polysocial.model.user.FakeUserProfileRepository
 import com.polysocial.resources.C
 import com.polysocial.ui.theme.PolySocialTheme
 import io.mockk.every
@@ -59,6 +62,8 @@ class PrivacyContactRouteTest {
         PrivacyViewModel(
             PrivacyModule.contactEmail(context),
             PrivacyModule.contactLauncher(context),
+            auth = FakeAuthRepository(),
+            profiles = FakeUserProfileRepository(),
         )
     rule.setContent { PolySocialTheme { FullPrivacyNoticeRoute(onBack = {}, viewModel = model) } }
   }

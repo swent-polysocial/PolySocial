@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (preserve concurrent profile edits, #449).
 // Contributors: Claude Opus 5.5 (test fake for app-start routing, #32; create and update, and a
 // create gate for the profile step, #34); Claude (the public profile repair, #291).
 package com.polysocial.model.user
@@ -35,6 +36,9 @@ class FakeUserProfileRepository(
   /** The profiles passed to [updateProfile], in call order. */
   val updatedProfiles = mutableListOf<UserProfile>()
 
+  /** The original form snapshots passed to [updateProfile], in call order. */
+  val updateOriginals = mutableListOf<UserProfile?>()
+
   /** The UIDs passed to [ensurePublicProfile], in call order. */
   val ensuredUids = mutableListOf<String>()
 
@@ -55,8 +59,9 @@ class FakeUserProfileRepository(
     return createProfileResult
   }
 
-  override suspend fun updateProfile(profile: UserProfile): UpdateProfileResult {
+  override suspend fun updateProfile(profile: UserProfile, original: UserProfile?): UpdateProfileResult {
     updatedProfiles += profile
+    updateOriginals += original
     return updateProfileResult
   }
 
