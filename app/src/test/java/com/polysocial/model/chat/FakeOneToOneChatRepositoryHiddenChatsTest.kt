@@ -92,6 +92,31 @@ class FakeOneToOneChatRepositoryHiddenChatsTest {
   }
 
   @Test
+  fun observeHiddenChats_keepsTheStudentItStartedWith_andOtherStudentsMarkersChangeNothing() =
+      runTest {
+        repository.seedHiddenChat(PAIR, AT_10)
+        val results = mutableListOf<HiddenChatsResult>()
+        val collecting =
+            launch(UnconfinedTestDispatcher(testScheduler)) {
+              repository.observeHiddenChats().toList(results)
+            }
+
+        // Like a listener on Alice's own markers: Bob's never reach it, even once he signs in.
+        repository.seedHiddenChat(PAIR, AT_11, uid = BOB)
+        repository.currentUid = BOB
+        repository.seedHiddenChat("bob~carol", AT_11)
+        collecting.cancel()
+
+        assertEquals(
+            listOf(
+                HiddenChatsResult.Loading,
+                HiddenChatsResult.Success(mapOf(PAIR to AT_10), fromCache = false),
+            ),
+            results,
+        )
+      }
+
+  @Test
   fun observeHiddenChats_withNobodySignedIn_isUnexpected() = runTest {
     repository.currentUid = null
 
@@ -136,6 +161,24 @@ class FakeOneToOneChatRepositoryHiddenChatsTest {
     // The transaction reads the marker first: one already that far is answered without a write.
     repository.seedHiddenChat(PAIR, AT_11)
     assertEquals(HideChatResult.Hidden, repository.hideChat(PAIR, AT_10))
+  }
+
+  @Test
+  fun hideChat_aMarkerAlreadyAtThatTime_isHidden_evenForAChatThatDoesNotExist() = runTest {
+    // As in Firestore: nothing is written, so no rule checks the chat.
+    repository.seedHiddenChat(PAIR, AT_10)
+
+    assertEquals(HideChatResult.Hidden, repository.hideChat(PAIR, AT_10))
+    assertEquals(AT_10, repository.hiddenUpToOf(PAIR))
+  }
+
+  @Test
+  fun hideChat_offline_isANetworkError_beforeASetFailure() = runTest {
+    repository.seedChat(PAIR)
+    repository.online = false
+    repository.hideFailure = HideChatResult.UnexpectedError
+
+    assertEquals(HideChatResult.NetworkError, repository.hideChat(PAIR, AT_10))
   }
 
   @Test
