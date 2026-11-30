@@ -1,0 +1,282 @@
+// Contributors: OpenAI Codex (one-to-one chat end-to-end scenario and fixtures, #434).
+package com.polysocial.endtoend
+
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.polysocial.MainActivity
+import com.polysocial.R
+import com.polysocial.auth.MemoryVerificationStore
+import com.polysocial.model.account.AccountDeletionModule
+import com.polysocial.model.account.AccountDeletionRepository
+import com.polysocial.model.account.FakeAccountDeletionRepository
+import com.polysocial.model.association.AssociationModule
+import com.polysocial.model.association.AssociationRepository
+import com.polysocial.model.association.FakeAssociationRepository
+import com.polysocial.model.auth.AssociationSignupStore
+import com.polysocial.model.auth.AuthModule
+import com.polysocial.model.auth.AuthRepository
+import com.polysocial.model.auth.AuthSessionSource
+import com.polysocial.model.auth.AuthUser
+import com.polysocial.model.auth.EmptyAssociationSignupStore
+import com.polysocial.model.auth.FakeAuthRepository
+import com.polysocial.model.auth.FakeAuthSessionSource
+import com.polysocial.model.auth.VerificationClock
+import com.polysocial.model.auth.VerificationStore
+import com.polysocial.model.chat.FakeMessageRepository
+import com.polysocial.model.chat.FakeOneToOneChatRepository
+import com.polysocial.model.chat.MessageModule
+import com.polysocial.model.chat.MessageRepository
+import com.polysocial.model.chat.OneToOneChatModule
+import com.polysocial.model.chat.OneToOneChatRepository
+import com.polysocial.model.checkin.CheckInModule
+import com.polysocial.model.checkin.CheckInRepository
+import com.polysocial.model.checkin.FakeCheckInRepository
+import com.polysocial.model.event.EventModule
+import com.polysocial.model.event.EventRepository
+import com.polysocial.model.event.FakeEventRepository
+import com.polysocial.model.firebase.CacheClearResult
+import com.polysocial.model.firebase.FakeSessionGuard
+import com.polysocial.model.firebase.FakeSessionOwnerStore
+import com.polysocial.model.firebase.FirebaseModule
+import com.polysocial.model.firebase.SessionCache
+import com.polysocial.model.firebase.SessionGuard
+import com.polysocial.model.firebase.SessionOwnerStore
+import com.polysocial.model.friend.FakeFriendRepository
+import com.polysocial.model.friend.FriendModule
+import com.polysocial.model.friend.FriendRepository
+import com.polysocial.model.friend.friendshipId
+import com.polysocial.model.geocoding.FakeGeocodingService
+import com.polysocial.model.geocoding.GeocodingModule
+import com.polysocial.model.geocoding.GeocodingService
+import com.polysocial.model.group.FakeGroupRepository
+import com.polysocial.model.group.GroupModule
+import com.polysocial.model.group.GroupRepository
+import com.polysocial.model.location.FakeLocationService
+import com.polysocial.model.location.LocationModule
+import com.polysocial.model.location.LocationService
+import com.polysocial.model.network.FakeNetworkMonitor
+import com.polysocial.model.network.NetworkModule
+import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.registration.FakeRegistrationRepository
+import com.polysocial.model.registration.RegistrationModule
+import com.polysocial.model.registration.RegistrationRepository
+import com.polysocial.model.reminder.FakeReminderScheduler
+import com.polysocial.model.reminder.ReminderModule
+import com.polysocial.model.reminder.ReminderScheduler
+import com.polysocial.model.time.ClockModule
+import com.polysocial.model.user.FakeProfileFriendsRepository
+import com.polysocial.model.user.FakePublicProfileRepository
+import com.polysocial.model.user.FakeUserProfileRepository
+import com.polysocial.model.user.FakeUsernameRepository
+import com.polysocial.model.user.ProfileFriendsModule
+import com.polysocial.model.user.ProfileFriendsRepository
+import com.polysocial.model.user.ProfileResult
+import com.polysocial.model.user.PublicProfile
+import com.polysocial.model.user.PublicProfileModule
+import com.polysocial.model.user.PublicProfileRepository
+import com.polysocial.model.user.UserProfile
+import com.polysocial.model.user.UserProfileModule
+import com.polysocial.model.user.UserProfileRepository
+import com.polysocial.model.user.UsernameModule
+import com.polysocial.model.user.UsernameRepository
+import com.polysocial.typeText
+import com.polysocial.ui.chat.ChatTags
+import com.polysocial.ui.chat.ChatUnsendTags
+import com.polysocial.ui.chat.ChatsTags
+import com.polysocial.ui.chat.OneToOneChatTags
+import com.polysocial.ui.friend.FriendsTags
+import com.polysocial.ui.navigation.Tab
+import dagger.hilt.android.testing.BindValue
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import dagger.hilt.android.testing.UninstallModules
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Drives the real activity from Friends to a chat and checks its history after removal. */
+@HiltAndroidTest
+@UninstallModules(
+    AccountDeletionModule::class,
+    AssociationModule::class,
+    AuthModule::class,
+    CheckInModule::class,
+    ClockModule::class,
+    EventModule::class,
+    FirebaseModule::class,
+    FriendModule::class,
+    GeocodingModule::class,
+    GroupModule::class,
+    LocationModule::class,
+    MessageModule::class,
+    NetworkModule::class,
+    OneToOneChatModule::class,
+    ProfileFriendsModule::class,
+    PublicProfileModule::class,
+    RegistrationModule::class,
+    ReminderModule::class,
+    UserProfileModule::class,
+    UsernameModule::class,
+)
+@RunWith(AndroidJUnit4::class)
+class FriendChatEndToEndTest {
+  private val fakeFriends =
+      FakeFriendRepository(currentUid = UID).apply { seedAcceptedFriendship(UID, PEER.uid) }
+
+  @BindValue @JvmField val friends: FriendRepository = fakeFriends
+  @BindValue
+  @JvmField
+  val chats: OneToOneChatRepository =
+      FakeOneToOneChatRepository(currentUid = UID).apply { friendshipOf = fakeFriends::friendship }
+
+  @BindValue
+  @JvmField
+  val auth: AuthRepository =
+      FakeAuthRepository(AuthUser(UID, EMAIL, isEmailVerified = true, displayName = NAME))
+  @BindValue
+  @JvmField
+  val profiles: UserProfileRepository =
+      FakeUserProfileRepository(
+          getProfileResult = ProfileResult.Found(UserProfile(UID, EMAIL, NAME, "IN", "BA3"))
+      )
+  @BindValue
+  @JvmField
+  val publicProfiles: PublicProfileRepository =
+      FakePublicProfileRepository(mutableMapOf(PEER.uid to PEER))
+  @BindValue @JvmField val messages: MessageRepository = FakeMessageRepository(currentUid = UID)
+  @BindValue
+  @JvmField
+  val events: EventRepository = FakeEventRepository(currentUid = UID, now = NOW)
+  @BindValue @JvmField val groups: GroupRepository = FakeGroupRepository(currentUid = UID)
+  @BindValue
+  @JvmField
+  val registrations: RegistrationRepository = FakeRegistrationRepository(currentUid = UID)
+  @BindValue @JvmField val associations: AssociationRepository = FakeAssociationRepository()
+  @BindValue @JvmField val clock: Clock = Clock.fixed(NOW, ZoneId.of("Europe/Zurich"))
+  @BindValue @JvmField val verificationClock = VerificationClock { NOW.toEpochMilli() }
+  @BindValue
+  @JvmField
+  val associationSignupStore: AssociationSignupStore = EmptyAssociationSignupStore
+  @BindValue @JvmField val sessionGuard: SessionGuard = FakeSessionGuard()
+  @BindValue @JvmField val sessionSource: AuthSessionSource = FakeAuthSessionSource()
+  @BindValue @JvmField val sessionOwner: SessionOwnerStore = FakeSessionOwnerStore()
+  @BindValue @JvmField val verificationStore: VerificationStore = MemoryVerificationStore()
+  @BindValue @JvmField val network: NetworkMonitor = FakeNetworkMonitor()
+  @BindValue @JvmField val usernames: UsernameRepository = FakeUsernameRepository()
+  @BindValue @JvmField val checkIns: CheckInRepository = FakeCheckInRepository()
+  @BindValue @JvmField val profileFriends: ProfileFriendsRepository = FakeProfileFriendsRepository()
+  @BindValue @JvmField val reminders: ReminderScheduler = FakeReminderScheduler(clock)
+  @BindValue @JvmField val deletion: AccountDeletionRepository = FakeAccountDeletionRepository()
+  @BindValue
+  @JvmField
+  val cache: SessionCache =
+      object : SessionCache {
+        override suspend fun clear() = CacheClearResult.Cleared
+      }
+  @BindValue
+  @JvmField
+  val location: LocationService = FakeLocationService().apply { markPermissionRequested() }
+  @BindValue @JvmField val geocoding: GeocodingService = FakeGeocodingService()
+
+  @get:Rule(order = 0) val hiltRule = HiltAndroidRule(this)
+  @get:Rule(order = 1) val compose = createAndroidComposeRule<MainActivity>()
+
+  @Test
+  fun studentChatsWithAFriendAndKeepsHistoryAfterRemovingThem() {
+    openFriends()
+    val friendRow = hasTestTag(FriendsTags.row(PEER.uid))
+    await(friendRow and hasText(PEER.displayName)).assertIsDisplayed()
+    await(FriendsTags.options(PEER.uid)).performClick()
+    await(FriendsTags.MESSAGE).performClick()
+
+    await(hasTestTag(OneToOneChatTags.NAME) and hasText(PEER.displayName)).assertIsDisplayed()
+    await(OneToOneChatTags.EMPTY).assertIsDisplayed()
+    compose.typeText(node(ChatTags.INPUT), MESSAGE)
+    await(hasTestTag(ChatTags.SEND) and isEnabled()).performClick()
+    assertTimelineShows(MESSAGE)
+    node(OneToOneChatTags.BACK).performClick()
+    await(FriendsTags.SCREEN)
+
+    node(Tab.CHATS.navItemTag).performClick()
+    val chatRow = hasTestTag(ChatsTags.oneToOneRow(PAIR_ID))
+    val ownPreview =
+        compose.activity.getString(
+            R.string.chats_latest,
+            compose.activity.getString(R.string.chats_you),
+            MESSAGE,
+        )
+    await(chatRow and hasText(PEER.displayName) and hasText(ownPreview)).assertIsDisplayed()
+    node(ChatsTags.oneToOneRow(PAIR_ID)).performClick()
+    val sentId = (chats as FakeOneToOneChatRepository).messagesOf(PAIR_ID).single().id
+    await(ChatUnsendTags.bubble(sentId)).performTouchInput { longClick() }
+    await(ChatUnsendTags.MENU).performClick()
+    await(ChatUnsendTags.CONFIRM).performClick()
+    val deleted = compose.activity.getString(R.string.chat_unsent)
+    await(hasTestTag(ChatUnsendTags.bubble(sentId)) and hasText(deleted)).assertIsDisplayed()
+    node(OneToOneChatTags.BACK).performClick()
+    await(chatRow and hasText(deleted)).assertIsDisplayed()
+
+    node(Tab.PROFILE.navItemTag).performClick()
+    await(FriendsTags.options(PEER.uid)).performClick()
+    await(FriendsTags.REMOVE).performClick()
+    await(FriendsTags.CONFIRM).performClick()
+    await(FriendsTags.EMPTY).assertIsDisplayed()
+    node(FriendsTags.row(PEER.uid)).assertDoesNotExist()
+
+    node(Tab.CHATS.navItemTag).performClick()
+    await(chatRow and hasText(deleted)).performClick()
+    await(OneToOneChatTags.READ_ONLY)
+        .assertIsDisplayed()
+        .assertTextContains(
+            compose.activity.getString(R.string.one_to_one_chat_not_friends_named, "Julia")
+        )
+    assertTimelineShows(deleted)
+    node(ChatTags.INPUT).assertDoesNotExist()
+    node(ChatTags.SEND).assertDoesNotExist()
+  }
+
+  private fun openFriends() {
+    await(Tab.PROFILE.navItemTag).performClick()
+    await(FriendsTags.ENTRY).assertIsDisplayed().performClick()
+  }
+
+  private fun assertTimelineShows(text: String) {
+    await(hasAnyAncestor(hasTestTag(ChatTags.TIMELINE)) and hasText(text)).assertIsDisplayed()
+  }
+
+  private fun node(tag: String) = compose.onNodeWithTag(tag)
+
+  private fun await(tag: String) = await(hasTestTag(tag))
+
+  private fun await(matcher: SemanticsMatcher) =
+      compose.onNode(matcher).also {
+        compose.waitUntil(matcher.description, TIMEOUT_MS) {
+          compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
+        }
+      }
+
+  private companion object {
+    const val TIMEOUT_MS = 30_000L
+    const val UID = "e2e-student"
+    const val EMAIL = "alex.example@epfl.ch"
+    const val NAME = "Alex Example"
+    const val MESSAGE = "Want to meet before the concert?"
+    val NOW: Instant = Instant.parse("2026-03-02T08:00:00Z")
+    val PEER = PublicProfile("e2e-friend", "Julia Example", "IN", "BA3")
+    val PAIR_ID = checkNotNull(friendshipId(UID, PEER.uid))
+  }
+}
