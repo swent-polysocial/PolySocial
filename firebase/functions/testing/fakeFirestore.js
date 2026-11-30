@@ -37,9 +37,10 @@ function backendError(code) {
  * collection's documents (its direct children only) and the collection-group queries on the
  * attendees' and the check-ins' `uid` (#472), with `limit`, and runs batches and transactions (reading a document, a query,
  * or several documents with `getAll`, at most 500) whose deletes and updates apply together at
- * commit. A collection group's every document is read with `select()` (references only) in pages
- * of `limit` (at most 500), each after the `startAfter` document, in Firestore's order, never the
- * same page twice in a row (#512). A transaction run with `{ readOnly: true }` refuses writes,
+ * commit. A collection group's every document is read with `select` (only the fields it names,
+ * from `fields`, and `selected` records each such query as `[group, fields]`) in pages of `limit`
+ * (at most 500), each after the `startAfter` document, in Firestore's order, never the same page
+ * twice in a row (#512). A transaction run with `{ readOnly: true }` refuses writes,
  * as the Admin SDK does, and `readOnly` lists, for each transaction, whether it was one (#512).
  * `commits` counts the commits that wrote something; `failCommit` makes the next one throw;
  * `onCommit` runs after each commit, and `onTransaction` before each transaction's reads, to write
@@ -53,6 +54,7 @@ function fakeFirestore(paths, counts = {}, fields = {}) {
     onCommit: null,
     onTransaction: null,
     readOnly: [],
+    selected: [],
     counts: new Map(Object.entries(counts)),
     fields: new Map(Object.entries(fields)),
   };
@@ -78,12 +80,13 @@ function fakeFirestore(paths, counts = {}, fields = {}) {
       return { empty: docs.length === 0, size: docs.length, docs };
     },
   });
-  // Every document of the collection group `group`, after the document `after`, `max` at most.
-  // Reading the same page twice in a row means the cursor didn't move: the reader would loop.
+  // Every document of the collection group `group`, after the document `after`, `max` at most,
+  // with only its `fields`. Reading the same page twice in a row means the cursor didn't move: the
+  // reader would loop.
   let lastPage = null;
-  const scan = (group, max = Infinity, after = null) => ({
-    limit: (n) => scan(group, n, after),
-    startAfter: (document) => scan(group, max, document.ref.path),
+  const scan = (group, fields, max = Infinity, after = null) => ({
+    limit: (n) => scan(group, fields, n, after),
+    startAfter: (document) => scan(group, fields, max, document.ref.path),
     async get() {
       assert.ok(max <= MAX_BATCH_WRITES, "a page holds at most 500 documents");
       assert.notDeepEqual([group, after], lastPage, "the same page is read twice in a row");
@@ -93,7 +96,10 @@ function fakeFirestore(paths, counts = {}, fields = {}) {
         .filter((path) => after === null || comparePaths(path, after) > 0)
         .sort(comparePaths)
         .slice(0, max);
-      const docs = paths.map((path) => ({ ref: docRef(path) }));
+      const docs = paths.map((path) => ({
+        ref: docRef(path),
+        get: (field) => (fields.includes(field) ? state.fields.get(path)?.[field] : undefined),
+      }));
       return { empty: docs.length === 0, size: docs.length, docs };
     },
   });
@@ -126,8 +132,8 @@ function fakeFirestore(paths, counts = {}, fields = {}) {
         return query((path) => path.split("/")[2] === group && uidOf(path) === value);
       },
       select: (...fields) => {
-        assert.deepEqual(fields, [], "only the documents' references are read");
-        return scan(group);
+        state.selected.push([group, fields]);
+        return scan(group, fields);
       },
     }),
     batch() {

@@ -6,6 +6,7 @@
 // The emulator test (sweepOrphans.emulator.test.js) checks the real Admin SDK.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+const { Timestamp } = require("firebase-admin/firestore");
 const { MAX_BATCH_WRITES } = require("../registrations");
 const { backendError, fakeFirestore } = require("../testing/fakeFirestore");
 const { numbered } = require("../testing/paths");
@@ -138,6 +139,95 @@ test("an event written back before its page is checked keeps what is under it", 
   const gone = ["events/open/groups/emptied/messages/m4", "events/cancelled/groups/g3/messages/m6"];
   const kept = ORPHANS.filter((path) => !gone.includes(path));
   assert.deepEqual(sorted(documents), sorted([...KEPT, "events/cancelled", ...kept]));
+});
+
+/**
+ * A group started again, at [STARTED], under the ID of an emptied group whose chat stayed. Its
+ * time has microseconds, which Firestore keeps, so a comparison in milliseconds would be wrong.
+ */
+const REUSED = "events/open/groups/reused";
+const STARTED = new Timestamp(1_790_000_000, 500_001_000);
+const at = (seconds, nanoseconds = STARTED.nanoseconds) => ({
+  createdAt: new Timestamp(STARTED.seconds + seconds, nanoseconds),
+  senderId: "fictional-sender",
+  text: "Fictional plan",
+});
+
+test("a message older than its group is counted in a dry run, then deleted; a newer one is kept", async () => {
+  const kept = ["events/open", REUSED, `${REUSED}/messages/newer`];
+  const older = `${REUSED}/messages/older`;
+  const fields = {
+    [REUSED]: { createdAt: STARTED },
+    [older]: at(-60),
+    [`${REUSED}/messages/newer`]: at(60),
+  };
+  const { db, documents } = fakeFirestore([...kept, older], {}, fields);
+
+  const counts = await sweepOrphans(db, { apply: false });
+
+  assert.deepEqual(counts.messages, { read: 2, orphans: 1 });
+  assert.deepEqual(sorted(documents), sorted([...kept, older]));
+
+  assert.deepEqual(await sweepOrphans(db, { apply: true }), counts);
+  assert.deepEqual(sorted(documents), sorted(kept));
+});
+
+test("a message sent at its group's very time is kept, one a microsecond earlier is deleted", async () => {
+  const kept = ["events/open", REUSED, `${REUSED}/messages/same`];
+  const fields = {
+    [REUSED]: { createdAt: STARTED },
+    [`${REUSED}/messages/same`]: at(0),
+    // Firestore keeps microseconds, so this is the closest earlier time it can store.
+    [`${REUSED}/messages/earlier`]: at(0, STARTED.nanoseconds - 1_000),
+  };
+  const { db, documents } = fakeFirestore([...kept, `${REUSED}/messages/earlier`], {}, fields);
+
+  assert.deepEqual((await sweepOrphans(db, { apply: true })).messages, { read: 2, orphans: 1 });
+
+  assert.deepEqual(sorted(documents), sorted(kept));
+});
+
+test("without a timestamp on a message or its group, the message stays while its group exists", async () => {
+  const untimed = "events/open/groups/untimed";
+  const kept = [
+    "events/open",
+    REUSED,
+    untimed,
+    `${REUSED}/messages/without-time`,
+    `${REUSED}/messages/wrong-type`,
+    `${untimed}/messages/m1`,
+  ];
+  const gone = [
+    `${REUSED}/messages/older`,
+    // Without its group, a message goes whatever its time.
+    "events/open/groups/emptied/messages/without-time",
+  ];
+  const fields = {
+    [REUSED]: { createdAt: STARTED },
+    [`${REUSED}/messages/without-time`]: { senderId: "fictional-sender", text: "Fictional plan" },
+    [`${REUSED}/messages/wrong-type`]: { ...at(-60), createdAt: STARTED.toMillis() - 60_000 },
+    [`${REUSED}/messages/older`]: at(-60),
+    // Its group has no createdAt, so its age can't be told.
+    [`${untimed}/messages/m1`]: at(-120),
+  };
+  const { db, documents } = fakeFirestore([...kept, ...gone], {}, fields);
+
+  assert.deepEqual((await sweepOrphans(db, { apply: true })).messages, { read: 5, orphans: 2 });
+
+  assert.deepEqual(sorted(documents), sorted(kept));
+});
+
+test("of all it reads, only the messages' createdAt is a field: never their text", async () => {
+  const { db, state } = fakeFirestore([...KEPT, ...ORPHANS]);
+
+  await sweepOrphans(db, { apply: false });
+
+  assert.deepEqual(state.selected, [
+    ["messages", ["createdAt"]],
+    ["groups", []],
+    ["groupMembers", []],
+    ["attendees", []],
+  ]);
 });
 
 const REAL = {};

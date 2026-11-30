@@ -2,12 +2,14 @@
 "use strict";
 
 // Runs the sweep against the Firestore emulator, with the Admin SDK as the script does: the
-// collection-group pages and their cursors, the transactions and the one-to-one chats left alone.
+// collection-group pages and their cursors, the transactions, the messages' and groups' stored
+// times, and the one-to-one chats left alone.
 // Run from the repository root (see the README, "Deleting data left by earlier cancellations"):
 // firebase emulators:exec --project demo-polysocial --only firestore "node firebase/functions/scripts/sweepOrphans.emulator.test.js"
 const { execFile } = require("node:child_process");
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+const { Timestamp } = require("firebase-admin/firestore");
 const { useFirestoreEmulator } = require("../testing/firestoreEmulator");
 const { numbered } = require("../testing/paths");
 const { pathsIn } = require("../testing/triggerEmulator");
@@ -80,6 +82,38 @@ test("it counts, then deletes, what is under deleted events and groups, then not
     attendees: { read: 30, orphans: 0 },
   });
   assert.deepEqual(await sweptPaths(db), left);
+});
+
+test("under a group started again under the same ID, only the messages older than it go", { timeout: 60_000 }, async () => {
+  const db = firestore();
+  const group = "events/open/groups/reused";
+  // With microseconds, the finest time Firestore keeps: "earlier" is in the same millisecond.
+  const started = new Timestamp(1_790_000_000, 500_001_000);
+  const message = (seconds, nanoseconds) => ({
+    senderId: "fictional-sender",
+    text: "Fictional plan",
+    createdAt: new Timestamp(started.seconds + seconds, nanoseconds),
+  });
+  await seed(db, ["events/open"]);
+  await db.doc(group).set({ capacity: 4, memberUids: ["fictional-member"], createdAt: started });
+  await db.doc(`${group}/messages/older`).set(message(-60, 0));
+  await db.doc(`${group}/messages/earlier`).set(message(0, started.nanoseconds - 1_000));
+  await db.doc(`${group}/messages/same`).set(message(0, started.nanoseconds));
+  await db.doc(`${group}/messages/newer`).set(message(60, 0));
+  const everything = await sweptPaths(db);
+  const counts = {
+    messages: { read: 4, orphans: 2 },
+    groups: { read: 1, orphans: 0 },
+    groupMembers: { read: 0, orphans: 0 },
+    attendees: { read: 0, orphans: 0 },
+  };
+
+  assert.deepEqual(await sweepOrphans(db, { apply: false }), counts);
+  assert.deepEqual(await sweptPaths(db), everything);
+
+  assert.deepEqual(await sweepOrphans(db, { apply: true }), counts);
+  assert.deepEqual((await sweptPaths(db)).messages, [`${group}/messages/newer`, `${group}/messages/same`]);
+  assert.ok((await db.doc(group).get()).exists);
 });
 
 /**
