@@ -21,4 +21,6 @@
     <string name="chats_yesterday">Yesterday</string>
     <!-- Group chats or one-to-one chats couldn't be read; the others are listed under it. -->
     <string name="chats_partly_failed">Some of your chats couldn\'t load.</string>
+    <!-- Delete for me (#438, Figma section 25): removes a one-to-one chat from your list only. -->
+    <string name="chats_delete_for_me">Delete for me</string>
 </resources>

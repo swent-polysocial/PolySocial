@@ -6,6 +6,7 @@ package com.polysocial.ui.chat
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,11 +17,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -28,6 +32,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -38,6 +45,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -49,10 +57,12 @@ import com.polysocial.model.chat.UNSENT_MESSAGE_TEXT
 import com.polysocial.ui.common.ErrorState
 import com.polysocial.ui.common.LoadingState
 import com.polysocial.ui.common.OfflineBanner
+import com.polysocial.ui.common.screenTextStyle
 import com.polysocial.ui.common.secondaryTextStyle
 import com.polysocial.ui.common.studentInitials
 import com.polysocial.ui.event.style
 import com.polysocial.ui.group.MemberAvatar
+import com.polysocial.ui.theme.Bg
 import com.polysocial.ui.theme.Border
 import com.polysocial.ui.theme.Disabled
 import com.polysocial.ui.theme.Ink
@@ -75,6 +85,9 @@ object ChatsTags {
 
   /** The row of the one-to-one chat [pairId] (#432). */
   fun oneToOneRow(pairId: String) = "chats_one_to_one_row_$pairId"
+
+  /** Delete for me, in the menu a long press on a one-to-one row opens (#438). */
+  const val DELETE_FOR_ME = "chats_delete_for_me"
 }
 
 /**
@@ -98,6 +111,10 @@ fun ChatsRoute(
  * offline with nothing saved (also with [onRetry]), "Join a group to chat", or the chats with the
  * offline banner above them when offline, and a note with [onRetry] when one kind of chats couldn't
  * be read (#432).
+ *
+ * With [onDeleteForMe], a long press on a one-to-one row, read-only ones included, opens a menu
+ * with Delete for me, which calls it with the row's pair ID (#438, Figma "Delete for me · row
+ * action"); group rows have no menu. Without it, no row has one.
  */
 @Composable
 fun ChatsScreen(
@@ -106,6 +123,7 @@ fun ChatsScreen(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenOneToOneChat: (pairId: String) -> Unit = {},
+    onDeleteForMe: ((pairId: String) -> Unit)? = null,
 ) {
   when (state) {
     ChatsUiState.Loading -> LoadingState(stringResource(R.string.loading_chats), modifier)
@@ -145,7 +163,12 @@ fun ChatsScreen(
               items(state.rows, key = ::rowKey) { row ->
                 when (row) {
                   is ChatRow -> ChatRowItem(row) { onOpenChat(row.eventId, row.groupId) }
-                  is OneToOneChatRow -> OneToOneRowItem(row) { onOpenOneToOneChat(row.pairId) }
+                  is OneToOneChatRow ->
+                      OneToOneRowItem(
+                          row,
+                          onClick = { onOpenOneToOneChat(row.pairId) },
+                          onDeleteForMe = onDeleteForMe?.let { delete -> { delete(row.pairId) } },
+                      )
                 }
               }
             }
@@ -205,9 +228,16 @@ private fun rowKey(row: ChatListRow): String =
       is OneToOneChatRow -> "pair/${row.pairId}"
     }
 
-/** A one-to-one row (Figma section 25): the friend's avatar and name, the time, the latest text. */
+/**
+ * A one-to-one row (Figma section 25): the friend's avatar and name, the time, the latest text.
+ * With [onDeleteForMe], a long press opens the Delete for me menu (#438).
+ */
 @Composable
-private fun OneToOneRowItem(row: OneToOneChatRow, onClick: () -> Unit) {
+private fun OneToOneRowItem(
+    row: OneToOneChatRow,
+    onClick: () -> Unit,
+    onDeleteForMe: (() -> Unit)?,
+) {
   val name =
       when (val friend = row.friend) {
         is ChatListFriend.Named -> friend.name
@@ -215,11 +245,54 @@ private fun OneToOneRowItem(row: OneToOneChatRow, onClick: () -> Unit) {
         ChatListFriend.Unavailable -> stringResource(R.string.student_profile_unavailable)
         ChatListFriend.Loading -> null
       }
-  Column(
-      Modifier.fillMaxWidth()
-          .clickable(role = Role.Button, onClick = onClick)
-          .testTag(ChatsTags.oneToOneRow(row.pairId))
-  ) {
+  var menu by remember { mutableStateOf(false) }
+  val deleteForMe = stringResource(R.string.chats_delete_for_me)
+  Box {
+    OneToOneRowContent(
+        row,
+        name,
+        Modifier.fillMaxWidth()
+            .combinedClickable(
+                role = Role.Button,
+                onClick = onClick,
+                onLongClickLabel = deleteForMe.takeIf { onDeleteForMe != null },
+                onLongClick = onDeleteForMe?.let { { menu = true } },
+            )
+            .testTag(ChatsTags.oneToOneRow(row.pairId)),
+    )
+    if (onDeleteForMe != null) {
+      // Figma's menu: its top below the row's middle, its end 20 dp before the row's.
+      Box(Modifier.align(Alignment.TopEnd).padding(top = 46.dp, end = 20.dp)) {
+        DropdownMenu(
+            expanded = menu,
+            onDismissRequest = { menu = false },
+            modifier = Modifier.width(170.dp),
+            shape = RoundedCornerShape(14.dp),
+            containerColor = Bg,
+        ) {
+          DropdownMenuItem(
+              text = {
+                Text(
+                    deleteForMe,
+                    style = screenTextStyle(14, 18f, FontWeight.Bold),
+                    color = Ink,
+                )
+              },
+              onClick = {
+                menu = false
+                onDeleteForMe()
+              },
+              modifier = Modifier.testTag(ChatsTags.DELETE_FOR_ME),
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun OneToOneRowContent(row: OneToOneChatRow, name: String?, modifier: Modifier) {
+  Column(modifier) {
     Row(
         Modifier.padding(vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
