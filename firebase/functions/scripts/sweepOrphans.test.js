@@ -55,6 +55,8 @@ test("a dry run counts what is under a deleted event or group, and deletes nothi
 
   assert.deepEqual(sorted(documents), sorted([...KEPT, ...ORPHANS]));
   assert.equal(state.commits, 0);
+  // One read-only transaction per page: it can't write, and takes no locks on live documents.
+  assert.deepEqual(state.readOnly, [true, true, true, true]);
 });
 
 test("with apply it deletes exactly those, and keeps one-to-one chats", async () => {
