@@ -260,4 +260,27 @@ class FakeOneToOneChatRepository(var currentUid: String? = "test-student") :
           )
     }
   }
+
+  /** When set, hiding returns this result instead of writing, like a failed transaction. */
+  var hideFailure: HideChatResult? = null
+
+  /**
+   * Checks in the order the Firestore repository must: the ID and the signed-in user, then
+   * [online], then [hideFailure], then the stored marker (one at [upTo] or later is
+   * [HideChatResult.Hidden] without a write), then, as the Security Rules check the write, that the
+   * chat exists. Unlike the rules, it doesn't check [upTo] against the server's time.
+   */
+  override suspend fun hideChat(pairId: String, upTo: Instant): HideChatResult {
+    val uid = currentUid
+    if (uid == null || !isFriendshipIdOf(pairId, uid)) return HideChatResult.UnexpectedError
+    if (!online) return HideChatResult.NetworkError
+    hideFailure?.let {
+      return it
+    }
+    val stored = hiddenUpToOf(pairId, uid)
+    if (stored != null && stored >= upTo) return HideChatResult.Hidden
+    if (pairId !in chats.value) return HideChatResult.UnexpectedError
+    seedHiddenChat(pairId, upTo, uid)
+    return HideChatResult.Hidden
+  }
 }

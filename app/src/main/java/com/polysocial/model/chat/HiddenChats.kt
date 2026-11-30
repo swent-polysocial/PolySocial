@@ -31,6 +31,25 @@ sealed interface HiddenChatsResult {
   data object UnexpectedError : HiddenChatsResult
 }
 
+/** Outcome of [OneToOneChatRepository.hideChat]. */
+sealed interface HideChatResult {
+  /**
+   * The student's marker on the chat now holds the time given, or already held it or a later one.
+   * The chat leaves their list when [OneToOneChatRepository.observeHiddenChats] sees the marker.
+   */
+  data object Hidden : HideChatResult
+
+  /** The server couldn't be reached. Nothing was written or queued. */
+  data object NetworkError : HideChatResult
+
+  /**
+   * Any other failure, for example nobody signed in, an ID that isn't the student's pair ID, or a
+   * write the Security Rules deny: a chat that doesn't exist, a time later than the server's, or an
+   * association or a deleted account. Nothing was written.
+   */
+  data object UnexpectedError : HideChatResult
+}
+
 /**
  * The time to delete a one-to-one chat for the signed-in student up to (#365, Architecture Diagram
  * 3.8, "Delete for me"): the `hiddenUpTo` that `OneToOneChatRepository.hideChat` stores, picked
