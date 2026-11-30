@@ -1,8 +1,10 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; metadata-aware association observation, #386).
 // Contributors: OpenAI Codex (shared form length constants, #125).
 // Contributors: Claude (association model and repository contract, #126).
 package com.polysocial.model.association
 
 import java.time.Instant
+import kotlinx.coroutines.flow.Flow
 
 /** Maximum stored association name length, in UTF-16 units. */
 const val MAX_ASSOCIATION_NAME_LENGTH = 60
@@ -55,6 +57,9 @@ sealed interface AssociationResult {
   data object UnexpectedError : AssociationResult
 }
 
+/** An association read and whether it came from the device cache. */
+data class AssociationObservation(val result: AssociationResult, val fromCache: Boolean = false)
+
 /** Outcome of [AssociationRepository.createAssociation]. */
 sealed interface CreateAssociationResult {
   data object Created : CreateAssociationResult
@@ -98,6 +103,9 @@ sealed interface UpdateAssociationResult {
 interface AssociationRepository {
   /** The association of [uid], or [AssociationResult.NotFound] if it is missing or not readable. */
   suspend fun getAssociation(uid: String): AssociationResult
+
+  /** Observes the same document and emits metadata changes when a cached read is revalidated. */
+  fun observeAssociation(uid: String): Flow<AssociationObservation>
 
   /**
    * Creates `associations/{association.uid}` once: if it already exists it is left unchanged and

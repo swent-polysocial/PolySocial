@@ -1,7 +1,11 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; association observation test fake, #386).
 // Contributors: Claude (test fake for association profiles, #126).
 package com.polysocial.model.association
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 
 /**
  * In-memory [AssociationRepository] for tests of the screens built on it (#125, #127, #128, #134).
@@ -10,14 +14,26 @@ import kotlinx.coroutines.CompletableDeferred
  * or saving state.
  */
 class FakeAssociationRepository(
-    var getAssociationResult: AssociationResult = AssociationResult.NotFound,
+    getAssociationResult: AssociationResult = AssociationResult.NotFound,
 ) : AssociationRepository {
+  private val observations = MutableStateFlow(AssociationObservation(getAssociationResult))
+
+  var getAssociationResult: AssociationResult
+    get() = observations.value.result
+    set(result) {
+      observations.value = AssociationObservation(result)
+    }
+
+  fun publishAssociation(result: AssociationResult, fromCache: Boolean) {
+    observations.value = AssociationObservation(result, fromCache)
+  }
+
   var createAssociationResult: CreateAssociationResult = CreateAssociationResult.Created
   var updateAssociationResult: UpdateAssociationResult = UpdateAssociationResult.Updated
 
   var gate: CompletableDeferred<Unit>? = null
 
-  /** The UIDs passed to [getAssociation], in call order. */
+  /** The UIDs passed to [getAssociation] or [observeAssociation], in call order. */
   val requestedUids = mutableListOf<String>()
 
   /** The associations passed to [createAssociation], in call order. */
@@ -30,6 +46,12 @@ class FakeAssociationRepository(
     requestedUids += uid
     gate?.await()
     return getAssociationResult
+  }
+
+  override fun observeAssociation(uid: String) = flow {
+    requestedUids += uid
+    gate?.await()
+    emitAll(observations)
   }
 
   override suspend fun createAssociation(association: Association): CreateAssociationResult {

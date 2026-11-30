@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; emulator admin field update for #386).
 // Contributors: Claude (Firestore emulator test setup, #117; timeouts and the port in the error
 // after an adversarial test review; geopoints and nulls in admin writes after review; admin
 // existence check, #126); Claude Opus 5.5 (subcollection paths, #121; the emulator's error in a
@@ -104,6 +105,25 @@ class FirebaseEmulator : ExternalResource() {
         "$FIRESTORE_URL/v1/projects/$PROJECT_ID/databases/(default)/documents/" +
             "${collectionPath(collection)}?documentId=${Uri.encode(id)}",
         body = JSONObject().put("fields", fields).toString(),
+    )
+  }
+
+  /** Updates one field on an existing document using the emulator's administrator identity. */
+  suspend fun updateFieldAsAdmin(collection: String, id: String, field: String, value: Any?) {
+    val document = "projects/$PROJECT_ID/databases/(default)/documents/$collection/$id"
+    val update =
+        JSONObject()
+            .put("name", document)
+            .put("fields", JSONObject().put(field, firestoreValue(value)))
+    val write =
+        JSONObject()
+            .put("update", update)
+            .put("updateMask", JSONObject().put("fieldPaths", JSONArray().put(field)))
+            .put("currentDocument", JSONObject().put("exists", true))
+    request(
+        "POST",
+        "$FIRESTORE_URL/v1/projects/$PROJECT_ID/databases/(default)/documents:commit",
+        body = JSONObject().put("writes", JSONArray().put(write)).toString(),
     )
   }
 
