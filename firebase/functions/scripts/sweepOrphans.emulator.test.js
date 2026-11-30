@@ -9,6 +9,7 @@ const { execFile } = require("node:child_process");
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { useFirestoreEmulator } = require("../testing/firestoreEmulator");
+const { numbered } = require("../testing/paths");
 const { pathsIn } = require("../testing/triggerEmulator");
 const { sweepOrphans } = require("./sweepOrphans");
 
@@ -30,9 +31,6 @@ async function seed(db, paths) {
     await batch.commit();
   }
 }
-
-/** `count` paths `${prefix}0`, `${prefix}1`… */
-const numbered = (prefix, count) => Array.from({ length: count }, (_, i) => `${prefix}${i}`);
 
 test("it counts, then deletes, what is under deleted events and groups, then nothing more", async () => {
   const db = firestore();
