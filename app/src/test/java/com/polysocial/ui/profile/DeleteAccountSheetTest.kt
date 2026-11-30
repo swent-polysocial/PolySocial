@@ -128,6 +128,10 @@ class DeleteAccountSheetTest {
         .onNodeWithText(text(R.string.delete_account_body))
         .assertIsDisplayed()
         .assertTextContains("Your messages in group and one-to-one chats stay", substring = true)
+        .assertTextContains(
+            "the record of chats you deleted for yourself are deleted",
+            substring = true,
+        )
     tap(DeleteAccountTags.Cancel)
     rule.onNodeWithTag(DeleteAccountTags.Sheet).assertDoesNotExist()
     rule.onNodeWithTag(C.Tag.privacy_screen).assertIsDisplayed()

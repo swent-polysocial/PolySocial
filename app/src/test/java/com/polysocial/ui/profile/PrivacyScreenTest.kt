@@ -218,7 +218,7 @@ class PrivacyScreenTest {
     rule.onNodeWithTag(C.Tag.privacy_chats).performScrollTo().assertIsDisplayed()
     rule.onNodeWithText(text(R.string.privacy_chats_body)).assertIsDisplayed()
     rule.onNodeWithTag(C.Tag.privacy_full_notice).performScrollTo().performClick()
-    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 28 November 2026")
+    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 30 November 2026")
   }
 
   @Test
@@ -424,7 +424,41 @@ class PrivacyScreenTest {
                 "there.",
             "Deleting your account doesn't erase a group message's text; only unsending does.",
         )
-    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 28 November 2026")
+    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 30 November 2026")
+  }
+
+  @Test
+  fun summaryAndNoticeSayWhatDeletingAChatForYourselfKeeps_andWhenItComesBack() {
+    openFromProfile()
+    rule
+        .onNodeWithText(text(R.string.privacy_chats_body))
+        .performScrollTo()
+        .says(
+            "Deleting a one-to-one chat for yourself stores a record, for your account only",
+            "of that chat and the time of its latest message (or of your friendship, if later)",
+            "nothing changes for your friend, who isn't told",
+            "The chat comes back with a new message or once you're friends again",
+            "the record stays until you delete the chat again or delete your account",
+        )
+    rule.onNodeWithTag(C.Tag.privacy_full_notice).performScrollTo().performClick()
+    rule
+        .onNodeWithTag(C.Tag.privacy_notice_chats)
+        .performScrollTo()
+        .says(
+            "Deleting a one-to-one chat for yourself deletes no message",
+            "it stores, for your account only, that chat and the time of its latest message, or " +
+                "of your friendship if that is later",
+            "changes nothing for the other student, who isn't told",
+            "The chat leaves your list until a new message arrives or you become friends again " +
+                "after unfriending.",
+            "The record stays after the chat comes back, until you delete the chat again or " +
+                "delete your account, which removes it.",
+        )
+    rule
+        .onNodeWithText(text(R.string.privacy_notice_deletion_body))
+        .says(
+            "your friend requests and friendships, the records of chats you deleted for yourself,"
+        )
   }
 
   @Test
