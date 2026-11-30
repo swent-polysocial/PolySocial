@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; current verification tests, #386).
 // Contributors: Claude (wrote these tests, #128; the badge's position on the title, #250).
 package com.polysocial.ui.event.list
 
@@ -19,6 +20,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.polysocial.model.association.EventAssociationIdentity
 import com.polysocial.model.event.Event
 import com.polysocial.model.event.EventCategory
 import com.polysocial.model.event.validEvent
@@ -82,6 +84,7 @@ class EventsAssociationNamesScreenTest {
       names: Map<String, String>,
       events: List<Event> = listOf(study, party),
       direction: LayoutDirection = LayoutDirection.Ltr,
+      fallback: EventAssociationIdentity? = null,
   ) {
     composeTestRule.setContent {
       CompositionLocalProvider(LocalLayoutDirection provides direction) {
@@ -94,7 +97,10 @@ class EventsAssociationNamesScreenTest {
                           today,
                           isOffline = false,
                       ),
-                  associationNames = names,
+                  associationIdentities =
+                      if (fallback == null)
+                          names.mapValues { EventAssociationIdentity.Verified(it.value) }
+                      else mapOf(CLUB_UID to fallback),
               ),
               zone = lausanne,
               today = today,
@@ -134,11 +140,20 @@ class EventsAssociationNamesScreenTest {
   }
 
   @Test
-  fun anAssociationsEvent_withoutItsName_showsTheBadgeOnly() {
-    show(emptyMap())
+  fun anOfflineAssociationsEvent_withoutItsName_showsTheBadgeOnly() {
+    show(emptyMap(), fallback = EventAssociationIdentity.Offline())
     scrollTo("party")
 
     pill(EventsTags.verified("party")).assertIsDisplayed().assertTextEquals("Verified")
+    node(EventsTags.details("party")).assertTextEquals("Party · 20:00")
+  }
+
+  @Test
+  fun aRevokedAssociationsEventStillShowsWithoutTheBadge() {
+    show(emptyMap(), fallback = EventAssociationIdentity.Unavailable)
+    scrollTo("party")
+
+    pill(EventsTags.verified("party")).assertDoesNotExist()
     node(EventsTags.details("party")).assertTextEquals("Party · 20:00")
   }
 

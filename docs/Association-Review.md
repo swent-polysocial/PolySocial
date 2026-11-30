@@ -1,3 +1,4 @@
+<!-- Contributors: OpenAI Codex (GPT-6.2 Sol, high; revocation behavior for event badges, #386). -->
 <!-- Contributors: OpenAI Codex (drafted the review workflow and access matrix, then clarified console operations, pending outcomes and cache behavior, #210). -->
 <!-- Contributors: Claude (Fable 5.2, Anthropic) (the unverified accounts cleanup described as built, #226). -->
 
@@ -55,8 +56,9 @@ different account to use it. Revocation alone does not clear either device
 cache or server data.
 
 Public events published while an association was approved stay visible after
-revocation. They can still show the Verified badge because it comes from the
-event's stored `isAssociationEvent` field. The badge grants no access. A
+revocation. Events, Map and detail hide the badge if the server cannot supply
+the identity. Cached badges can remain until reconnect or resubscription.
+The badge grants no access. A
 never-approved association cannot publish an association event, so declining
 its setup cannot leave an old badge. Removing or changing a published event
 is a separate action.

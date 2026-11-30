@@ -1,9 +1,12 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; current verification tests, #386).
 // Contributors: Claude (wrote this test, #128).
 // Contributors: Claude (Opus 5.5, Anthropic) passed the detail fake groups and profiles, #233.
 // Contributors: Claude Opus 5.5 (passed the new reminder scheduler fake, second PR of #123).
 package com.polysocial.ui.event
 
 import androidx.lifecycle.SavedStateHandle
+import com.polysocial.model.association.AssociationResult
+import com.polysocial.model.association.EventAssociationIdentity
 import com.polysocial.model.event.FakeEventRepository
 import com.polysocial.model.event.TEST_NOW
 import com.polysocial.model.event.validEvent
@@ -86,9 +89,17 @@ class AssociationNamesAcrossScreensTest {
     }
     mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle()
 
-    assertEquals(CLUB_NAME, list.uiState.value.associationNames[CLUB_UID])
-    assertEquals(CLUB_NAME, map.uiState.value.associationNames[CLUB_UID])
-    assertEquals(CLUB_NAME, (detailState as EventDetailUiState.Loaded).associationName)
+    fun assertOnEveryScreen(expected: EventAssociationIdentity) {
+      assertEquals(expected, list.uiState.value.associationIdentities[CLUB_UID])
+      assertEquals(expected, map.uiState.value.associationIdentities[CLUB_UID])
+      assertEquals(expected, (detailState as EventDetailUiState.Loaded).associationIdentity)
+    }
+    assertOnEveryScreen(EventAssociationIdentity.Verified(CLUB_NAME))
+
+    fixture.associations.getAssociationResult = AssociationResult.NotFound
+    mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle()
+
+    assertOnEveryScreen(EventAssociationIdentity.Unavailable)
     assertEquals(listOf(CLUB_UID), fixture.associations.requestedUids)
   }
 }

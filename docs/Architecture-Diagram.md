@@ -1,6 +1,7 @@
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (group chat unsend's screen noted as built, #440). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (group chat unsend noted as built, #439). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (one-to-one unsend's screens noted as built, #436). -->
+<!-- Contributors: OpenAI Codex (GPT-6.2 Sol, high; live publisher identity in #386). -->
 <!-- Contributors: OpenAI Codex (GPT-6.2 Sol, high; #447 under Lucas Pinto Ricardo’s supervision and approval). -->
 <!-- Contributors: Claude Opus 5.5 (your own row opens My profile, #501); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 <!-- Contributors: OpenAI Codex (GPT-6.2 Sol, high; documented the location path for #469 under Lucas Pinto Ricardo’s supervision and approval). -->
@@ -240,15 +241,15 @@ flowchart TB
   mapVM --> dist["Haversine distance<br/><i>domain</i>"]:::s1
   mapVM --> ev["<b>EventRepository</b><br/>getUpcomingPublicEvents"]:::s1
   mapVM --> loc["<b>LocationService</b><br/>permission · one-off location"]:::s1
-  mapVM -. "association names, #128" .-> names["<b>AssociationNames</b><br/>app-wide · one read per association<br/>shared with the Events tab and the detail"]:::s1
-  names --> assoc["<b>AssociationRepository</b><br/>getAssociation, #126"]:::s1
+  mapVM -. "association identity, #386" .-> names["<b>AssociationNames</b><br/>app-wide · one active observation per association<br/>shared with the Events tab and the detail"]:::s1
+  names --> assoc["<b>AssociationRepository</b><br/>observeAssociation, #386"]:::s1
   ev --> fs[("Firestore<br/>events")]:::ext
   assoc --> fs
   loc --> gps[("Android approximate location<br/>network provider")]:::ext
 ```
 
 - **Map (#50, #51).** The map is centred on Lausanne. Location permission is requested once, on first entry to the Map tab. If it's denied, the map stays fully usable without distance badges. Distance is labelled *straight-line*, not walking time. Route-based distances are out of scope.
-- **Association names (#128).** The map preview, the Events tab's cards and the event detail show the name of an association's event next to its Verified badge. One app-wide `AssociationNames` (`CachedAssociationNames`) reads each association once and shares it; a name that can't be read leaves the badge alone and is tried again later (fresh events from the server, opening the preview or the detail). Names belong to the signed-in account.
+- **Association identity (#128, #386).** The map preview, Events cards and event detail share one observer of each publisher's public identity. Students see Verified when a server read confirms the identity. When offline, a cached association event can show its stored badge and any cached name until the connection returns. Server denial or an unreadable server response removes the badge and name, without removing the event. The observer uses the existing association rule and is scoped to the signed-in viewer.
 - **Upcoming events query (#49).** The query **must** include `isPrivate == false`. Security Rules are not filters, so a query that could return a private event is rejected as a whole. Combining equality on `isPrivate` with a range on `startTime` needs a composite index, which should be versioned in `firestore.indexes.json` next to the rules.
 
 ### 3.3 Create Event (Sprint 1)

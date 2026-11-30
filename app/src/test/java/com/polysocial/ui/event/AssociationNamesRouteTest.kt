@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; current verification tests, #386).
 // Contributors: Claude (wrote these tests, #128).
 // Contributors: Claude (Opus 5.5, Anthropic) passed the detail fake groups and profiles, #233.
 // Contributors: Claude Opus 5.5 (passed the new reminder scheduler fake, second PR of #123).
@@ -125,8 +126,8 @@ class AssociationNamesRouteTest {
   }
 
   @Test
-  fun eventsTab_aNameThatCantBeRead_leavesTheBadgeAlone() {
-    showEventsTab(NamesFixture(AssociationResult.NetworkError))
+  fun eventsTab_offlineWithoutAnAssociationName_leavesTheBadgeAlone() {
+    showEventsTab(NamesFixture(AssociationResult.NetworkError).apply { network.online = false })
 
     scrollTo("party")
     pill(EventsTags.verified("party")).assertIsDisplayed()
@@ -142,8 +143,11 @@ class AssociationNamesRouteTest {
   }
 
   @Test
-  fun detail_aNameThatCantBeRead_showsVerifiedAssociation() {
-    showDetail("party", NamesFixture(AssociationResult.NetworkError))
+  fun detail_offlineWithoutAnAssociationName_showsVerifiedAssociation() {
+    showDetail(
+        "party",
+        NamesFixture(AssociationResult.NetworkError).apply { network.online = false },
+    )
 
     node(EventDetailTags.ASSOCIATION_NAME).assertDoesNotExist()
     pill(EventDetailTags.VERIFIED_BADGE).assertTextEquals("Verified association")

@@ -1,233 +1,163 @@
-// Contributors: Claude (wrote these tests, #128; additional tests from a test audit and a
-// review, #128).
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared verification tests, #386).
+// Contributors: Claude (the original shared name tests, #128).
 package com.polysocial.model.association
 
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
+import com.polysocial.model.network.FakeNetworkMonitor
+import com.polysocial.model.network.NetworkMonitor
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class CachedAssociationNamesTest {
-  private val associations =
-      FakeAssociationRepository(AssociationResult.Found(club("club1", "Test Club")))
-  private val auth = FakeAuthRepository(AuthUser("student1", "test.student@epfl.ch", true))
-  private val names = CachedAssociationNames(associations, auth)
+  private val club = Association("club1", "Test Club", AssociationType.CLUB, "A fictional club.")
+  private val found = AssociationResult.Found(club)
+  private val associations = FakeAssociationRepository(found)
+  private val user = AuthUser("student1", "test.student@epfl.ch", true)
+  private val auth = FakeAuthRepository(user)
+  private val network = FakeNetworkMonitor()
 
-  private suspend fun current() = names.names.first()
+  private var networkSubscriptions = 0
+  private val countedNetwork =
+      object : NetworkMonitor by network {
+        override fun observeOnline() = network.observeOnline().onStart { networkSubscriptions++ }
+      }
 
-  @Test
-  fun loadingAnAssociation_makesItsNameKnown() = runTest {
-    assertEquals(emptyMap<String, String>(), current())
+  private fun TestScope.names(repo: AssociationRepository = associations) =
+      CachedAssociationNames(repo, auth, countedNetwork, backgroundScope)
 
-    names.load("club1")
-
-    assertEquals(mapOf("club1" to "Test Club"), current())
-    assertEquals(listOf("club1"), associations.requestedUids)
-  }
-
-  @Test
-  fun aKnownName_isNeverReadAgain() = runTest {
-    names.load("club1")
-    names.load("club1")
-    names.load("club1")
-
-    assertEquals(listOf("club1"), associations.requestedUids)
-    assertEquals(mapOf("club1" to "Test Club"), current())
-  }
+  private fun TestScope.collect(names: AssociationNames, vararg uids: String) =
+      mutableListOf<Map<String, EventAssociationIdentity>>().also { answers ->
+        backgroundScope.launch { names.observe(uids.toSet()).collect { answers += it } }
+        runCurrent()
+      }
 
   @Test
-  fun severalLoadsAtOnce_readTheAssociationOnce() = runTest {
-    associations.gate = CompletableDeferred()
-    val loads = List(3) { launch(start = CoroutineStart.UNDISPATCHED) { names.load("club1") } }
-    advanceUntilIdle()
-
-    associations.gate!!.complete(Unit)
-    loads.forEach { it.join() }
-
-    assertEquals(listOf("club1"), associations.requestedUids)
-    assertEquals(mapOf("club1" to "Test Club"), current())
-  }
-
-  @Test
-  fun eachAssociation_isReadOnceAndKeptSeparately() = runTest {
-    val answers =
-        mapOf(
-            "club1" to AssociationResult.Found(club("club1", "Test Club")),
-            "club2" to AssociationResult.Found(club("club2", "Ski Club")),
-        )
-    val perUid = PerUidAssociations(answers)
-    val names = CachedAssociationNames(perUid, auth)
-
-    names.load("club1")
-    names.load("club2")
-    names.load("club1")
-
-    assertEquals(mapOf("club1" to "Test Club", "club2" to "Ski Club"), names.names.first())
-    assertEquals(listOf("club1", "club2"), perUid.requestedUids)
-  }
-
-  @Test
-  fun aNameThatCantBeRead_staysUnknown_andIsTriedAgainLater() = runTest {
-    for (failure in
-        listOf(
-            AssociationResult.NotFound,
-            AssociationResult.NetworkError,
-            AssociationResult.UnexpectedError,
-        )) {
-      associations.getAssociationResult = failure
-      associations.requestedUids.clear()
-
-      names.load("club1")
-      assertEquals("After $failure", emptyMap<String, String>(), current())
-
-      names.load("club1")
-      assertEquals("After $failure, retried", listOf("club1", "club1"), associations.requestedUids)
-    }
-
-    associations.getAssociationResult = AssociationResult.Found(club("club1", "Test Club"))
-    names.load("club1")
-    assertEquals(mapOf("club1" to "Test Club"), current())
-  }
-
-  @Test
-  fun aBlankName_staysUnknown() = runTest {
-    associations.getAssociationResult = AssociationResult.Found(club("club1", "   "))
-
-    names.load("club1")
-
-    assertEquals(emptyMap<String, String>(), current())
-  }
-
-  @Test
-  fun anotherAccount_seesNoneOfThePreviousAccountsNames_andReadsThemAgain() = runTest {
-    names.load("club1")
-    assertEquals(mapOf("club1" to "Test Club"), current())
-
-    auth.user = AuthUser("student2", "other.student@epfl.ch", true)
-
-    assertEquals(emptyMap<String, String>(), current())
-    names.load("club1")
-    assertEquals(listOf("club1", "club1"), associations.requestedUids)
-    assertEquals(mapOf("club1" to "Test Club"), current())
-  }
-
-  @Test
-  fun signingOut_hidesTheNames() = runTest {
-    names.load("club1")
-
-    auth.user = null
-
-    assertEquals(emptyMap<String, String>(), current())
-  }
-
-  @Test
-  fun aCancelledLoad_letsTheNextOneRead() = runTest {
-    associations.gate = CompletableDeferred()
-    val first = launch(start = CoroutineStart.UNDISPATCHED) { names.load("club1") }
-    first.cancel()
-    first.join()
-    associations.gate = null
-
-    names.load("club1")
-
-    assertEquals(mapOf("club1" to "Test Club"), current())
-    assertTrue(first.isCancelled)
-  }
-
-  @Test
-  fun theNamesFlow_emitsWhenANameArrives() = runTest {
-    val seen = mutableListOf<Map<String, String>>()
-    val collector = launch { names.names.collect { seen += it } }
-    advanceUntilIdle()
-
-    names.load("club1")
-    advanceUntilIdle()
-    collector.cancel()
-
-    assertEquals(listOf(emptyMap(), mapOf("club1" to "Test Club")), seen)
-  }
-
-  @Test
-  fun aSlowAssociation_doesntHoldUpTheOthers() = runTest {
-    val gated = GatedAssociations()
-    val names = CachedAssociationNames(gated, auth)
-    val slow = launch(start = CoroutineStart.UNDISPATCHED) { names.load("club1") }
-
-    names.load("club2")
-
-    assertEquals(mapOf("club2" to "Ski Club"), names.names.first())
-    gated.club1Gate.complete(Unit)
-    slow.join()
-    assertEquals(mapOf("club1" to "Test Club", "club2" to "Ski Club"), names.names.first())
-  }
-
-  @Test
-  fun aNameReadForThePreviousAccount_isNotShownToTheNextOne() = runTest {
-    val gated = GatedAssociations()
-    val names = CachedAssociationNames(gated, auth)
-    val previous = launch(start = CoroutineStart.UNDISPATCHED) { names.load("club1") }
-
-    auth.user = AuthUser("student2", "other.student@epfl.ch", true)
-    gated.club1Gate.complete(Unit)
-    previous.join()
-
-    assertEquals(emptyMap<String, String>(), names.names.first())
-  }
-
-  @Test
-  fun aLoadStillRunningForThePreviousAccount_keepsTheNextAccountsNames() = runTest {
-    val gated = GatedAssociations()
-    val names = CachedAssociationNames(gated, auth)
-    val previous = launch(start = CoroutineStart.UNDISPATCHED) { names.load("club1") }
-
-    auth.user = AuthUser("student2", "other.student@epfl.ch", true)
-    names.load("club2")
-    gated.club1Gate.complete(Unit)
-    previous.join()
-
-    assertEquals(mapOf("club2" to "Ski Club"), names.names.first())
-  }
-
-  /** An [AssociationRepository] where "club1" answers only once [club1Gate] completes. */
-  private class GatedAssociations : AssociationRepository by FakeAssociationRepository() {
-    val club1Gate = CompletableDeferred<Unit>()
-
-    override suspend fun getAssociation(uid: String): AssociationResult =
-        when (uid) {
-          "club1" -> {
-            club1Gate.await()
-            AssociationResult.Found(club("club1", "Test Club"))
+  fun theSameAssociationHasOneListenerUntilTheLastSubscriberLeaves() = runTest {
+    var started = 0
+    var stopped = 0
+    val repo =
+        object : AssociationRepository by associations {
+          override fun observeAssociation(uid: String) = flow {
+            started++
+            try {
+              associations.observeAssociation(uid).collect { emit(it) }
+            } finally {
+              stopped++
+            }
           }
-          "club2" -> AssociationResult.Found(club("club2", "Ski Club"))
-          else -> AssociationResult.NotFound
         }
+    val names = names(repo)
+    val first = backgroundScope.launch { names.observe(setOf("club1")).collect {} }
+    val second = backgroundScope.launch { names.observe(setOf("club1")).collect {} }
+    runCurrent()
+    assertEquals(1, started)
+
+    first.cancel()
+    runCurrent()
+    assertEquals(0, stopped)
+    second.cancel()
+    runCurrent()
+    assertEquals(1, stopped)
   }
 
-  /** An [AssociationRepository] answering each UID from [answers] (missing ones are NotFound). */
-  private class PerUidAssociations(private val answers: Map<String, AssociationResult>) :
-      AssociationRepository by FakeAssociationRepository() {
-    val requestedUids = mutableListOf<String>()
+  @Test
+  fun aCachedNameIsNotProofOnlineAndARevocationClearsItEvenOffline() = runTest {
+    associations.publishAssociation(found, fromCache = true)
+    val answers = collect(names(), "club1")
+    assertTrue(answers.last().isEmpty())
 
-    override suspend fun getAssociation(uid: String): AssociationResult {
-      requestedUids += uid
-      return answers[uid] ?: AssociationResult.NotFound
-    }
+    associations.getAssociationResult = found
+    runCurrent()
+    assertEquals(EventAssociationIdentity.Verified(club.name), answers.last()["club1"])
+
+    associations.publishAssociation(AssociationResult.NotFound, false, endsCollection = true)
+    runCurrent()
+    assertEquals(EventAssociationIdentity.Unavailable, answers.last()["club1"])
+
+    associations.publishAssociation(found, fromCache = true)
+    network.online = false
+    runCurrent()
+    assertEquals(EventAssociationIdentity.Unavailable, answers.last()["club1"])
+
+    associations.getAssociationResult = found
+    network.online = true
+    runCurrent()
+    assertEquals(EventAssociationIdentity.Verified(club.name), answers.last()["club1"])
   }
 
-  private companion object {
-    fun club(uid: String, name: String) =
-        Association(
-            uid = uid,
-            name = name,
-            type = AssociationType.CLUB,
-            about = "A fictional club.",
-        )
+  @Test
+  fun offlineUsesTheCachedNameWhenAvailableAndTheEventFlagOtherwise() = runTest {
+    network.online = false
+    associations.publishAssociation(found, fromCache = true)
+    val answers = collect(names(), "club1")
+    assertEquals(EventAssociationIdentity.Offline(club.name), answers.last()["club1"])
+
+    associations.getAssociationResult = AssociationResult.NetworkError
+    runCurrent()
+    assertEquals(EventAssociationIdentity.Offline(), answers.last()["club1"])
+  }
+
+  @Test
+  fun unexpectedAndMalformedServerAnswersCannotShowTheBadge() = runTest {
+    val answers = collect(names(), "club1")
+    associations.getAssociationResult = AssociationResult.Found(club.copy(name = " "))
+    runCurrent()
+    assertEquals(EventAssociationIdentity.Unavailable, answers.last()["club1"])
+
+    associations.getAssociationResult = found
+    runCurrent()
+    assertEquals(EventAssociationIdentity.Verified(club.name), answers.last()["club1"])
+    associations.getAssociationResult = AssociationResult.UnexpectedError
+    runCurrent()
+    assertEquals(EventAssociationIdentity.Unavailable, answers.last()["club1"])
+  }
+
+  @Test
+  fun aSlowAssociationDoesNotHoldUpAnotherPublisher() = runTest {
+    val gate = CompletableDeferred<Unit>()
+    val repo =
+        object : AssociationRepository by associations {
+          override fun observeAssociation(uid: String) = flow {
+            if (uid == "slow") gate.await()
+            emit(AssociationObservation(found))
+          }
+        }
+    val answers = collect(names(repo), "club1", "slow")
+    assertEquals(mapOf("club1" to EventAssociationIdentity.Verified(club.name)), answers.last())
+
+    gate.complete(Unit)
+    runCurrent()
+    assertEquals(setOf("club1", "slow"), answers.last().keys)
+    assertEquals(1, networkSubscriptions)
+  }
+
+  @Test
+  fun aLiveObservationCannotPublishAnIdentityFromAnotherAccount() = runTest {
+    val names = names()
+    val old = collect(names, "club1")
+    assertEquals(EventAssociationIdentity.Verified(club.name), old.last()["club1"])
+    auth.user = user.copy(uid = "student2")
+    associations.getAssociationResult = AssociationResult.Found(club.copy(name = "New Name"))
+    runCurrent()
+    assertTrue(old.last().isEmpty())
+
+    val current = collect(names, "club1")
+    assertEquals(EventAssociationIdentity.Verified("New Name"), current.last()["club1"])
+    assertTrue(old.last().isEmpty())
+
+    auth.logOut()
+    assertTrue(names.observe(setOf("club1")).first().isEmpty())
   }
 }

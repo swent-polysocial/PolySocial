@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; detail verification state, #386).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; venue check-in for #469 under Lucas Pinto
 // Ricardo’s supervision and approval).
 // Contributors: Claude (drafted the event detail ViewModel, #112; the server timeout and Retry,
@@ -38,6 +39,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.polysocial.model.association.AssociationNames
+import com.polysocial.model.association.EventAssociationIdentity
+import com.polysocial.model.association.associationOrganizerUids
 import com.polysocial.model.auth.AuthRepository
 import com.polysocial.model.auth.isExactEpflEmail
 import com.polysocial.model.checkin.checkInWindow
@@ -210,8 +213,8 @@ sealed interface EventDetailUiState {
    *   so the screen says it shows the details saved on the phone.
    * @property isOrganizer true when the signed-in user organizes the event, so the screen offers
    *   Edit and Cancel event (#131).
-   * @property associationName the name of the association that publishes the event, once read
-   *   (#128); null for a student's event, and while or when it can't be read.
+   * @property associationIdentity the verification and name of the event association, once read
+   *   (#386); null for a student's event or while awaiting its publisher.
    * @property organizerNames the names of the event's organizers, the creator first, then its
    *   co-organizers in the order they were added, shown as "by <names>" (#281, #371); empty unless
    *   the viewer may see them ([namedOrganizers]), and while or when they can't be read. An
@@ -261,7 +264,7 @@ sealed interface EventDetailUiState {
       val details: EventDetails,
       val isOffline: Boolean,
       val isOrganizer: Boolean = false,
-      val associationName: String? = null,
+      val associationIdentity: EventAssociationIdentity? = null,
       val organizerNames: List<String> = emptyList(),
       val isReadingOrganizerNames: Boolean = false,
       val going: GoingCount? = null,
@@ -443,8 +446,8 @@ sealed interface CancelRegistrationState {
  * deleted, the event's live read reports it missing, so the screen keeps showing the event until it
  * closes.
  *
- * An association's event shows the association's name (#128), read once through the shared
- * [associationNames]; the event shows at once, and the name joins it when it arrives.
+ * An association's event shows at once. The shared [associationNames] observation supplies its
+ * verification and publisher name as they become available.
  *
  * On an event it manages ([EventDetailUiState.Loaded.isManaged]), an association also sees how many
  * students are going (#131), counted once from the server through [registrations] when the event
@@ -512,8 +515,8 @@ constructor(
   /** The event last shown, kept on screen while it is deleted. */
   private var lastLoaded: EventDetailUiState.Loaded? = null
 
-  /** The association whose name this screen asked for, so it is asked for once. */
-  private var requestedName: String? = null
+  /** The publisher whose public identity the detail observes, if it is an association. */
+  private val associationUids = MutableStateFlow<Set<String>>(emptySet())
 
   /** The "Going" count, null until a managed event shows. */
   private val going = MutableStateFlow<GoingCount?>(null)
@@ -633,8 +636,16 @@ constructor(
   val uiState: StateFlow<EventDetailUiState> =
       reads
           .flatMapLatest { eventStates().onStart { emit(EventDetailUiState.Loading) } }
-          .onEach(::loadAssociationName)
-          .combine(associationNames.names, ::withAssociationName)
+          .onEach { state ->
+            if (state is EventDetailUiState.Loaded) {
+              associationUids.value = listOf(state.details.event).associationOrganizerUids()
+            }
+          }
+          .combine(associationUids.flatMapLatest(associationNames::observe)) { state, identities ->
+            if (state is EventDetailUiState.Loaded)
+                state.copy(associationIdentity = identities[state.details.event.createdBy])
+            else state
+          }
           .onEach(::countGoingOnce)
           .combine(going) { state, count ->
             if (state is EventDetailUiState.Loaded && state.isManaged)
@@ -756,24 +767,6 @@ constructor(
             (known ?: readOrganizers(request.uids).also { organizerRead = it }).names,
         )
       }
-
-  /** Asks once for the name of the association that publishes the event in [state], if any. */
-  private fun loadAssociationName(state: EventDetailUiState) {
-    val event = (state as? EventDetailUiState.Loaded)?.details?.event ?: return
-    if (!event.isAssociationEvent || requestedName == event.createdBy) return
-    requestedName = event.createdBy
-    viewModelScope.launch { associationNames.load(event.createdBy) }
-  }
-
-  /** [state] with its association's name from [names], when it is an association's event. */
-  private fun withAssociationName(
-      state: EventDetailUiState,
-      names: Map<String, String>,
-  ): EventDetailUiState {
-    val event = (state as? EventDetailUiState.Loaded)?.details?.event ?: return state
-    return if (event.isAssociationEvent) state.copy(associationName = names[event.createdBy])
-    else state
-  }
 
   /** Counts the attendees of the managed event in [state], the first time it shows. */
   private fun countGoingOnce(state: EventDetailUiState) {

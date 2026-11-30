@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; current verification tests, #386).
 // Contributors: Claude (wrote these tests, #128; large font sizes and a long name after a review,
 // #128).
 package com.polysocial.ui.event.detail
@@ -10,6 +11,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.polysocial.model.association.EventAssociationIdentity
 import com.polysocial.model.event.Event
 import com.polysocial.model.event.validEvent
 import com.polysocial.ui.event.CLUB_NAME
@@ -37,12 +39,17 @@ class EventDetailAssociationNameScreenTest {
   private val party = associationEvent(validEvent(title = "Party")).copy(id = "party")
   private val study = studentEvent(validEvent(title = "Study")).copy(id = "study")
 
-  private fun show(event: Event, name: String?) {
+  private fun show(event: Event, name: String?, revoked: Boolean = false) {
     val state =
         EventDetailUiState.Loaded(
             eventDetails(event, ZoneId.of("Europe/Zurich")),
             isOffline = false,
-            associationName = name,
+            associationIdentity =
+                when {
+                  revoked -> EventAssociationIdentity.Unavailable
+                  name != null -> EventAssociationIdentity.Verified(name)
+                  else -> EventAssociationIdentity.Offline()
+                },
         )
     composeTestRule.setContent {
       PolySocialTheme { EventDetailScreen(state, onBack = {}, onRetry = {}) }
@@ -89,6 +96,15 @@ class EventDetailAssociationNameScreenTest {
     pill(EventDetailTags.VERIFIED_BADGE)
         .assertIsDisplayed()
         .assertTextEquals("Verified association")
+  }
+
+  @Test
+  fun aRevokedAssociationHasNoBadgeAndTheEventRemains() {
+    show(party, null, revoked = true)
+
+    node(EventDetailTags.TITLE).assertTextEquals(party.title)
+    node(EventDetailTags.ASSOCIATION_NAME).assertDoesNotExist()
+    pill(EventDetailTags.VERIFIED_BADGE).assertDoesNotExist()
   }
 
   @Test

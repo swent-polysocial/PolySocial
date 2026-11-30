@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; current verification fixtures, #386).
 // Contributors: Claude (wrote these tests of the event detail screen, #112; Retry, #194; Edit and
 // Cancel event for organizers, #131; the association names dependency, #128).
 // Contributors: Claude (Opus 5.5, Anthropic) Find a group now opens its screen, and not once the
@@ -30,6 +31,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.polysocial.R
+import com.polysocial.model.association.EventAssociationIdentity
 import com.polysocial.model.association.FakeAssociationNames
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
@@ -180,8 +182,9 @@ class EventDetailScreenTest {
   }
 
   @Test
-  fun anAssociationEvent_showsTheVerifiedBadge() {
-    showLoaded(details(party.copy(isAssociationEvent = true)))
+  fun aCachedAssociationEvent_showsTheVerifiedBadgeOffline() {
+    val loaded = EventDetailUiState.Loaded(details(party.copy(isAssociationEvent = true)), true)
+    show(loaded.copy(associationIdentity = EventAssociationIdentity.Offline()))
 
     composeTestRule
         .onNodeWithTag(EventDetailTags.VERIFIED_BADGE)
@@ -420,11 +423,12 @@ class EventDetailScreenTest {
     val repository = FakeEventRepository()
     // 18:00 to 23:00 UTC is 20:00 to 01:00 the next day in Lausanne (summer time).
     repository.seed(
-        party.copy(
-            isAssociationEvent = true,
-            startTime = Instant.parse("2026-10-02T18:00:00Z"),
-            endTime = Instant.parse("2026-10-02T23:00:00Z"),
-        )
+        party
+            .withCreator("club", isVerifiedAssociation = true)
+            .copy(
+                startTime = Instant.parse("2026-10-02T18:00:00Z"),
+                endTime = Instant.parse("2026-10-02T23:00:00Z"),
+            )
     )
     val network =
         object : NetworkMonitor {
@@ -438,7 +442,7 @@ class EventDetailScreenTest {
             network,
             FakeAuthRepository(),
             clock,
-            FakeAssociationNames(),
+            FakeAssociationNames(mapOf("club" to "Test Club")),
             FakeRegistrationRepository(),
             FakeGroupRepository(),
             FakePublicProfileRepository(),

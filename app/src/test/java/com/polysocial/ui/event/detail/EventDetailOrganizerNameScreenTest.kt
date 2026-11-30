@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; current verification tests, #386).
 // Contributors: Claude Fable 5.2 (wrote these tests of a student organizer's name on the event
 // detail screen, #281).
 // Contributors: Claude Fable 5.2 (testing pass: the long name's lines, and no name anywhere on the
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.height
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.polysocial.model.association.EventAssociationIdentity
 import com.polysocial.model.association.FakeAssociationNames
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
@@ -81,7 +83,7 @@ class EventDetailOrganizerNameScreenTest {
           eventDetails(event, zone),
           isOffline = false,
           isOrganizer = isOrganizer,
-          associationName = associationName,
+          associationIdentity = associationName?.let { EventAssociationIdentity.Verified(it) },
           organizerNames = listOfNotNull(organizerName),
           isReadingOrganizerNames = readingName,
           attendance = if (isOrganizer) Attendance.NOT_GOING else Attendance.GOING,

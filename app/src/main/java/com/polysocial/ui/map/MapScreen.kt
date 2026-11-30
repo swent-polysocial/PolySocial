@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; render actual preview verification, #386).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared outlined actions, #475).
 // Contributors: OpenAI Codex (map overlays and event preview for #50; reuse shared category
 // styles; optional location notices and straight-line badges and review fixes for #51).
@@ -63,6 +64,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.polysocial.R
+import com.polysocial.model.association.EventAssociationIdentity
+import com.polysocial.model.association.badgeFor
 import com.polysocial.model.event.Event
 import com.polysocial.model.event.EventCategory
 import com.polysocial.resources.C
@@ -396,7 +399,7 @@ fun MapScreen(
     state.selectedEvent?.let { event ->
       EventPreview(
           event,
-          state.associationNames[event.createdBy],
+          state.associationIdentities[event.createdBy].badgeFor(event),
           onClosePreview,
           { onViewDetails(event.id) },
           state.selectedEventIsToday,
@@ -482,7 +485,7 @@ private fun MapError(@StringRes message: Int, onRetry: () -> Unit, modifier: Mod
 @Composable
 private fun EventPreview(
     event: Event,
-    associationName: String?,
+    associationBadge: EventAssociationIdentity?,
     onClose: () -> Unit,
     onDetails: () -> Unit,
     isToday: Boolean,
@@ -536,7 +539,7 @@ private fun EventPreview(
                 // Measured after the badge, so a larger text wraps instead of crushing it.
                 modifier = Modifier.weight(1f, fill = false).testTag(MapTags.CATEGORY),
             )
-            if (event.isAssociationEvent) {
+            if (associationBadge != null) {
               VerifiedPill(
                   stringResource(R.string.event_verified_badge),
                   Modifier.overlappingTheLine().testTag(MapTags.VERIFIED),
@@ -552,7 +555,7 @@ private fun EventPreview(
           )
           Spacer(Modifier.height(3.dp))
           Text(
-              timeLine(event, associationName),
+              timeLine(event, associationBadge?.name),
               color = Ink2,
               style = typography.labelMedium.copy(fontWeight = FontWeight.Normal).figma(16.4f),
               modifier = Modifier.testTag(MapTags.TIME),

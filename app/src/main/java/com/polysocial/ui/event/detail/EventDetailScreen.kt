@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; render actual detail verification, #386).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; venue check-in for #469 under Lucas Pinto
 // Ricardo’s supervision and approval).
 // Contributors: Claude (event detail screen from the Figma "Event detail" Sprint 2 frames, #112;
@@ -130,6 +131,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.polysocial.R
+import com.polysocial.model.association.badgeFor
 import com.polysocial.model.directions.transitDirectionsLink
 import com.polysocial.model.event.Coordinates
 import com.polysocial.model.event.EventCategory
@@ -597,10 +599,14 @@ private fun EventContent(
               color = Ink,
               modifier = Modifier.semantics { heading() }.testTag(EventDetailTags.TITLE),
           )
-          if (event.isAssociationEvent) {
+          val badge = state.associationIdentity.badgeFor(event)
+          if (badge != null) {
             Spacer(Modifier.height(6.dp))
-            AssociationRow(state.associationName)
-          } else if (state.organizerNames.isNotEmpty() || state.isReadingOrganizerNames) {
+            AssociationRow(badge.name)
+          } else if (
+              !event.isAssociationEvent &&
+                  (state.organizerNames.isNotEmpty() || state.isReadingOrganizerNames)
+          ) {
             Spacer(Modifier.height(6.dp))
             OrganizerRow(state.organizerNames)
           }

@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared verification fixtures, #386).
 // Contributors: Claude (fixtures for the association name tests, #128).
 package com.polysocial.ui.event
 
@@ -5,10 +6,15 @@ import com.polysocial.model.association.Association
 import com.polysocial.model.association.AssociationResult
 import com.polysocial.model.association.AssociationType
 import com.polysocial.model.association.CachedAssociationNames
+import com.polysocial.model.association.EventAssociationIdentity
 import com.polysocial.model.association.FakeAssociationRepository
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.event.Event
+import com.polysocial.model.network.FakeNetworkMonitor
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 // A fictional verified association and a student, for the association name tests (#128): no real
 // user data.
@@ -18,6 +24,8 @@ const val CLUB_NAME = "Test Club"
 const val STUDENT_UID = "student-uid"
 
 /** The association [CLUB_UID], named [name]. */
+val verifiedClubIdentities = mapOf(CLUB_UID to EventAssociationIdentity.Verified(CLUB_NAME))
+
 fun club(name: String = CLUB_NAME) =
     Association(
         uid = CLUB_UID,
@@ -51,5 +59,12 @@ fun studentEvent(event: Event) =
 class NamesFixture(answer: AssociationResult = AssociationResult.Found(club())) {
   val associations = FakeAssociationRepository(answer)
   val auth = FakeAuthRepository(AuthUser("viewer-uid", "test.viewer@epfl.ch", true))
-  val names = CachedAssociationNames(associations, auth)
+  val network = FakeNetworkMonitor()
+  val names =
+      CachedAssociationNames(
+          associations,
+          auth,
+          network,
+          CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+      )
 }

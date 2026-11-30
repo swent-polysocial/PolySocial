@@ -1,26 +1,34 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; event identity and verification, #386).
 // Contributors: Claude (association names shared by the event screens, #128).
 package com.polysocial.model.association
 
+import com.polysocial.model.event.Event
 import kotlinx.coroutines.flow.Flow
 
-/**
- * The names of the associations whose events the app shows (#128): the Events tab's cards, the
- * map's preview and the event detail. Each name is read once with [AssociationRepository] and then
- * reused by every screen, instead of once per card.
- *
- * Only a name that was read is kept: a name that can't be read (offline and not cached, not
- * readable, missing) stays unknown, and the next [load] tries again. The names belong to the
- * signed-in account: when another account signs in, the names the previous one read are dropped, so
- * a student never sees a name another account was allowed to read.
- */
-interface AssociationNames {
-  /** The names read so far for the signed-in account, by association UID. */
-  val names: Flow<Map<String, String>>
+/** How an event can present its association's identity to the current viewer. */
+sealed interface EventAssociationIdentity {
+  val name: String?
 
-  /**
-   * Reads the name of the association [uid], unless it is already known. Several calls at once for
-   * the same association read it only once. A failure leaves the name unknown and is not reported:
-   * the screens then show the badge without a name.
-   */
-  suspend fun load(uid: String)
+  data class Verified(override val name: String) : EventAssociationIdentity
+
+  /** The event's stored association flag is the fallback while offline. */
+  data class Offline(override val name: String? = null) : EventAssociationIdentity
+
+  data object Unavailable : EventAssociationIdentity {
+    override val name: String? = null
+  }
 }
+
+/** A verified or offline association event can show its badge and optional name. */
+fun EventAssociationIdentity?.badgeFor(event: Event): EventAssociationIdentity? =
+    if (event.isAssociationEvent && this != EventAssociationIdentity.Unavailable) this else null
+
+/** Observes the public identities of event organizers, shared across the list, map and detail. */
+interface AssociationNames {
+  /** One observation per association for the current session, while any screen needs it. */
+  fun observe(uids: Set<String>): Flow<Map<String, EventAssociationIdentity>>
+}
+
+/** Association publishers among these events. Student organizers are never looked up here. */
+fun Iterable<Event>.associationOrganizerUids(): Set<String> =
+    mapNotNullTo(mutableSetOf()) { event -> event.createdBy.takeIf { event.isAssociationEvent } }

@@ -1,18 +1,19 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; current verification tests, #386).
 // Contributors: Claude (wrote these tests, #128; additional tests from a test audit and a
 // review, #128).
 package com.polysocial.ui.map
 
 import com.polysocial.model.association.AssociationResult
+import com.polysocial.model.association.EventAssociationIdentity
 import com.polysocial.model.event.validEvent
 import com.polysocial.model.location.FakeLocationService
 import com.polysocial.model.map.MapEventResult
 import com.polysocial.model.map.MapEventSource
-import com.polysocial.ui.event.CLUB_NAME
 import com.polysocial.ui.event.CLUB_UID
 import com.polysocial.ui.event.NamesFixture
 import com.polysocial.ui.event.associationEvent
-import com.polysocial.ui.event.club
 import com.polysocial.ui.event.studentEvent
+import com.polysocial.ui.event.verifiedClubIdentities
 import com.polysocial.utils.MainDispatcherRule
 import kotlinx.coroutines.flow.MutableSharedFlow
 import org.junit.Assert.assertEquals
@@ -43,7 +44,7 @@ class MapAssociationNamesTest {
 
     vm.selectEvent("party")
 
-    assertEquals(mapOf(CLUB_UID to CLUB_NAME), vm.uiState.value.associationNames)
+    assertEquals(verifiedClubIdentities, vm.uiState.value.associationIdentities)
     assertEquals(listOf(CLUB_UID), fixture.associations.requestedUids)
   }
 
@@ -54,7 +55,7 @@ class MapAssociationNamesTest {
     result.tryEmit(MapEventResult.Events(listOf(study)))
     runPending()
 
-    assertEquals(emptyMap<String, String>(), vm.uiState.value.associationNames)
+    assertTrue(vm.uiState.value.associationIdentities.isEmpty())
     assertTrue(fixture.associations.requestedUids.isEmpty())
   }
 
@@ -67,29 +68,33 @@ class MapAssociationNamesTest {
     result.tryEmit(MapEventResult.Events(listOf(party, concert)))
     runPending()
 
-    assertEquals(emptyMap<String, String>(), vm.uiState.value.associationNames)
+    assertTrue(vm.uiState.value.associationIdentities.isEmpty())
     assertEquals(listOf(CLUB_UID), fixture.associations.requestedUids)
     assertEquals(listOf("party", "concert"), vm.uiState.value.events.map { it.id })
   }
 
   @Test
-  fun openingThePreview_ofAnUnknownName_readsItAgain_andAKnownNameIsNot() {
-    // The map was opened offline: the name couldn't be read.
+  fun theOpenPreviewUpdatesWhenConnectivityReturns() {
     val fixture = NamesFixture(AssociationResult.NetworkError)
+    fixture.network.online = false
     val vm = viewModel(fixture)
     result.tryEmit(MapEventResult.Events(listOf(party)))
     runPending()
-
-    // Back online, opening the preview tries again.
-    fixture.associations.getAssociationResult = AssociationResult.Found(club())
     vm.selectEvent("party")
-    runPending()
-    assertEquals(mapOf(CLUB_UID to CLUB_NAME), vm.uiState.value.associationNames)
+    assertEquals(
+        EventAssociationIdentity.Offline(),
+        vm.uiState.value.associationIdentities[CLUB_UID],
+    )
 
-    // Now known: opening it again, or a student's event, reads nothing.
-    vm.closePreview()
-    vm.selectEvent("party")
+    fixture.associations.getAssociationResult = AssociationResult.NotFound
+    fixture.network.online = true
     runPending()
+
+    assertEquals(party, vm.uiState.value.selectedEvent)
+    assertEquals(
+        EventAssociationIdentity.Unavailable,
+        vm.uiState.value.associationIdentities[CLUB_UID],
+    )
     assertEquals(listOf(CLUB_UID, CLUB_UID), fixture.associations.requestedUids)
   }
 
@@ -117,7 +122,7 @@ class MapAssociationNamesTest {
     vm.closePreview()
     vm.selectEvent("party")
 
-    assertEquals(mapOf(CLUB_UID to CLUB_NAME), vm.uiState.value.associationNames)
+    assertEquals(verifiedClubIdentities, vm.uiState.value.associationIdentities)
   }
 
   @Test
@@ -129,7 +134,7 @@ class MapAssociationNamesTest {
 
     assertEquals(listOf("study"), vm.uiState.value.events.map { it.id })
     assertTrue(fixture.associations.requestedUids.isEmpty())
-    assertEquals(emptyMap<String, String>(), vm.uiState.value.associationNames)
+    assertTrue(vm.uiState.value.associationIdentities.isEmpty())
   }
 
   @Test
@@ -142,14 +147,14 @@ class MapAssociationNamesTest {
     result.tryEmit(MapEventResult.Error)
     runPending()
     assertEquals(MapContentStatus.ERROR, vm.uiState.value.status)
-    assertEquals(mapOf(CLUB_UID to CLUB_NAME), vm.uiState.value.associationNames)
+    assertEquals(verifiedClubIdentities, vm.uiState.value.associationIdentities)
 
     result.tryEmit(MapEventResult.Events(listOf(party, concert)))
     vm.retry()
     runPending()
 
     assertEquals(MapContentStatus.READY, vm.uiState.value.status)
-    assertEquals(mapOf(CLUB_UID to CLUB_NAME), vm.uiState.value.associationNames)
+    assertEquals(verifiedClubIdentities, vm.uiState.value.associationIdentities)
     assertEquals(listOf(CLUB_UID), fixture.associations.requestedUids)
   }
 }
