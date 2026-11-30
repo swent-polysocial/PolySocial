@@ -1,3 +1,4 @@
+<!-- Contributors: OpenAI Codex (GPT-6.2 Sol, high; M3 design and milestone links, #545). -->
 <!-- Contributors: OpenAI Codex (GPT-6.2 Sol, high; #447 under Lucas Pinto Ricardo’s supervision and approval). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (JDK 21 in the prerequisites, #456 review). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the attendee recount and the capacity deploy order, #405; the functions' deploy noted, #373). -->
@@ -426,7 +427,7 @@ name/type editing, so re-check identity before approving again.
 
 ## Project links
 
-- **Figma mockups:** [M2](https://www.figma.com/design/7Gt7tmy1ikpNyNBh1P6QdY/App-Mockup?node-id=123-467), the team-agreed design (the page was "First proposal revamped" until M1; the M1 snapshot is linked from the wiki's Home)
+- **Figma mockups** are maintained on [M3](https://www.figma.com/design/7Gt7tmy1ikpNyNBh1P6QdY/App-Mockup?node-id=1930-1634). The [M2 page](https://www.figma.com/design/7Gt7tmy1ikpNyNBh1P6QdY/App-Mockup?node-id=123-467) shows the [M2 delivery version](https://www.figma.com/design/7Gt7tmy1ikpNyNBh1P6QdY/App-Mockup?version-id=2420714461856722284&node-id=130-657). The [M1 delivery snapshot](https://www.figma.com/design/7Gt7tmy1ikpNyNBh1P6QdY/App-Mockup?version-id=2410718999360391777&node-id=123-467) is in Figma version history.
 - **Scrum Board:** [GitHub Project](https://github.com/orgs/swent-polysocial/projects/1). The Product Backlog is draft items, and Sprint tasks are issues.
 - **Wiki:** [Home](https://github.com/swent-polysocial/PolySocial/wiki), with the [Team Agreement](https://github.com/swent-polysocial/PolySocial/wiki/Team-Agreement) and [Architecture Diagram](https://github.com/swent-polysocial/PolySocial/wiki/Architecture-Diagram)
 - **Course:** [SwEnt project guidelines](https://github.com/swent-epfl/public/tree/main/project)

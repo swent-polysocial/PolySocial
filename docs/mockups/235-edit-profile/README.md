@@ -1,3 +1,4 @@
+<!-- Contributors: OpenAI Codex (GPT-6.2 Sol, high, updated the current design link for #545). -->
 <!-- Contributors: Mehdi (@mehdifddl), human author; OpenAI Codex (prepared the mockup and documented the Figma publication and initial blocker, #235). -->
 
 # Edit profile proposal (#235)
@@ -6,7 +7,7 @@ Draft for [PR #476](https://github.com/swent-polysocial/PolySocial/pull/476), pr
 
 ![Nine Edit profile states](edit-profile.png)
 
-The native Figma frames are published. The SVG preserves the draft created while editing was blocked and uses editable text in the existing product font, Plus Jakarta Sans. [Native editable Figma frames](https://www.figma.com/design/7Gt7tmy1ikpNyNBh1P6QdY/App-Mockup?node-id=1471-658) · [Editable SVG snapshot](edit-profile.svg)
+The native Figma frames are published. The SVG preserves the draft created while editing was blocked and uses editable text in the existing product font, Plus Jakarta Sans. [Native editable Figma frames](https://www.figma.com/design/7Gt7tmy1ikpNyNBh1P6QdY/App-Mockup?node-id=1930-17231) · [Editable SVG snapshot](edit-profile.svg)
 
 The nine states cover unchanged and edited values, section and year menus, saving, offline failure, failed save, loading and failed loading. Offline and save failures preserve the form and offer Retry. Scope is section, year and interests; username and bio belong to later issues.
 
