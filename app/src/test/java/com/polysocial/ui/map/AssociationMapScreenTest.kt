@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high, wired saved state into map tests).
 // Contributors: Claude (Opus 5.5, Anthropic) wrote these tests of an association's own map, its
 // preview and empty state, #133.
 package com.polysocial.ui.map
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.polysocial.R
@@ -61,7 +63,13 @@ class AssociationMapScreenTest {
       }
 
   private fun viewModel(source: MapEventSource) =
-      MapViewModel(source, FakeLocationService(), MAP_TEST_CLOCK, FakeAssociationNames())
+      MapViewModel(
+          source,
+          FakeLocationService(),
+          MAP_TEST_CLOCK,
+          FakeAssociationNames(),
+          savedState = SavedStateHandle(),
+      )
 
   private fun show(vm: MapViewModel) {
     composeRule.setContent {

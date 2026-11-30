@@ -1,3 +1,5 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high, placed the PrimaryButton modifier first among
+// optional parameters).
 // Contributors: Claude (shared from the copies in Create Event, Log in, Profile setup, Events and
 // Event detail, #251; modifiers, and the location picker's button, after review; ErrorBanner's text
 // styles, for Edit details, #127).
@@ -138,8 +140,8 @@ fun PrimaryButton(
     text: String,
     enabled: Boolean,
     tag: String,
-    loading: Boolean = false,
     modifier: Modifier = Modifier,
+    loading: Boolean = false,
     textStyle: TextStyle = MaterialTheme.typography.titleSmall,
     color: Color = Ink,
     onClick: () -> Unit,

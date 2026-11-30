@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high, wired saved state into map tests).
 // Contributors: OpenAI Codex (rationale-aware results and review regressions, #278).
 // Contributors: OpenAI Codex (dismissal-aware location permission handling and tests, #278).
 // Contributors: OpenAI Codex (optional Map permission and one-off location lifecycle tests for
@@ -5,6 +6,7 @@
 // Contributors: Claude (the association names dependency, #128).
 package com.polysocial.ui.map
 
+import androidx.lifecycle.SavedStateHandle
 import com.polysocial.model.association.FakeAssociationNames
 import com.polysocial.model.event.Coordinates
 import com.polysocial.model.event.validEvent
@@ -31,7 +33,13 @@ class MapLocationViewModelTest {
   private val service = FakeLocationService()
 
   private fun model(location: LocationService = service): MapViewModel =
-      MapViewModel(source, location, MAP_TEST_CLOCK, FakeAssociationNames())
+      MapViewModel(
+          source,
+          location,
+          MAP_TEST_CLOCK,
+          FakeAssociationNames(),
+          savedState = SavedStateHandle(),
+      )
 
   private fun settle() = dispatcherRule.dispatcher.scheduler.advanceUntilIdle()
 

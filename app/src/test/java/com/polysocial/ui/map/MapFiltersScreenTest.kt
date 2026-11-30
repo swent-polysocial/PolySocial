@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high, wired saved state into map tests).
 // Contributors: Claude (UI tests of the Map tab's search and filters, #116; review fixes).
 package com.polysocial.ui.map
 
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.polysocial.R
 import com.polysocial.model.association.FakeAssociationNames
@@ -60,6 +62,7 @@ class MapFiltersScreenTest {
             FakeLocationService().apply { markPermissionRequested() },
             MAP_TEST_CLOCK,
             FakeAssociationNames(),
+            savedState = SavedStateHandle(),
         )
     compose.setContent {
       PolySocialTheme {

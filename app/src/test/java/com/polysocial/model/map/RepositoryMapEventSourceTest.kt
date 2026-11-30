@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high, wired saved state into map tests).
 // Contributors: OpenAI Codex (repository-to-map stream tests for #50; location fakes for #51);
 // Claude (getEvent stub, #112; update and delete stubs, #130; own association events stub, #132;
 // the association names dependency, #128).
@@ -5,6 +6,7 @@
 // organizer changes, #370.
 package com.polysocial.model.map
 
+import androidx.lifecycle.SavedStateHandle
 import com.polysocial.model.association.FakeAssociationNames
 import com.polysocial.model.event.CreateEventResult
 import com.polysocial.model.event.DeleteEventResult
@@ -68,6 +70,7 @@ class RepositoryMapEventSourceTest {
             FakeLocationService(),
             MAP_TEST_CLOCK,
             FakeAssociationNames(),
+            savedState = SavedStateHandle(),
         )
     mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle()
     assertEquals(MapContentStatus.EMPTY, viewModel.uiState.value.status)
@@ -92,6 +95,7 @@ class RepositoryMapEventSourceTest {
             FakeLocationService(),
             MAP_TEST_CLOCK,
             FakeAssociationNames(),
+            savedState = SavedStateHandle(),
         )
     mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle()
 
@@ -120,6 +124,7 @@ class RepositoryMapEventSourceTest {
             FakeLocationService(),
             MAP_TEST_CLOCK,
             FakeAssociationNames(),
+            savedState = SavedStateHandle(),
         )
     mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle()
     assertEquals(MapContentStatus.ERROR, viewModel.uiState.value.status)
