@@ -94,6 +94,16 @@ class HiddenChatsTest {
   }
 
   @Test
+  fun anAcceptedFriendshipWithoutAcceptedAt_countsAsNone() {
+    // A malformed friendship: its missing or wrong-typed acceptedAt reads as null.
+    val unread = friendship(FriendshipStatus.ACCEPTED, acceptedAt = null)
+
+    assertTrue(isChatHidden(at(30), message(at(30)), unread))
+    assertFalse(isChatHidden(at(30), message(at(31)), unread))
+    assertEquals(at(30), hideChatUpTo(message(at(30)), unread))
+  }
+
+  @Test
   fun aGroupChat_withoutAFriendship_comesBackOnlyWithANewerMessage() {
     assertTrue(isChatHidden(at(30), message(at(30))))
     assertFalse(isChatHidden(at(30), message(at(31))))
