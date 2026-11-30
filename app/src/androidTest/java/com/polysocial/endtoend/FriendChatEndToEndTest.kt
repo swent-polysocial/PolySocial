@@ -210,8 +210,10 @@ class FriendChatEndToEndTest {
     assertTimelineShows(MESSAGE)
     node(OneToOneChatTags.BACK).performClick()
     await(FriendsTags.SCREEN)
+    // The friends screen is full screen, without the bottom bar: Back returns to Profile.
+    node(FriendsTags.BACK).performClick()
 
-    node(Tab.CHATS.navItemTag).performClick()
+    await(Tab.CHATS.navItemTag).performClick()
     val chatRow = hasTestTag(ChatsTags.oneToOneRow(PAIR_ID))
     val ownPreview =
         compose.activity.getString(
@@ -230,14 +232,15 @@ class FriendChatEndToEndTest {
     node(OneToOneChatTags.BACK).performClick()
     await(chatRow and hasText(deleted)).assertIsDisplayed()
 
-    node(Tab.PROFILE.navItemTag).performClick()
+    openFriends()
     await(FriendsTags.options(PEER.uid)).performClick()
     await(FriendsTags.REMOVE).performClick()
     await(FriendsTags.CONFIRM).performClick()
     await(FriendsTags.EMPTY).assertIsDisplayed()
     node(FriendsTags.row(PEER.uid)).assertDoesNotExist()
+    node(FriendsTags.BACK).performClick()
 
-    node(Tab.CHATS.navItemTag).performClick()
+    await(Tab.CHATS.navItemTag).performClick()
     await(chatRow and hasText(deleted)).performClick()
     await(OneToOneChatTags.READ_ONLY)
         .assertIsDisplayed()
