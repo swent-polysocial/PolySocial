@@ -177,16 +177,29 @@ internal suspend fun unsendChatMessage(
 ): UnsendMessageResult =
     reportWriteFailures(UnsendMessageResult.NetworkError, UnsendMessageResult.UnexpectedError) {
       val reference = message()
-      val read = AtomicBoolean(false)
-      try {
-        unsendAttempt(db, reference, uid, read)
-      } catch (e: FirebaseFirestoreException) {
-        // The student's other device unsent it in between (FAILED_PRECONDITION): the rerun reads
-        // it unsent and writes nothing. A refusal by the rules fails the rerun too.
-        if (e.isOffline() || !read.get()) throw e
-        unsendAttempt(db, reference, uid, AtomicBoolean(false))
-      }
+      // The student's other device unsent it in between (FAILED_PRECONDITION): the rerun reads it
+      // unsent and writes nothing. A refusal by the rules fails the rerun too.
+      rerunOnceAfterRead { read -> unsendAttempt(db, reference, uid, read) }
     }
+
+/**
+ * Runs [attempt], a transaction tried once that sets its `read` flag once it read what it writes,
+ * and runs it once more, with a fresh flag, when it failed after that read with a
+ * [FirebaseFirestoreException] other than being offline ([isOffline]): another write in between
+ * made its commit fail, and the rerun reads that write. A failure before the read, being offline,
+ * any other exception (the caller's cancellation included) and the rerun's own failure are thrown.
+ * Unsending a message and hiding a one-to-one chat (#437) share it; each caller says why its rerun
+ * is safe.
+ */
+internal suspend fun <T> rerunOnceAfterRead(attempt: suspend (read: AtomicBoolean) -> T): T {
+  val read = AtomicBoolean(false)
+  return try {
+    attempt(read)
+  } catch (e: FirebaseFirestoreException) {
+    if (e.isOffline() || !read.get()) throw e
+    attempt(AtomicBoolean(false))
+  }
+}
 
 /**
  * One attempt at unsending [message] as [uid], in a transaction tried once: it reads the message,
