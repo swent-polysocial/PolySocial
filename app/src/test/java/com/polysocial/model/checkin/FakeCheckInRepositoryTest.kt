@@ -1,5 +1,5 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the fake check-in repository's tests, #467; the
-// entrance code, #468).
+// entrance code, #468; the QR check-in, #470).
 package com.polysocial.model.checkin
 
 import com.polysocial.model.event.Coordinates
@@ -185,5 +185,26 @@ class FakeCheckInRepositoryTest {
 
     repository.codeReadFailure = true
     assertEquals(EntranceCodeStatus.Error, repository.observeEntranceCode("event-1").first())
+  }
+
+  @Test
+  fun checkInWithCode_checksInWithAnAcceptedToken_only() = runTest {
+    repository.acceptedTokens += "current"
+
+    assertEquals(CheckInResult.CodeExpired, repository.checkInWithCode("event-1", "old"))
+    assertNull(repository.checkInOf("event-1", "student"))
+
+    assertEquals(CheckInResult.CheckedIn, repository.checkInWithCode("event-1", "current"))
+    assertEquals(start, repository.checkInOf("event-1", "student"))
+    assertEquals(listOf("old", "current"), repository.scannedTokens)
+  }
+
+  @Test
+  fun checkInWithCode_runsTheChecksOfCheckIn_first() = runTest {
+    repository.now = event.endTime!!
+    assertEquals(CheckInResult.OutsideWindow, repository.checkInWithCode("event-1", "old"))
+
+    repository.checkInFailure = CheckInResult.NetworkError
+    assertEquals(CheckInResult.NetworkError, repository.checkInWithCode("event-1", "old"))
   }
 }

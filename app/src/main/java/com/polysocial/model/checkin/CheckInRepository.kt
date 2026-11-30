@@ -1,5 +1,5 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the check-in repository contract, #467; the entrance
-// code, #468).
+// code, #468; the QR check-in, #470).
 package com.polysocial.model.checkin
 
 import java.time.Instant
@@ -31,6 +31,14 @@ sealed interface CheckInResult {
    * written.
    */
   data object OutsideWindow : CheckInResult
+
+  /**
+   * Only from [CheckInRepository.checkInWithCode]: the Security Rules refused the scanned entrance
+   * code, because it is more than 2 minutes old (a screenshot, or a photo of an old code) or was
+   * never the event's code. The student scans the code the organizer shows now. Nothing was
+   * written.
+   */
+  data object CodeExpired : CheckInResult
 
   /**
    * The device is offline. Nothing was written or queued: a queued check-in could reach the server
@@ -119,6 +127,19 @@ interface CheckInRepository {
    * [CheckInResult.OutsideWindow]. Only then is the check-in written.
    */
   suspend fun checkIn(eventId: String): CheckInResult
+
+  /**
+   * Checks the signed-in student in at the event [eventId] with the [token] of its entrance code
+   * (#470), read from the organizer's QR code by `parseQrPayload`. The caller has already checked
+   * that the code is for this event.
+   *
+   * It runs the checks of [checkIn], in the same order, and writes a check-in with the `qr` method
+   * and the [token]. Only the event's organizers can read the entrance code, so the app can't check
+   * the token itself: the Security Rules accept it only while it is the code's current or previous
+   * token and less than 2 minutes old, and a refused write is [CheckInResult.CodeExpired]. So is a
+   * [token] that can't be an entrance code's, without anything being read or written.
+   */
+  suspend fun checkInWithCode(eventId: String, token: String): CheckInResult
 
   /**
    * Observes the check-in of the student [uid] at the event [eventId]: the signed-in student's own,
