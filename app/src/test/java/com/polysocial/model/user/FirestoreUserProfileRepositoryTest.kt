@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (concurrent privacy and bio edits, #449).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; #446 repository tests under
 // Lucas Pinto Ricardo’s supervision and approval).
 // Contributors: Claude Opus 5.5 (wrote these tests; cancelled tasks and wrong-typed fields);
@@ -422,6 +423,88 @@ class FirestoreUserProfileRepositoryTest {
   }
 
   // ---- updateProfile ----
+
+  @Test
+  fun intentionalFormEditsReplaceValuesAndClearOptionalDetailsInBothCopies() = runTest {
+    val original = profile.copy(bio = "Old bio", profileVisibility = ProfileVisibility.PUBLIC)
+    val edited =
+        original.copy(
+            displayName = "New Name",
+            section = "EL",
+            year = "MA1",
+            interests = setOf("sports"),
+            bio = null,
+            profileVisibility = ProfileVisibility.PRIVATE,
+        )
+    transactionsSee(
+        snapshot(storedFields + mapOf("bio" to "Old bio", "profileVisibility" to "public"))
+    )
+
+    assertEquals(UpdateProfileResult.Updated, repository.updateProfile(edited, original))
+
+    verify(exactly = 1) {
+      transaction.update(
+          ref,
+          publicFieldsOf(edited) +
+              mapOf("bio" to FieldValue.delete(), "profileVisibility" to FieldValue.delete()),
+      )
+      transaction.set(publicRef, publicFieldsOf(edited))
+    }
+  }
+
+  @Test
+  fun bioEditCannotRepublishAProfileMadePrivateOnAnotherDevice() = runTest {
+    val original = profile.copy(profileVisibility = ProfileVisibility.PUBLIC)
+    val latest = profile.copy(section = "EL", year = "MA1", interests = setOf("music"))
+    val expected = publicFieldsOf(latest) + ("bio" to "Hiking")
+    transactionsSee(snapshot(storedFields + publicFieldsOf(latest)))
+
+    assertEquals(
+        UpdateProfileResult.Updated,
+        repository.updateProfile(original.copy(bio = "Hiking"), original),
+    )
+
+    verify(exactly = 1) {
+      transaction.update(ref, expected)
+      transaction.set(publicRef, expected)
+    }
+  }
+
+  @Test
+  fun visibilityEditKeepsConcurrentBioAndUsername() = runTest {
+    val updatedBio = "Latest bio"
+    transactionsSee(snapshot(storedFields + mapOf("bio" to updatedBio, "username" to "sample")))
+    val edited = profile.copy(profileVisibility = ProfileVisibility.PUBLIC)
+    assertEquals(UpdateProfileResult.Updated, repository.updateProfile(edited, profile))
+    val expected =
+        publicFieldsOf(profile) + mapOf("bio" to updatedBio, "profileVisibility" to "public")
+    verify(exactly = 1) {
+      transaction.update(ref, expected)
+      transaction.set(publicRef, expected + ("username" to "sample"))
+    }
+  }
+
+  @Test
+  fun formEditNeverWritesForAMismatchedAccountOrUnreadableStudent() = runTest {
+    for (stored in
+        listOf(
+            storedFields - "section",
+            storedFields + ("accountType" to "association"),
+            storedFields + ("uid" to "other"),
+        )) {
+      transactionsSee(snapshot(stored))
+      assertEquals(
+          UpdateProfileResult.UnexpectedError,
+          repository.updateProfile(profile.copy(bio = "Text"), profile),
+      )
+    }
+    transactionsSee(snapshot(storedFields))
+    assertEquals(
+        UpdateProfileResult.UnexpectedError,
+        repository.updateProfile(profile, profile.copy(uid = "other")),
+    )
+    verify(exactly = 0) { transaction.update(ref, any<Map<String, Any>>()) }
+  }
 
   @Test
   fun updateProfile_keepsTheStoredUsernameInThePublicCopy_whateverTheCallerSays() = runTest {

@@ -1,6 +1,7 @@
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; wired the event location map into the tab detail,
 // #389).
 // Contributors: OpenAI Codex (dismissed the join confirmation when group chat opens, #408).
+// Contributors: OpenAI Codex (student-only profile visibility setting, #449).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; venue check-in for #469 under Lucas Pinto
 // Ricardo’s supervision and approval).
 // Contributors: OpenAI Codex (6.2 Sol, high; student Friends navigation, #360).
@@ -462,6 +463,7 @@ fun AppShell(
         if (tab == Tab.PROFILE) {
           composable(tab.privacyRoute) { entry ->
             PrivacyRoute(
+                student = !association,
                 onBack = { if (entry.isResumed) navController.popBackStack() },
                 onFullNotice = {
                   if (entry.isResumed) navController.navigate(tab.privacyNoticeRoute)

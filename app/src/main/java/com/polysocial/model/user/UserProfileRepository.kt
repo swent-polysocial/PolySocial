@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (preserve concurrent profile edits, #449).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; profile visibility and bio for #446 under
 // Lucas Pinto Ricardo’s supervision and approval).
 // Contributors: Claude (profile lookup needed by app-start routing, #32; profile model, create and
@@ -142,14 +143,19 @@ interface UserProfileRepository {
   /**
    * Saves the fields a user can edit ([UserProfile.displayName], [UserProfile.section],
    * [UserProfile.year], [UserProfile.interests], [UserProfile.profileVisibility] and
-   * [UserProfile.bio]) in the existing `users/{profile.uid}`. Pass the complete edited profile,
-   * starting from [getProfile]. The other fields never change after creation, except the username,
-   * which only [UsernameRepository.setUsername] changes: the stored one is kept. Unless the stored
-   * profile is an association's, the public profile is saved with the same values and the stored
-   * username in the same write, and created if it is missing (a profile saved before #229).
-   * Offline, nothing is queued and [UpdateProfileResult.NetworkError] is returned.
+   * [UserProfile.bio]) in the existing `users/{profile.uid}`. Pass the originally displayed
+   * [original] to update only the fields changed since loading it, preserving concurrent changes to
+   * the others in the transaction. Without it, pass the complete edited profile, starting from
+   * [getProfile]. The other fields never change after creation, except the username, which only
+   * [UsernameRepository.setUsername] changes: the stored one is kept. Unless the stored profile is
+   * an association's, the public profile is saved with the same values and the stored username in
+   * the same write, and created if it is missing (a profile saved before #229). Offline, nothing is
+   * queued and [UpdateProfileResult.NetworkError] is returned.
    */
-  suspend fun updateProfile(profile: UserProfile): UpdateProfileResult
+  suspend fun updateProfile(
+      profile: UserProfile,
+      original: UserProfile? = null,
+  ): UpdateProfileResult
 
   /**
    * Gives a student whose profile was saved before #229 their public profile (#291): if

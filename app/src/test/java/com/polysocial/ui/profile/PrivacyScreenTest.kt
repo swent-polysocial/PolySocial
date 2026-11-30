@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (updated profile privacy notice tests, #449).
 // Contributors: OpenAI Codex (privacy navigation, unavailable actions, font scaling and render QA,
 // #103; privacy and confirmed logout integration after rebase).
 // Contributors: OpenAI Codex (group/chat notice availability and scrolling regressions, #241).
@@ -33,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -42,10 +44,12 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
@@ -57,7 +61,9 @@ import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.polysocial.MainActivity
 import com.polysocial.R
+import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.privacy.PrivacyContactLauncher
+import com.polysocial.model.user.FakeUserProfileRepository
 import com.polysocial.resources.C
 import com.polysocial.ui.navigation.AppShell
 import com.polysocial.ui.navigation.Tab
@@ -117,6 +123,12 @@ class PrivacyScreenTest {
     }
     rule.onNodeWithTag(C.Tag.nav_item_profile).performClick()
     rule.onNodeWithTag(C.Tag.profile_privacy_entry).performClick()
+    // The student visibility section settles (loaded or failed) before the layout is scrolled.
+    rule.waitUntil(5_000) {
+      listOf(ProfileVisibilityTags.ERROR, ProfileVisibilityTags.PRIVATE).any {
+        rule.onAllNodesWithTag(it).fetchSemanticsNodes().isNotEmpty()
+      }
+    }
   }
 
   @Test
@@ -186,10 +198,19 @@ class PrivacyScreenTest {
         .onNodeWithTag(C.Tag.privacy_notice_chats)
         .performScrollTo()
         .assertTextEquals(text(R.string.privacy_notice_chats_body))
-    rule.onNodeWithText(text(R.string.privacy_notice_account_body)).assertExists()
+    rule
+        .onNodeWithText(text(R.string.privacy_notice_account_body))
+        .assertTextContains(
+            "You can appear in a public friend’s list even if your own profile is private.",
+            substring = true,
+        )
+        .assertTextContains(
+            "only your accepted friends can see them on a private profile",
+            substring = true,
+        )
     rule.onNodeWithTag(C.Tag.privacy_back).performScrollTo().performClick()
     rule.onNodeWithTag(C.Tag.privacy_screen).assertIsDisplayed()
-    rule.onNodeWithTag(C.Tag.privacy_back).performClick()
+    rule.onNodeWithTag(C.Tag.privacy_back).performScrollTo().performClick()
     rule.onNodeWithTag(C.Tag.profile_privacy_entry).assertIsDisplayed()
   }
 
@@ -539,10 +560,13 @@ class PrivacyScreenTest {
   fun openingTheFullNoticeClearsFeedbackOnTheSummaryBackStack() {
     openFromProfile()
     rule.onNodeWithTag(C.Tag.privacy_download).performScrollTo().performClick()
-    rule.onNodeWithTag(C.Tag.privacy_full_notice).performScrollTo().performClick()
+    rule
+        .onNodeWithTag(C.Tag.privacy_full_notice)
+        .performScrollTo()
+        .performSemanticsAction(SemanticsActions.OnClick)
     rule.onNodeWithTag(C.Tag.privacy_notice_heading).assertIsDisplayed()
     rule.onNodeWithTag(C.Tag.privacy_back).performClick()
-    rule.onNodeWithTag(C.Tag.privacy_heading).assertIsDisplayed()
+    rule.onNodeWithTag(C.Tag.privacy_heading).performScrollTo().assertIsDisplayed()
     rule.onNodeWithText(text(R.string.privacy_unavailable)).assertDoesNotExist()
   }
 
@@ -556,6 +580,8 @@ class PrivacyScreenTest {
               draft = to to subject
               true
             },
+            auth = FakeAuthRepository(),
+            profiles = FakeUserProfileRepository(),
         )
     rule.activity.setContent { PolySocialTheme { FullPrivacyNoticeRoute({}, model) } }
     rule.onNodeWithTag(C.Tag.privacy_contact).performScrollTo().performClick()
@@ -579,6 +605,8 @@ class PrivacyScreenTest {
               attempts++
               canOpen
             },
+            auth = FakeAuthRepository(),
+            profiles = FakeUserProfileRepository(),
         )
     rule.activity.setContent { PolySocialTheme { FullPrivacyNoticeRoute({}, model) } }
     rule.onNodeWithTag(C.Tag.privacy_contact).performScrollTo().performClick()
@@ -603,6 +631,8 @@ class PrivacyScreenTest {
               opened++
               false
             },
+            auth = FakeAuthRepository(),
+            profiles = FakeUserProfileRepository(),
         )
     rule.activity.setContent {
       PolySocialTheme {
@@ -620,8 +650,20 @@ class PrivacyScreenTest {
 
   @Test
   fun replacingTheViewModelClearsOldFeedbackAndUsesTheNewActions() {
-    val first = PrivacyViewModel("", PrivacyContactLauncher { _, _ -> false })
-    val second = PrivacyViewModel("", PrivacyContactLauncher { _, _ -> false })
+    val first =
+        PrivacyViewModel(
+            "",
+            PrivacyContactLauncher { _, _ -> false },
+            auth = FakeAuthRepository(),
+            profiles = FakeUserProfileRepository(),
+        )
+    val second =
+        PrivacyViewModel(
+            "",
+            PrivacyContactLauncher { _, _ -> false },
+            auth = FakeAuthRepository(),
+            profiles = FakeUserProfileRepository(),
+        )
     first.onUnavailableAction()
     second.onUnavailableAction()
     val current = mutableStateOf(first)

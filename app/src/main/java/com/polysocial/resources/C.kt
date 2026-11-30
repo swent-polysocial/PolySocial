@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (public bio test tag, #449).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; #450 under Lucas Pinto Ricardo's supervision and
 // approval).
 // Contributors: OpenAI Codex (Organization navigation tag, #140).
@@ -64,6 +65,7 @@ object C {
     const val profile_friend_row = "profile_friend_row"
     const val student_profile_name = "student_profile_name"
     const val student_profile_details = "student_profile_details"
+    const val student_profile_bio = "student_profile_bio"
     const val student_profile_interest = "student_profile_interest"
     const val student_profile_screen = "student_profile_screen"
     const val student_profile_back = "student_profile_back"

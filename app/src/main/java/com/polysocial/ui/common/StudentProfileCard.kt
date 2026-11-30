@@ -1,4 +1,5 @@
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared student UI primitives, #475).
+// Contributors: OpenAI Codex (display optional bios at either visibility setting, #449).
 // Contributors: Claude Opus 5.5 (moved the scanned student's card out of Scan a friend's code so
 // the group member's profile shares it, #368); Konstantinos Perdikeas (directed, reviewed and owns
 // it).
@@ -41,13 +42,25 @@ import com.polysocial.ui.theme.SuccessSoft
 
 /**
  * Another student's public profile as Figma "Scanned student · Public profile" draws it: their
- * initials, name, section and year, then their interests (none shown when they chose none). Shared
- * by Scan a friend's code (#359) and a group member's profile (#368), so both stay the same.
+ * initials, name, section and year, optional bio, then interests (none shown when they chose none).
+ * Shared by Scan a friend's code (#359), a group member's profile (#368) and My profile (#495). The
+ * bio remains visible for both public and private profiles (#449).
  */
 @Composable
 fun StudentProfileCard(profile: PublicProfile, modifier: Modifier = Modifier) {
   Column(modifier) {
     ProfileHeader(profile)
+    profile.bio
+        ?.takeIf { it.isNotEmpty() }
+        ?.let { bio ->
+          Spacer(Modifier.height(16.dp))
+          Text(
+              bio,
+              color = Ink2,
+              style = privacyTextStyle(14, 20f),
+              modifier = Modifier.testTag(C.Tag.student_profile_bio),
+          )
+        }
     Spacer(Modifier.height(30.dp))
     ProfileInterests(profile)
   }

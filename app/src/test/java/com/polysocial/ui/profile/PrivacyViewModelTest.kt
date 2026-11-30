@@ -1,8 +1,11 @@
+// Contributors: OpenAI Codex (explicit student audience dependencies, #449).
 // Contributors: OpenAI Codex (privacy availability, repeated actions and private contact tests,
 // #103).
 package com.polysocial.ui.profile
 
+import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.privacy.PrivacyContactLauncher
+import com.polysocial.model.user.FakeUserProfileRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -20,6 +23,8 @@ class PrivacyViewModelTest {
               calls++
               true
             },
+            auth = FakeAuthRepository(),
+            profiles = FakeUserProfileRepository(),
         )
     model.onContactRequested("Request")
     assertEquals(PrivacyContactMessage.NotConfigured, model.uiState.value.contactMessage)
@@ -40,6 +45,8 @@ class PrivacyViewModelTest {
               subject = title
               true
             },
+            auth = FakeAuthRepository(),
+            profiles = FakeUserProfileRepository(),
         )
     model.onContactRequested("Data request")
     assertEquals("team@example.invalid", recipient)
@@ -50,7 +57,13 @@ class PrivacyViewModelTest {
   @Test
   fun unavailableEmailAppShowsFeedbackAndAllowsRetry() {
     var canOpen = false
-    val model = PrivacyViewModel("team@example.invalid", PrivacyContactLauncher { _, _ -> canOpen })
+    val model =
+        PrivacyViewModel(
+            "team@example.invalid",
+            PrivacyContactLauncher { _, _ -> canOpen },
+            auth = FakeAuthRepository(),
+            profiles = FakeUserProfileRepository(),
+        )
     model.onContactRequested("Request")
     assertEquals(PrivacyContactMessage.NoEmailApp, model.uiState.value.contactMessage)
     canOpen = true
@@ -61,13 +74,27 @@ class PrivacyViewModelTest {
   @Test
   fun noticeStartsWithoutAnUnavailableMessage() {
     assertFalse(
-        PrivacyViewModel("", PrivacyContactLauncher { _, _ -> false }).uiState.value.showUnavailable
+        PrivacyViewModel(
+                "",
+                PrivacyContactLauncher { _, _ -> false },
+                auth = FakeAuthRepository(),
+                profiles = FakeUserProfileRepository(),
+            )
+            .uiState
+            .value
+            .showUnavailable
     )
   }
 
   @Test
   fun unbuiltActionCanBeExplainedAgainAfterDismissal() {
-    val viewModel = PrivacyViewModel("", PrivacyContactLauncher { _, _ -> false })
+    val viewModel =
+        PrivacyViewModel(
+            "",
+            PrivacyContactLauncher { _, _ -> false },
+            auth = FakeAuthRepository(),
+            profiles = FakeUserProfileRepository(),
+        )
     viewModel.onUnavailableAction()
     assertTrue(viewModel.uiState.value.showUnavailable)
     viewModel.onMessageDismissed()
@@ -78,7 +105,13 @@ class PrivacyViewModelTest {
 
   @Test
   fun repeatedUnavailableActionsKeepTheSameMessageAndDismissCleanly() {
-    val viewModel = PrivacyViewModel("", PrivacyContactLauncher { _, _ -> false })
+    val viewModel =
+        PrivacyViewModel(
+            "",
+            PrivacyContactLauncher { _, _ -> false },
+            auth = FakeAuthRepository(),
+            profiles = FakeUserProfileRepository(),
+        )
     repeat(3) { viewModel.onUnavailableAction() }
     assertTrue(viewModel.uiState.value.showUnavailable)
     viewModel.onMessageDismissed()

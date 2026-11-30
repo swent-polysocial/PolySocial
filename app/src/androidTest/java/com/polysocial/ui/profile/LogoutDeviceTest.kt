@@ -1,4 +1,5 @@
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; onboarding saved state in tests, #303).
+// Contributors: OpenAI Codex (preserve concurrent profile edits, #449).
 // Contributors: Claude (Fable 5.1, Anthropic) drafted the re-authentication stubs for #206; Mohamed
 // Khellaf (reviewed and revised).
 // Contributors: OpenAI Codex (inject Google entry state after #107 rebase).
@@ -98,8 +99,10 @@ class LogoutDeviceTest {
         override suspend fun createProfile(profile: UserProfile): CreateProfileResult =
             error("Unexpected profile write in this test")
 
-        override suspend fun updateProfile(profile: UserProfile): UpdateProfileResult =
-            error("Unexpected profile write in this test")
+        override suspend fun updateProfile(
+            profile: UserProfile,
+            original: UserProfile?,
+        ): UpdateProfileResult = error("Unexpected profile write in this test")
 
         // App start repairs a missing public profile; this student already has one.
         override suspend fun ensurePublicProfile(uid: String) = EnsurePublicProfileResult.NotNeeded
