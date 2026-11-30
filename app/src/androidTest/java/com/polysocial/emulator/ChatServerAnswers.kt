@@ -2,6 +2,7 @@
 // Claude (Fable 5.2, Anthropic) (the latest message's, #363).
 package com.polysocial.emulator
 
+import com.polysocial.model.chat.HiddenChatsResult
 import com.polysocial.model.chat.LatestMessageResult
 import com.polysocial.model.chat.Message
 import com.polysocial.model.chat.MessagesResult
@@ -40,6 +41,15 @@ suspend fun Flow<MyOneToOneChatsResult>.firstFromServer(): MyOneToOneChatsResult
       first {
         it !is MyOneToOneChatsResult.Loading &&
             (it !is MyOneToOneChatsResult.Success || !it.fromCache)
+      }
+    }
+
+/** Like [firstFromServer] for a chat's messages, for a student's delete-for-me markers. */
+@JvmName("firstHiddenChatsFromServer")
+suspend fun Flow<HiddenChatsResult>.firstFromServer(): HiddenChatsResult =
+    withTimeout(SERVER_ANSWER_TIMEOUT_MS) {
+      first {
+        it !is HiddenChatsResult.Loading && (it !is HiddenChatsResult.Success || !it.fromCache)
       }
     }
 
