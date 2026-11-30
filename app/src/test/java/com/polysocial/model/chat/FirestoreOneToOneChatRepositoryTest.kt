@@ -2,7 +2,8 @@
 // with the group chat's tests in FirestoreChatMocks.kt).
 // Contributors: Claude (Opus 5.5, Anthropic) (tester: a rerun finding its stored message, a
 // cancelled first-message send, Retry of the message listeners, #428).
-// Contributors: Claude (Opus 5.5, Anthropic) (unsend, #435).
+// Contributors: Claude (Opus 5.5, Anthropic) (unsend, #435; its transactions' mock moved to
+// FirestoreChatMocks.kt, #439 review).
 package com.polysocial.model.chat
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -65,15 +66,7 @@ class FirestoreOneToOneChatRepositoryTest {
   /** What each message ID holds when an attempt reads it, null for nothing. */
   private val storedMessages = mutableMapOf<DocumentReference, Map<String, Any?>?>()
 
-  /** How each attempt's commit fails, in order; an attempt beyond them commits. */
-  private val commitFailures = ArrayDeque<Exception>()
-
-  /** Runs after a commit failed, before the next attempt: another device's write in between. */
-  private var afterFailedCommit: () -> Unit = {}
-
-  /** Every attempt's options and writes, in order. */
-  private val attempts = mutableListOf<TransactionOptions>()
-  private val writes = mutableListOf<Pair<DocumentReference, Any>>()
+  private val transactions = MockedChatTransactions(db, transaction)
   private val reads = mutableListOf<DocumentReference>()
 
   @Before
@@ -98,35 +91,7 @@ class FirestoreOneToOneChatRepositoryTest {
             every { it.data } returns data
           }
         }
-    every { transaction.set(any<DocumentReference>(), any()) } answers
-        {
-          writes += firstArg<DocumentReference>() to secondArg<Any>()
-          transaction
-        }
-    every {
-      transaction.update(any<DocumentReference>(), any<String>(), any(), *anyVararg())
-    } answers
-        {
-          writes += firstArg<DocumentReference>() to mapOf(secondArg<String>() to thirdArg<Any?>())
-          transaction
-        }
-    // Typed on Any? so that it answers a send's attempt and an unsend's alike.
-    every {
-      db.runTransaction(any<TransactionOptions>(), any<Transaction.Function<Any?>>())
-    } answers
-        {
-          attempts += firstArg<TransactionOptions>()
-          val written = writes.size
-          val result = secondArg<Transaction.Function<Any?>>().apply(transaction)
-          val failure = commitFailures.removeFirstOrNull()
-          if (failure == null) Tasks.forResult(result)
-          else {
-            // A failed commit writes nothing.
-            while (writes.size > written) writes.removeAt(writes.lastIndex)
-            afterFailedCommit()
-            Tasks.forException(failure)
-          }
-        }
+    transactions.stub()
   }
 
   private fun verifyNoFirestore() {
@@ -149,9 +114,9 @@ class FirestoreOneToOneChatRepositoryTest {
             chat to newChatFirestoreMap(listOf(ALICE, BOB)),
             newMessage to newMessageFirestoreMap(ALICE, "Coffee at 4?"),
         ),
-        writes,
+        transactions.writes,
     )
-    assertEquals(listOf(1), attempts.map { it.maxAttempts })
+    assertEquals(listOf(1), transactions.attempts.map { it.maxAttempts })
   }
 
   @Test
@@ -161,8 +126,8 @@ class FirestoreOneToOneChatRepositoryTest {
 
     assertEquals(SendMessageResult.Sent, repository.sendMessage(PAIR, "Hi"))
 
-    assertEquals(chat to newChatFirestoreMap(listOf(ALICE, BOB)), writes.first())
-    assertEquals(newMessage to newMessageFirestoreMap(BOB, "Hi"), writes.last())
+    assertEquals(chat to newChatFirestoreMap(listOf(ALICE, BOB)), transactions.writes.first())
+    assertEquals(newMessage to newMessageFirestoreMap(BOB, "Hi"), transactions.writes.last())
   }
 
   @Test
@@ -171,7 +136,7 @@ class FirestoreOneToOneChatRepositoryTest {
 
     assertEquals(SendMessageResult.Sent, repository.sendMessage(PAIR, "Hi"))
 
-    assertEquals(listOf(newMessage to newMessageFirestoreMap(ALICE, "Hi")), writes)
+    assertEquals(listOf(newMessage to newMessageFirestoreMap(ALICE, "Hi")), transactions.writes)
     assertEquals(listOf(chat), reads)
   }
 
@@ -182,7 +147,7 @@ class FirestoreOneToOneChatRepositoryTest {
     assertEquals(SendMessageResult.Sent, repository.sendMessage(PAIR, "Hi", DRAFT))
 
     assertEquals(listOf(chat, draftMessage), reads)
-    assertEquals(listOf(draftMessage to newMessageFirestoreMap(ALICE, "Hi")), writes)
+    assertEquals(listOf(draftMessage to newMessageFirestoreMap(ALICE, "Hi")), transactions.writes)
   }
 
   @Test
@@ -200,13 +165,13 @@ class FirestoreOneToOneChatRepositoryTest {
     storedMessages[draftMessage] = mapOf("text" to "Hi")
     assertEquals(SendMessageResult.UnexpectedError, repository.sendMessage(PAIR, "Hi", DRAFT))
 
-    assertTrue("Nothing may be written: $writes", writes.isEmpty())
+    assertTrue("Nothing may be written: ${transactions.writes}", transactions.writes.isEmpty())
   }
 
   @Test
   fun aRetryAfterALostAnswer_findsTheStoredDraft_andWritesNothing() = runTest {
     chatExists += false
-    commitFailures += firestoreFailure(Code.DEADLINE_EXCEEDED)
+    transactions.commitFailures += firestoreFailure(Code.DEADLINE_EXCEEDED)
     assertEquals(SendMessageResult.NetworkError, repository.sendMessage(PAIR, "Hi", DRAFT))
 
     // The server had stored it after all: Try again under the same ID finds it.
@@ -214,8 +179,8 @@ class FirestoreOneToOneChatRepositoryTest {
     chatExists += true
     assertEquals(SendMessageResult.Sent, repository.sendMessage(PAIR, "Hi", DRAFT))
 
-    assertTrue("Nothing may be written: $writes", writes.isEmpty())
-    assertEquals(2, attempts.size)
+    assertTrue("Nothing may be written: ${transactions.writes}", transactions.writes.isEmpty())
+    assertEquals(2, transactions.attempts.size)
   }
 
   @Test
@@ -241,7 +206,7 @@ class FirestoreOneToOneChatRepositoryTest {
 
     assertEquals(SendMessageResult.Sent, repository.sendMessage(PAIR, " $longest "))
 
-    assertEquals(listOf(newMessage to newMessageFirestoreMap(ALICE, longest)), writes)
+    assertEquals(listOf(newMessage to newMessageFirestoreMap(ALICE, longest)), transactions.writes)
   }
 
   @Test
@@ -282,20 +247,20 @@ class FirestoreOneToOneChatRepositoryTest {
   @Test
   fun losingTheFirstMessageRace_runsOnceMore_andAddsOnlyTheMessageToTheChat() = runTest {
     for (code in listOf(Code.ALREADY_EXISTS, Code.PERMISSION_DENIED, Code.ABORTED)) {
-      writes.clear()
-      attempts.clear()
+      transactions.writes.clear()
+      transactions.attempts.clear()
       reads.clear()
       // The first attempt finds no chat; the other student's commit creates it before this one.
       chatExists += listOf(false, true)
-      commitFailures += firestoreFailure(code)
+      transactions.commitFailures += firestoreFailure(code)
 
       assertEquals(code.name, SendMessageResult.Sent, repository.sendMessage(PAIR, "Hi"))
 
-      assertEquals(code.name, listOf(1, 1), attempts.map { it.maxAttempts })
+      assertEquals(code.name, listOf(1, 1), transactions.attempts.map { it.maxAttempts })
       assertEquals(
           code.name,
           listOf(newMessage to newMessageFirestoreMap(ALICE, "Hi")),
-          writes,
+          transactions.writes,
       )
       // The second attempt also reads the message under the same ID, so it can't store it twice.
       assertEquals(code.name, listOf(chat, chat, newMessage), reads)
@@ -305,12 +270,12 @@ class FirestoreOneToOneChatRepositoryTest {
   @Test
   fun losingTheRaceWithARetryId_storesTheMessageUnderThatIdOnTheSecondAttempt() = runTest {
     chatExists += listOf(false, true)
-    commitFailures += firestoreFailure(Code.FAILED_PRECONDITION)
+    transactions.commitFailures += firestoreFailure(Code.FAILED_PRECONDITION)
 
     assertEquals(SendMessageResult.Sent, repository.sendMessage(PAIR, "Hi", DRAFT))
 
     assertEquals(listOf(chat, draftMessage, chat, draftMessage), reads)
-    assertEquals(listOf(draftMessage to newMessageFirestoreMap(ALICE, "Hi")), writes)
+    assertEquals(listOf(draftMessage to newMessageFirestoreMap(ALICE, "Hi")), transactions.writes)
   }
 
   @Test
@@ -318,13 +283,13 @@ class FirestoreOneToOneChatRepositoryTest {
     // The first commit stored the chat and the message, but its answer was a failure that isn't
     // being offline: the rerun reads the message under the same generated ID and finds it.
     chatExists += listOf(false, true)
-    commitFailures += firestoreFailure(Code.INTERNAL)
+    transactions.commitFailures += firestoreFailure(Code.INTERNAL)
     storedMessages[newMessage] = storedMessage(ALICE, "Hi")
 
     assertEquals(SendMessageResult.Sent, repository.sendMessage(PAIR, "Hi"))
 
-    assertEquals(2, attempts.size)
-    assertTrue("Nothing may be written: $writes", writes.isEmpty())
+    assertEquals(2, transactions.attempts.size)
+    assertTrue("Nothing may be written: ${transactions.writes}", transactions.writes.isEmpty())
   }
 
   @Test
@@ -334,7 +299,7 @@ class FirestoreOneToOneChatRepositoryTest {
       db.runTransaction(any<TransactionOptions>(), any<Transaction.Function<SendMessageResult>>())
     } answers
         {
-          attempts += firstArg<TransactionOptions>()
+          transactions.attempts += firstArg<TransactionOptions>()
           // The attempt reads the missing chat and sets it, then waits for its commit.
           secondArg<Transaction.Function<SendMessageResult>>().apply(transaction)
           TaskCompletionSource<SendMessageResult>().task
@@ -348,35 +313,35 @@ class FirestoreOneToOneChatRepositoryTest {
 
     assertTrue(call.isCancelled)
     assertEquals(null, result)
-    assertEquals(1, attempts.size)
+    assertEquals(1, transactions.attempts.size)
   }
 
   @Test
   fun aSecondAttemptThatFailsToo_isReported_andIsTheLast() = runTest {
     chatExists += listOf(false, false)
-    commitFailures +=
+    transactions.commitFailures +=
         listOf(firestoreFailure(Code.PERMISSION_DENIED), firestoreFailure(Code.PERMISSION_DENIED))
     // For example two students who aren't friends: the rules refuse both attempts.
     assertEquals(SendMessageResult.UnexpectedError, repository.sendMessage(PAIR, "Hi"))
-    assertEquals(2, attempts.size)
+    assertEquals(2, transactions.attempts.size)
 
     chatExists += listOf(false, false)
-    commitFailures +=
+    transactions.commitFailures +=
         listOf(firestoreFailure(Code.ALREADY_EXISTS), firestoreFailure(Code.UNAVAILABLE))
     assertEquals(SendMessageResult.NetworkError, repository.sendMessage(PAIR, "Hi"))
-    assertEquals(4, attempts.size)
-    assertTrue("Nothing may be written: $writes", writes.isEmpty())
+    assertEquals(4, transactions.attempts.size)
+    assertTrue("Nothing may be written: ${transactions.writes}", transactions.writes.isEmpty())
   }
 
   @Test
   fun anAttemptThatTriedToCreateTheChat_andLostTheConnection_isNotRunAgain() = runTest {
     for (code in listOf(Code.UNAVAILABLE, Code.DEADLINE_EXCEEDED)) {
-      attempts.clear()
+      transactions.attempts.clear()
       chatExists += false
-      commitFailures += firestoreFailure(code)
+      transactions.commitFailures += firestoreFailure(code)
 
       assertEquals(code.name, SendMessageResult.NetworkError, repository.sendMessage(PAIR, "Hi"))
-      assertEquals(code.name, 1, attempts.size)
+      assertEquals(code.name, 1, transactions.attempts.size)
     }
   }
 
@@ -384,11 +349,11 @@ class FirestoreOneToOneChatRepositoryTest {
   fun aRefusedMessageInAnExistingChat_isUnexpected_andNotRunAgain() = runTest {
     // For example after the friend was removed: the chat stays, the rules refuse the message.
     chatExists += true
-    commitFailures += firestoreFailure(Code.PERMISSION_DENIED)
+    transactions.commitFailures += firestoreFailure(Code.PERMISSION_DENIED)
 
     assertEquals(SendMessageResult.UnexpectedError, repository.sendMessage(PAIR, "Hi"))
 
-    assertEquals(1, attempts.size)
+    assertEquals(1, transactions.attempts.size)
   }
 
   @Test
@@ -452,8 +417,8 @@ class FirestoreOneToOneChatRepositoryTest {
     assertEquals(UnsendMessageResult.Unsent, repository.unsendMessage(PAIR, SENT))
 
     assertEquals(listOf(sentMessage), reads)
-    assertEquals(listOf(emptiedText), writes)
-    assertEquals(listOf(1), attempts.map { it.maxAttempts })
+    assertEquals(listOf(emptiedText), transactions.writes)
+    assertEquals(listOf(1), transactions.attempts.map { it.maxAttempts })
   }
 
   @Test
@@ -462,7 +427,7 @@ class FirestoreOneToOneChatRepositoryTest {
 
     assertEquals(UnsendMessageResult.Unsent, repository.unsendMessage(PAIR, SENT))
 
-    assertTrue("Nothing may be written: $writes", writes.isEmpty())
+    assertTrue("Nothing may be written: ${transactions.writes}", transactions.writes.isEmpty())
   }
 
   @Test
@@ -482,8 +447,8 @@ class FirestoreOneToOneChatRepositoryTest {
       )
     }
 
-    assertTrue("Nothing may be written: $writes", writes.isEmpty())
-    assertEquals(4, attempts.size)
+    assertTrue("Nothing may be written: ${transactions.writes}", transactions.writes.isEmpty())
+    assertEquals(4, transactions.attempts.size)
   }
 
   @Test
@@ -522,49 +487,51 @@ class FirestoreOneToOneChatRepositoryTest {
   fun unsend_theOtherDeviceUnsendingItInBetween_runsOnceMore_andWritesNothing() = runTest {
     // Both devices read the text; the other one commits first, so this commit fails.
     storedMessages[sentMessage] = storedMessage(ALICE, "Hi")
-    commitFailures += firestoreFailure(Code.FAILED_PRECONDITION)
-    afterFailedCommit = { storedMessages[sentMessage] = storedMessage(ALICE, UNSENT_MESSAGE_TEXT) }
+    transactions.commitFailures += firestoreFailure(Code.FAILED_PRECONDITION)
+    transactions.afterFailedCommit = {
+      storedMessages[sentMessage] = storedMessage(ALICE, UNSENT_MESSAGE_TEXT)
+    }
 
     assertEquals(UnsendMessageResult.Unsent, repository.unsendMessage(PAIR, SENT))
 
-    assertEquals(listOf(1, 1), attempts.map { it.maxAttempts })
+    assertEquals(listOf(1, 1), transactions.attempts.map { it.maxAttempts })
     assertEquals(listOf(sentMessage, sentMessage), reads)
-    assertTrue("Nothing may be written: $writes", writes.isEmpty())
+    assertTrue("Nothing may be written: ${transactions.writes}", transactions.writes.isEmpty())
   }
 
   @Test
   fun unsend_refusedByTheRulesTwice_isUnexpected_andTheRerunIsTheLast() = runTest {
     // For example after the friend was removed: both attempts read it, the rules refuse both.
     storedMessages[sentMessage] = storedMessage(ALICE, "Hi")
-    commitFailures +=
+    transactions.commitFailures +=
         listOf(firestoreFailure(Code.PERMISSION_DENIED), firestoreFailure(Code.PERMISSION_DENIED))
 
     assertEquals(UnsendMessageResult.UnexpectedError, repository.unsendMessage(PAIR, SENT))
 
-    assertEquals(2, attempts.size)
-    assertTrue("Nothing may be written: $writes", writes.isEmpty())
+    assertEquals(2, transactions.attempts.size)
+    assertTrue("Nothing may be written: ${transactions.writes}", transactions.writes.isEmpty())
   }
 
   @Test
   fun unsend_losingTheConnection_isANetworkError_andNotRunAgain() = runTest {
     for (code in listOf(Code.UNAVAILABLE, Code.DEADLINE_EXCEEDED)) {
-      attempts.clear()
+      transactions.attempts.clear()
       storedMessages[sentMessage] = storedMessage(ALICE, "Hi")
-      commitFailures += firestoreFailure(code)
+      transactions.commitFailures += firestoreFailure(code)
 
       assertEquals(
           code.name,
           UnsendMessageResult.NetworkError,
           repository.unsendMessage(PAIR, SENT),
       )
-      assertEquals(code.name, 1, attempts.size)
+      assertEquals(code.name, 1, transactions.attempts.size)
     }
     // A rerun that loses the connection is a network error too.
-    attempts.clear()
-    commitFailures +=
+    transactions.attempts.clear()
+    transactions.commitFailures +=
         listOf(firestoreFailure(Code.FAILED_PRECONDITION), firestoreFailure(Code.UNAVAILABLE))
     assertEquals(UnsendMessageResult.NetworkError, repository.unsendMessage(PAIR, SENT))
-    assertEquals(2, attempts.size)
+    assertEquals(2, transactions.attempts.size)
   }
 
   @Test
