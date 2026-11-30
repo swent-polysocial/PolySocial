@@ -1,6 +1,8 @@
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; check-in flow and session-ended state for #469
 // under Lucas Pinto Ricardo’s
 // supervision and approval).
+// Contributors: Claude (Opus 5.5, Anthropic) (the entrance QR scan, #470); Ayoub Fechtane
+// (directed and owns it).
 package com.polysocial.ui.event.checkin
 
 import androidx.lifecycle.ViewModel
@@ -16,6 +18,8 @@ import com.polysocial.model.event.Event
 import com.polysocial.model.location.LocationService
 import com.polysocial.model.location.PreciseLocationResult
 import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.qr.QrPayload
+import com.polysocial.model.qr.parseQrPayload
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.Clock
 import java.time.Instant
@@ -61,7 +65,49 @@ internal sealed interface CheckInState {
   data class Confirmed(val time: Instant) : CheckInState
 }
 
-/** Coordinates one foreground venue check and shows the time returned by the repository. */
+/** Why a scanned entrance code checked nobody in: the sheets over the paused camera (#470). */
+internal enum class EntranceScanProblem {
+  /** Not a PolySocial entrance code: a friend code, a web link, damaged text. Nothing written. */
+  INVALID_CODE,
+
+  /** Another event's entrance code. Nothing written. */
+  WRONG_EVENT,
+
+  /** The rules refused the code: more than 2 minutes old, or never this event's. */
+  EXPIRED,
+
+  /** The device is offline: Try again sends the same code again. */
+  OFFLINE,
+
+  /** Any other failure of the check-in. */
+  FAILED,
+
+  /** The camera couldn't start: none on the device, or another app holds it. */
+  CAMERA_FAILED,
+}
+
+/** What the entrance QR scanner shows over the check-in screen (#470). */
+internal sealed interface EntranceScanState {
+  /** The camera looks for a code. */
+  data object Scanning : EntranceScanState
+
+  /** A code of this event was read and the check-in is being written; the camera is paused. */
+  data object Saving : EntranceScanState
+
+  /** The scan checked nobody in; the camera is paused until the sheet's action. */
+  data class Problem(val problem: EntranceScanProblem) : EntranceScanState
+}
+
+/**
+ * Coordinates one foreground venue check and shows the time returned by the repository.
+ *
+ * Scan entrance QR (#470) opens [scan] over the check-in screen. The camera hands each code it
+ * reads to [onCodeScanned]; the first one is handled and the rest ignored until the sheet's action,
+ * like Scan a friend's code. A code that isn't an entrance code (#337's `parseQrPayload`), or is
+ * another event's, is refused before anything is written; this event's code checks the student in
+ * with its token, and only the Security Rules can tell whether it expired. A check-in leaves the
+ * scanner for the confirmation, as after the location check.
+ */
 @HiltViewModel
 internal class CheckInViewModel
 @Inject
@@ -73,6 +119,14 @@ constructor(
 ) : ViewModel() {
   private val mutableState = MutableStateFlow<CheckInState>(CheckInState.Stage.LOADING)
   val state = mutableState.asStateFlow()
+
+  private val mutableScan = MutableStateFlow<EntranceScanState?>(null)
+
+  /** The entrance QR scanner, or null when the check-in screen shows. */
+  val scan = mutableScan.asStateFlow()
+
+  /** The token of the code being checked in with, so Try again sends it again when offline. */
+  private var scannedToken: String? = null
 
   private var target: CheckInTarget? = null
   private var operation: Job? = null
@@ -87,6 +141,7 @@ constructor(
   fun close() {
     operation?.cancel()
     target = null
+    closeScan()
     mutableState.value = CheckInState.Stage.LOADING
   }
 
@@ -133,6 +188,108 @@ constructor(
       approximate -> mutableState.value = CheckInState.Stage.APPROXIMATE_ONLY
       else -> mutableState.value = CheckInState.Stage.DENIED
     }
+  }
+
+  /** Scan entrance QR: opens the scanner while the screen offers it. */
+  fun onScanQr() {
+    if (target == null) return
+    if (state.value != CheckInState.Stage.READY && state.value !in SCAN_OFFERED) return
+    scannedToken = null
+    mutableScan.value = EntranceScanState.Scanning
+  }
+
+  /** Handles the camera's first code since scanning (re)started; ignores the rest. */
+  fun onCodeScanned(raw: String) {
+    val target = target ?: return
+    if (scan.value != EntranceScanState.Scanning) return
+    val code = parseQrPayload(raw) as? QrPayload.CheckIn
+    when {
+      code == null -> showScanProblem(EntranceScanProblem.INVALID_CODE)
+      code.eventId != target.eventId -> showScanProblem(EntranceScanProblem.WRONG_EVENT)
+      else -> {
+        scannedToken = code.token
+        saveScannedCode(target, code.token)
+      }
+    }
+  }
+
+  /** The camera couldn't start. Shown only while scanning, so a late error hides nothing. */
+  fun onCameraError() {
+    if (scan.value == EntranceScanState.Scanning) {
+      showScanProblem(EntranceScanProblem.CAMERA_FAILED)
+    }
+  }
+
+  /**
+   * The sheet's action: Try again sends the same code when offline, else the camera scans again.
+   */
+  fun onScanSheetAction() {
+    val target = target ?: return
+    val problem = (scan.value as? EntranceScanState.Problem)?.problem ?: return
+    val token = scannedToken
+    if (problem == EntranceScanProblem.OFFLINE && token != null) {
+      saveScannedCode(target, token)
+    } else {
+      scannedToken = null
+      mutableScan.value = EntranceScanState.Scanning
+    }
+  }
+
+  /**
+   * Close, Back or the sheet's way back: leaves the scanner for the check-in screen. A check-in
+   * being written isn't cancelled, since it may already have reached the server: when it lands, the
+   * check-in screen shows it.
+   */
+  fun closeScan() {
+    scannedToken = null
+    mutableScan.value = null
+  }
+
+  private fun showScanProblem(problem: EntranceScanProblem) {
+    mutableScan.value = EntranceScanState.Problem(problem)
+  }
+
+  private fun saveScannedCode(target: CheckInTarget, token: String) {
+    if (clock.instant() !in target.window) {
+      // The window closed while the camera was open: the check-in screen says so.
+      closeScan()
+      mutableState.value = CheckInState.Stage.READY
+      return
+    }
+    if (!network.isOnline()) {
+      showScanProblem(EntranceScanProblem.OFFLINE)
+      return
+    }
+    mutableScan.value = EntranceScanState.Saving
+    operation = viewModelScope.launch {
+      val problem =
+          when (repository.checkInWithCode(target.eventId, token)) {
+            CheckInResult.CheckedIn -> {
+              // As after the location check, only the stored server time confirms it.
+              mutableState.value = statusOf(target, afterWrite = true)
+              null
+            }
+            CheckInResult.CodeExpired -> EntranceScanProblem.EXPIRED
+            CheckInResult.NetworkError -> EntranceScanProblem.OFFLINE
+            CheckInResult.UnexpectedError -> EntranceScanProblem.FAILED
+            CheckInResult.OutsideWindow -> leaveScanFor(CheckInState.Stage.WINDOW_CHANGED)
+            CheckInResult.NotRegistered -> leaveScanFor(CheckInState.Stage.REGISTRATION_REQUIRED)
+            CheckInResult.NotFound -> leaveScanFor(CheckInState.Stage.EVENT_UNAVAILABLE)
+            CheckInResult.NotSignedIn -> leaveScanFor(CheckInState.Stage.SESSION_ENDED)
+          }
+      // A scanner closed meanwhile stays closed.
+      if (scan.value == EntranceScanState.Saving) {
+        // The token stays for an offline sheet's Try again.
+        if (problem == null) scannedToken = null
+        mutableScan.value = problem?.let { EntranceScanState.Problem(it) }
+      }
+    }
+  }
+
+  /** Shows [stage] on the check-in screen: the scanner's sheets offer no way out of it. */
+  private fun leaveScanFor(stage: CheckInState.Stage): EntranceScanProblem? {
+    mutableState.value = stage
+    return null
   }
 
   private fun canStart(target: CheckInTarget): Boolean {
@@ -204,5 +361,15 @@ constructor(
 
   private companion object {
     const val STATUS_TIMEOUT_MILLIS = 10_000L
+
+    /** The screens that offer Scan entrance QR besides the prompt: the location's failures. */
+    val SCAN_OFFERED =
+        setOf(
+            CheckInState.Stage.DENIED,
+            CheckInState.Stage.APPROXIMATE_ONLY,
+            CheckInState.Stage.TOO_FAR,
+            CheckInState.Stage.NO_FIX,
+            CheckInState.Stage.TIMED_OUT,
+        )
   }
 }

@@ -1,5 +1,6 @@
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; tested the Figma states for #469 under Lucas Pinto
 // Ricardo’s supervision and approval).
+// Contributors: Claude (Opus 5.5, Anthropic) (Scan entrance QR opens the scanner, #470).
 package com.polysocial.ui.event.checkin
 
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +38,7 @@ class CheckInScreenTest {
     val state = mutableStateOf<CheckInState>(Stage.READY)
     var retries = 0
     var settings = 0
+    var scans = 0
     compose.setContent {
       PolySocialTheme {
         CheckInScreen(
@@ -44,6 +46,7 @@ class CheckInScreenTest {
             state.value,
             {},
             { retries++ },
+            { scans++ },
             {
               settings++
               false
@@ -75,7 +78,19 @@ class CheckInScreenTest {
     compose.onNodeWithText("Couldn’t open Settings.").assertIsDisplayed()
     assertEquals(1, settings)
     compose.onNodeWithTag(CheckInTags.QR).performClick()
-    compose.onNodeWithText("Entrance QR scanning isn’t available yet.").assertIsDisplayed()
+    assertEquals(1, scans)
+  }
+
+  @Test
+  fun thePromptsScanEntranceQr_opensTheScanner() {
+    var scans = 0
+    compose.setContent {
+      PolySocialTheme { CheckInScreen(open, Stage.READY, {}, {}, { scans++ }, { true }, null) }
+    }
+
+    compose.onNodeWithTag(CheckInTags.QR).performClick()
+
+    assertEquals(1, scans)
   }
 
   @Test
@@ -84,7 +99,9 @@ class CheckInScreenTest {
     val state = mutableStateOf<CheckInState>(Stage.READY)
     var back = 0
     compose.setContent {
-      PolySocialTheme { CheckInScreen(entry.value, state.value, { back++ }, {}, { true }, null) }
+      PolySocialTheme {
+        CheckInScreen(entry.value, state.value, { back++ }, {}, {}, { true }, null)
+      }
     }
     compose.onNodeWithText("Check-in opens at 19:30").assertIsDisplayed()
     compose.onNodeWithTag(CheckInTags.LOCATION).assertDoesNotExist()
@@ -110,7 +127,7 @@ class CheckInScreenTest {
     val state = mutableStateOf<CheckInState>(Stage.LOADING)
     var retries = 0
     compose.setContent {
-      PolySocialTheme { CheckInScreen(open, state.value, {}, { retries++ }, { true }, null) }
+      PolySocialTheme { CheckInScreen(open, state.value, {}, { retries++ }, {}, { true }, null) }
     }
     for ((stage, text) in
         listOf(

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Contributors: OpenAI Codex (GPT-6.2 Sol, high; adapted Figma copy for #469 under Lucas Pinto Ricardo’s supervision and approval). -->
+<!-- Contributors: Claude (Opus 5.5, Anthropic) (the entrance QR scan's texts, #470, to check against Figma section 20, frames 07 to 10); Ayoub Fechtane (directed and owns them). -->
 <resources>
     <string name="check_in_title">Check in</string>
     <string name="check_in_entry_body">Arrived? Check in so your group knows.</string>
@@ -9,7 +10,19 @@
     <string name="check_in_privacy_body">PolySocial checks your precise location once, on this phone, to see that you’re near the venue. It isn’t stored. Your group sees that you’ve checked in.</string>
     <string name="check_in_my_location">Check my location</string>
     <string name="check_in_scan_qr">Scan entrance QR</string>
-    <string name="check_in_qr_unavailable">Entrance QR scanning isn’t available yet.</string>
+    <string name="check_in_scan_heading">Scan the entrance QR code</string>
+    <string name="check_in_scan_hint">Fit the code the organizers show at the entrance inside the frame.</string>
+    <string name="check_in_scan_loading">Checking you in</string>
+    <string name="check_in_scan_camera_off_body">Allow camera access in Settings to scan the entrance code.</string>
+    <string name="check_in_scan_back">Back to check-in</string>
+    <string name="check_in_scan_invalid">Can’t use this code</string>
+    <string name="check_in_scan_invalid_body">This isn’t an entrance code. Scan the QR code the organizers show at the entrance.</string>
+    <string name="check_in_scan_wrong_event">Wrong event</string>
+    <string name="check_in_scan_wrong_event_body">This entrance code is for another event. Scan the code shown at this event’s entrance.</string>
+    <string name="check_in_scan_expired">This code has expired</string>
+    <string name="check_in_scan_expired_body">Entrance codes change every minute, so a photo or screenshot stops working. Scan the code the organizers show now.</string>
+    <string name="check_in_scan_offline_body">Reconnect, then try again to check in with this code.</string>
+    <string name="check_in_scan_failed_body">Scan the entrance code again while the check-in window is open.</string>
     <string name="check_in_loading">Loading check-in…</string>
     <string name="check_in_checking">Checking your location…</string>
     <string name="check_in_saving">Confirming your check-in…</string>
