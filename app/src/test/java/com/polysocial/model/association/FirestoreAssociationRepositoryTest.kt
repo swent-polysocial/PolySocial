@@ -339,6 +339,22 @@ class FirestoreAssociationRepositoryTest {
   }
 
   @Test
+  fun observationWithoutASnapshotOrErrorFailsAndDetaches() = runTest {
+    val listener = slot<EventListener<DocumentSnapshot>>()
+    val registration = mockk<ListenerRegistration>(relaxed = true)
+    every { ref.addSnapshotListener(MetadataChanges.INCLUDE, capture(listener)) } returns
+        registration
+    val answers = mutableListOf<AssociationObservation>()
+    val collection = launch { repository.observeAssociation("club1").collect { answers += it } }
+    runCurrent()
+    listener.captured.onEvent(null, null)
+    collection.join()
+
+    assertEquals(listOf(AssociationObservation(AssociationResult.UnexpectedError)), answers)
+    verify(exactly = 1) { registration.remove() }
+  }
+
+  @Test
   fun observationSetupFailureStillHasATypedOutcome() = runTest {
     every {
       ref.addSnapshotListener(MetadataChanges.INCLUDE, any<EventListener<DocumentSnapshot>>())
