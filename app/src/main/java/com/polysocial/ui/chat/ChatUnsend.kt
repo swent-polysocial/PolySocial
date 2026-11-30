@@ -3,26 +3,13 @@
 // #430's Figma section 25, #436).
 package com.polysocial.ui.chat
 
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Snackbar
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.dismiss
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import com.polysocial.R
 import com.polysocial.model.chat.UnsendMessageResult
 import com.polysocial.ui.common.CenteredConfirmationSheet
-import com.polysocial.ui.common.screenTextStyle
-import com.polysocial.ui.theme.Bg
-import com.polysocial.ui.theme.Ink
+import com.polysocial.ui.common.NoticeSnackbar
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -136,8 +123,9 @@ internal fun UnsendSheet(body: String, onConfirm: () -> Unit, onCancel: () -> Un
 }
 
 /**
- * Unsend's failure (Figma "Unsend · offline" and "Unsend · failed"), as the Friends screen's
- * notice: a snackbar with Try again, which accessibility services can also dismiss.
+ * Unsend's failure (Figma "Unsend · offline" and "Unsend · failed"), as [NoticeSnackbar], the
+ * Friends screen's notice: a snackbar with Try again, which accessibility services can also
+ * dismiss.
  */
 @Composable
 internal fun UnsendNotice(
@@ -146,34 +134,17 @@ internal fun UnsendNotice(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-  Snackbar(
-      modifier =
-          modifier.testTag(ChatUnsendTags.NOTICE).semantics {
-            liveRegion = LiveRegionMode.Polite
-            dismiss {
-              onDismiss()
-              true
-            }
-          },
-      shape = RoundedCornerShape(12.dp),
-      containerColor = Ink,
-      contentColor = Bg,
-      action = {
-        TextButton(onClick = onTryAgain, modifier = Modifier.testTag(ChatUnsendTags.TRY_AGAIN)) {
-          Text(
-              stringResource(R.string.chat_unsend_try_again),
-              style = screenTextStyle(13, 17f, FontWeight.Bold),
-              color = Bg,
-          )
-        }
-      },
-  ) {
-    Text(
-        stringResource(
-            if (stage == ChatUnsend.Stage.OFFLINE) R.string.chat_unsend_offline
-            else R.string.chat_unsend_failed
-        ),
-        style = screenTextStyle(13, 17f),
-    )
-  }
+  NoticeSnackbar(
+      message =
+          stringResource(
+              if (stage == ChatUnsend.Stage.OFFLINE) R.string.chat_unsend_offline
+              else R.string.chat_unsend_failed
+          ),
+      action = stringResource(R.string.chat_unsend_try_again),
+      onAction = onTryAgain,
+      onDismiss = onDismiss,
+      tag = ChatUnsendTags.NOTICE,
+      actionTag = ChatUnsendTags.TRY_AGAIN,
+      modifier = modifier,
+  )
 }

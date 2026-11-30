@@ -18,10 +18,10 @@ import com.polysocial.ui.theme.Bg
 import com.polysocial.ui.theme.Ink
 
 /**
- * The Friends design's notice (Friends' failures, #361; Delete for me's, #438): a dark snackbar
- * with [message] and one [action] button, which calls [onAction]. It stays until the screen removes
- * it; accessibility services read it when it appears and can dismiss it, which calls [onDismiss].
- * [tag] and [actionTag] tag the notice and its button.
+ * The Friends design's notice (Friends' failures, #361; Unsend's, #436, in both chats; Delete for
+ * me's, #438): a dark snackbar with [message] and one [action] button, which calls [onAction]. It
+ * stays until the screen removes it; accessibility services read it when it appears and can dismiss
+ * it, which calls [onDismiss]. [tag] and [actionTag] tag the notice and its button.
  */
 @Composable
 fun NoticeSnackbar(
