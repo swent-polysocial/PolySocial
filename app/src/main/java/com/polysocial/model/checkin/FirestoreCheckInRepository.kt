@@ -1,5 +1,5 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (drafted the Firestore check-in repository, #467; the
-// entrance code, #468).
+// entrance code, #468; the QR check-in, #470).
 package com.polysocial.model.checkin
 
 import com.google.firebase.FirebaseException
@@ -17,6 +17,7 @@ import com.polysocial.model.event.eventFromFirestore
 import com.polysocial.model.event.isReadableEventId
 import com.polysocial.model.event.toTimestamp
 import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.qr.isQrId
 import com.polysocial.model.registration.ATTENDEES_COLLECTION
 import java.time.Clock
 import kotlinx.coroutines.CancellationException
@@ -35,6 +36,9 @@ const val CHECK_INS_COLLECTION = "checkIns"
 
 /** The stored `method` of a check-in made with the student's location. */
 private const val LOCATION_METHOD = "location"
+
+/** The stored `method` of a check-in made by scanning the entrance code (#470). */
+private const val QR_METHOD = "qr"
 
 private const val CHECKED_IN_AT_FIELD = "checkedInAt"
 
@@ -81,15 +85,33 @@ class FirestoreCheckInRepository(
    * isn't allowed in alike: that refusal is [CheckInResult.NotFound], while a refusal of any later
    * read or of the write is [CheckInResult.UnexpectedError], since the app's checks passed.
    */
-  override suspend fun checkIn(eventId: String): CheckInResult {
+  override suspend fun checkIn(eventId: String): CheckInResult = checkIn(eventId, token = null)
+
+  /**
+   * The transaction of [checkIn], writing the `qr` method and the [token]. A refusal of its write
+   * is [CheckInResult.CodeExpired]: the app's own checks passed, so what the rules refused is the
+   * token, which only they can compare with the entrance code. A refused read stays as in
+   * [checkIn].
+   */
+  override suspend fun checkInWithCode(eventId: String, token: String): CheckInResult {
+    if (!isReadableEventId(eventId)) return CheckInResult.NotFound
+    if (!isQrId(token)) return CheckInResult.CodeExpired
+    return checkIn(eventId, token)
+  }
+
+  /** A location check-in without a [token], a QR check-in with one. */
+  private suspend fun checkIn(eventId: String, token: String?): CheckInResult {
     if (!isReadableEventId(eventId)) return CheckInResult.NotFound
     val user = auth.currentUser() ?: return CheckInResult.NotSignedIn
     if (!network.isOnline()) return CheckInResult.NetworkError
+    // Whether the last attempt got as far as writing, so a refusal is the write's, not a read's.
+    var writing = false
     return try {
       val event = db.collection(EVENTS_COLLECTION).document(eventId)
       val checkIn = event.collection(CHECK_INS_COLLECTION).document(user.uid)
       val attendee = event.collection(ATTENDEES_COLLECTION).document(user.uid)
       db.runTransaction(DEFAULT_ATTEMPTS) { transaction ->
+            writing = false
             val snapshot =
                 try {
                   transaction.get(event)
@@ -108,24 +130,28 @@ class FirestoreCheckInRepository(
               !transaction.get(attendee).exists() -> CheckInResult.NotRegistered
               clock.instant() !in checkInWindow(stored) -> CheckInResult.OutsideWindow
               else -> {
-                transaction.set(
-                    checkIn,
-                    mapOf(
+                val data =
+                    mutableMapOf<String, Any>(
                         "uid" to user.uid,
                         CHECKED_IN_AT_FIELD to FieldValue.serverTimestamp(),
-                        "method" to LOCATION_METHOD,
+                        "method" to if (token == null) LOCATION_METHOD else QR_METHOD,
                         "expiresAt" to checkInWindow(stored).expiresAt.toTimestamp(),
-                    ),
-                )
+                    )
+                if (token != null) data[TOKEN_FIELD] = token
+                writing = true
+                transaction.set(checkIn, data)
                 CheckInResult.CheckedIn
               }
             }
           }
           .await()
     } catch (e: FirebaseException) {
-      // The chats' helper: the server unreachable or too slow (UNAVAILABLE, DEADLINE_EXCEEDED).
-      if ((e as? FirebaseFirestoreException)?.isOffline() == true) CheckInResult.NetworkError
-      else CheckInResult.UnexpectedError
+      when {
+        // The chats' helper: the server unreachable or too slow (UNAVAILABLE, DEADLINE_EXCEEDED).
+        e.isOfflineFailure() -> CheckInResult.NetworkError
+        token != null && writing && e.isDenied() -> CheckInResult.CodeExpired
+        else -> CheckInResult.UnexpectedError
+      }
     } catch (e: CancellationException) {
       // A task cancelled while the caller still runs is a failure; a cancelled caller rethrows.
       currentCoroutineContext().ensureActive()

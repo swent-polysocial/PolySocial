@@ -182,6 +182,8 @@ constructor(
       CheckInResult.NotRegistered -> CheckInState.Stage.REGISTRATION_REQUIRED
       CheckInResult.NotFound -> CheckInState.Stage.EVENT_UNAVAILABLE
       CheckInResult.NotSignedIn -> CheckInState.Stage.SESSION_ENDED
+      // A location check-in has no code, so this can't happen; it's a failed save if it does.
+      CheckInResult.CodeExpired,
       CheckInResult.UnexpectedError -> CheckInState.Stage.SAVE_ERROR
     }
   }

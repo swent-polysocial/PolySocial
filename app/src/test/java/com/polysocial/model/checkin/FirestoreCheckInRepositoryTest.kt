@@ -1,5 +1,5 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, test-first, #467; the entrance
-// code, #468).
+// code, #468; the QR check-in, #470).
 package com.polysocial.model.checkin
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -746,5 +746,81 @@ class FirestoreCheckInRepositoryTest {
         repository.observeEntranceCode("event-1").toList(),
     )
     verify(exactly = 0) { db.collection(any()) }
+  }
+
+  // checkInWithCode (#470)
+
+  @Test
+  fun checkInWithCode_writesTheQrMethodAndTheToken_withTheSameOtherFields() = runTest {
+    assertEquals(CheckInResult.CheckedIn, repository.checkInWithCode("event-1", TOKEN))
+
+    val data = written.captured
+    assertEquals(setOf("uid", "checkedInAt", "method", "expiresAt", "token"), data.keys)
+    assertEquals("student", data["uid"])
+    assertSame(FieldValue.serverTimestamp(), data["checkedInAt"])
+    assertEquals("qr", data["method"])
+    assertEquals(TOKEN, data["token"])
+    val expected = end + Duration.ofDays(30)
+    assertEquals(Timestamp(expected.epochSecond, expected.nano), written.captured["expiresAt"])
+  }
+
+  @Test
+  fun checkInWithCode_aWriteTheRulesRefuse_isCodeExpired() = runTest {
+    commits += failed(PERMISSION_DENIED)
+
+    assertEquals(CheckInResult.CodeExpired, repository.checkInWithCode("event-1", TOKEN))
+  }
+
+  @Test
+  fun checkInWithCode_aReadTheRulesRefuse_staysAsForALocationCheckIn() = runTest {
+    every { transaction.get(attendee) } throws failed(PERMISSION_DENIED)
+    assertEquals(CheckInResult.UnexpectedError, repository.checkInWithCode("event-1", TOKEN))
+
+    every { transaction.get(event) } throws failed(PERMISSION_DENIED)
+    assertEquals(CheckInResult.NotFound, repository.checkInWithCode("event-1", TOKEN))
+    noWrite()
+  }
+
+  @Test
+  fun checkInWithCode_runsTheChecksOfCheckIn_beforeTheCode() = runTest {
+    stubStored(storedEvent, checkedIn = false, registered = false)
+    assertEquals(CheckInResult.NotRegistered, repository.checkInWithCode("event-1", TOKEN))
+
+    stubStored(storedEvent, checkedIn = false, registered = true)
+    now = end
+    assertEquals(CheckInResult.OutsideWindow, repository.checkInWithCode("event-1", TOKEN))
+    noWrite()
+
+    stubStored(storedEvent, checkedIn = true, registered = true)
+    assertEquals(CheckInResult.CheckedIn, repository.checkInWithCode("event-1", TOKEN))
+    noWrite()
+  }
+
+  @Test
+  fun checkInWithCode_offlineOrTheServerUnreachable_isANetworkError() = runTest {
+    commits += failed(UNAVAILABLE)
+    assertEquals(CheckInResult.NetworkError, repository.checkInWithCode("event-1", TOKEN))
+
+    online = false
+    assertEquals(CheckInResult.NetworkError, repository.checkInWithCode("event-1", TOKEN))
+  }
+
+  @Test
+  fun checkInWithCode_anotherFailedCommit_isUnexpected() = runTest {
+    commits += failed(ABORTED)
+
+    assertEquals(CheckInResult.UnexpectedError, repository.checkInWithCode("event-1", TOKEN))
+  }
+
+  @Test
+  fun checkInWithCode_aTokenThatCantBeAnEntranceCode_isCodeExpired_withoutAnyRead() = runTest {
+    assertEquals(CheckInResult.CodeExpired, repository.checkInWithCode("event-1", "a/b"))
+    assertEquals(CheckInResult.CodeExpired, repository.checkInWithCode("event-1", ""))
+    assertEquals(CheckInResult.NotFound, repository.checkInWithCode("a/b", TOKEN))
+    verify(exactly = 0) { db.collection(any()) }
+  }
+
+  private companion object {
+    const val TOKEN = "abcdefghijklmnopqrstuv"
   }
 }

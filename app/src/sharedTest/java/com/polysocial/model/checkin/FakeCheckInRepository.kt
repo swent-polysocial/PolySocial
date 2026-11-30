@@ -1,5 +1,5 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote this fake for tests, #467; the entrance code,
-// #468).
+// #468; the QR check-in, #470).
 package com.polysocial.model.checkin
 
 import com.polysocial.model.event.Event
@@ -17,6 +17,9 @@ import kotlinx.coroutines.flow.map
  * [CheckInRepository.checkIn] contract: an ID that can't be a document ID, then the signed-in user,
  * then [checkInFailure], then [readableEvents], an existing check-in, the registrations seeded with
  * [seedRegistration] and the [checkInWindow] at [now], which is also the stored time.
+ *
+ * [checkInWithCode] runs the same checks, then accepts only the [acceptedTokens], which stand for
+ * the entrance code's tokens the rules accept at that time.
  *
  * Like `FakeRegistrationRepository.countAttendees`, [observeCheckIn] reads anyone's check-in: it
  * doesn't check the caller's group. Put a UID in [unreadableUids] to get what the rules refuse.
@@ -36,8 +39,17 @@ class FakeCheckInRepository(
   /** The students whose check-ins [observeCheckIn] can't read, like a refused read. */
   val unreadableUids = mutableSetOf<String>()
 
-  /** When set, [checkIn] returns this result instead of checking in, like a failed write. */
+  /**
+   * When set, [checkIn] and [checkInWithCode] return this result instead of checking in, like a
+   * failed write.
+   */
   var checkInFailure: CheckInResult? = null
+
+  /** The tokens [checkInWithCode] accepts; any other is [CheckInResult.CodeExpired]. */
+  val acceptedTokens = mutableSetOf<String>()
+
+  /** The tokens [checkInWithCode] was called with, in call order. */
+  val scannedTokens = mutableListOf<String>()
 
   private val registrations = mutableSetOf<Pair<String, String>>()
 
@@ -83,7 +95,14 @@ class FakeCheckInRepository(
   /** When [uid] checked in at [eventId], or null if they haven't. */
   fun checkInOf(eventId: String, uid: String): Instant? = checkIns.value[eventId to uid]
 
-  override suspend fun checkIn(eventId: String): CheckInResult {
+  override suspend fun checkIn(eventId: String): CheckInResult = checkIn(eventId, token = null)
+
+  override suspend fun checkInWithCode(eventId: String, token: String): CheckInResult {
+    scannedTokens += token
+    return checkIn(eventId, token)
+  }
+
+  private fun checkIn(eventId: String, token: String?): CheckInResult {
     if (!isReadableEventId(eventId)) return CheckInResult.NotFound
     val uid = currentUid ?: return CheckInResult.NotSignedIn
     checkInFailure?.let {
@@ -93,6 +112,7 @@ class FakeCheckInRepository(
     if (checkInOf(eventId, uid) != null) return CheckInResult.CheckedIn
     if (eventId to uid !in registrations) return CheckInResult.NotRegistered
     if (now !in checkInWindow(event)) return CheckInResult.OutsideWindow
+    if (token != null && token !in acceptedTokens) return CheckInResult.CodeExpired
     seedCheckIn(eventId, uid, now)
     return CheckInResult.CheckedIn
   }

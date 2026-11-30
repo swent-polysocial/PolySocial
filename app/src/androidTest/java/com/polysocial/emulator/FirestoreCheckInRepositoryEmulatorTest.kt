@@ -1,5 +1,5 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (check-in repository tests against the rules, #467;
-// the entrance code, #468).
+// the entrance code, #468; the QR check-in, #470).
 package com.polysocial.emulator
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -355,6 +355,36 @@ class FirestoreCheckInRepositoryEmulatorTest {
         EntranceCodeStatus.Error,
         withTimeout(TIMEOUT_MS) { repository().observeEntranceCode("live").first() },
     )
+  }
+
+  // The QR check-in (#470)
+
+  @Test
+  fun checkInWithCode_theCurrentCode_checksTheStudentIn() = runBlocking {
+    val uid = signInStudent()
+    seedEvent("live")
+    seedRegistration("live", uid)
+    seedCode("live", OLD_TOKEN, Instant.now() - Duration.ofSeconds(30))
+
+    assertEquals(CheckInResult.CheckedIn, repository().checkInWithCode("live", OLD_TOKEN))
+
+    assertTrue(isCheckedIn("live", uid))
+  }
+
+  @Test
+  fun checkInWithCode_aCodeOlderThan2Minutes_orAnotherToken_isCodeExpired() = runBlocking {
+    val uid = signInStudent()
+    seedEvent("live")
+    seedRegistration("live", uid)
+    seedCode("live", OLD_TOKEN, Instant.now() - Duration.ofMinutes(3))
+
+    assertEquals(CheckInResult.CodeExpired, repository().checkInWithCode("live", OLD_TOKEN))
+    assertEquals(
+        CheckInResult.CodeExpired,
+        repository().checkInWithCode("live", "othertoken_othertoken_"),
+    )
+
+    assertFalse(isCheckedIn("live", uid))
   }
 
   private companion object {
