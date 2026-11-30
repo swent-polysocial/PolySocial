@@ -614,6 +614,31 @@ class GroupChatScreenTest {
   }
 
   @Test
+  fun leavingTheGroup_closesTheConfirmationAndTheFailureNotice() {
+    showMessages()
+    askToUnsendMine()
+
+    assertTrue(runBlocking { groups.leaveGroup(EVENT, group.id) } is GroupWriteResult.Success)
+    settle()
+
+    text(R.string.chat_membership_ended).assertIsDisplayed()
+    compose.onNodeWithTag(ChatUnsendTags.CONFIRM).assertDoesNotExist()
+
+    assertTrue(runBlocking { groups.joinGroup(EVENT, group.id) } is GroupWriteResult.Success)
+    settle()
+    messages.unsendFailure = UnsendMessageResult.UnexpectedError
+    askToUnsendMine()
+    tap(ChatUnsendTags.CONFIRM)
+    compose.onNodeWithTag(ChatUnsendTags.NOTICE).assertIsDisplayed()
+
+    assertTrue(runBlocking { groups.leaveGroup(EVENT, group.id) } is GroupWriteResult.Success)
+    settle()
+
+    text(R.string.chat_membership_ended).assertIsDisplayed()
+    compose.onNodeWithTag(ChatUnsendTags.NOTICE).assertDoesNotExist()
+  }
+
+  @Test
   fun anotherAccount_cantConfirmTheUnsend() {
     val viewModel = showMessages()
     askToUnsendMine()

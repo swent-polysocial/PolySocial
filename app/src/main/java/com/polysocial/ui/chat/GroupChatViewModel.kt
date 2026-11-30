@@ -153,6 +153,8 @@ constructor(
                         Access.FAILED -> emit(ChatHistory.Failed)
                         Access.LEFT -> {
                           drafts.clear()
+                          // The rules would refuse it: no confirmation or notice over the note.
+                          unsends.close()
                           emit(ChatHistory.Left)
                         }
                         Access.MEMBER -> emitAll(observeMessages())
