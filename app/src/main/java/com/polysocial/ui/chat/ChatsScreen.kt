@@ -88,12 +88,17 @@ object ChatsTags {
 
   /** Delete for me, in the menu a long press on a one-to-one row opens (#438). */
   const val DELETE_FOR_ME = "chats_delete_for_me"
+  const val DELETE_FOR_ME_CONFIRM = "chats_delete_for_me_confirm"
+  const val DELETE_FOR_ME_CANCEL = "chats_delete_for_me_cancel"
+  const val DELETE_FOR_ME_NOTICE = "chats_delete_for_me_notice"
+  const val DELETE_FOR_ME_TRY_AGAIN = "chats_delete_for_me_try_again"
 }
 
 /**
  * The Chats tab (#364): the student's group and one-to-one chats (#432), newest activity first.
  * [onOpenChat] opens a group chat, given its event and group; [onOpenOneToOneChat] a chat with a
- * friend, given its pair ID.
+ * friend, given its pair ID. A one-to-one row's menu deletes its chat for the student, after its
+ * confirmation, with a notice and Try again when it fails (#438).
  */
 @Composable
 fun ChatsRoute(
@@ -103,7 +108,24 @@ fun ChatsRoute(
     viewModel: ChatsViewModel = hiltViewModel(),
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
-  ChatsScreen(state, onOpenChat, viewModel::retry, modifier, onOpenOneToOneChat)
+  val deleteForMe by viewModel.deleteForMeState.collectAsStateWithLifecycle()
+  Box(modifier.fillMaxSize()) {
+    ChatsScreen(
+        state,
+        onOpenChat,
+        viewModel::retry,
+        onOpenOneToOneChat = onOpenOneToOneChat,
+        onDeleteForMe = viewModel::askDeleteForMe,
+    )
+    // Figma "Delete for me · failed": 20 dp from the sides, 16 dp above the navigation bar.
+    DeleteForMe(
+        deleteForMe,
+        onDelete = viewModel::deleteForMe,
+        onClose = viewModel::closeDeleteForMe,
+        noticeModifier =
+            Modifier.align(Alignment.BottomCenter).padding(horizontal = 20.dp, vertical = 16.dp),
+    )
+  }
 }
 
 /**

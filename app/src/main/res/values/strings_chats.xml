@@ -23,4 +23,15 @@
     <string name="chats_partly_failed">Some of your chats couldn\'t load.</string>
     <!-- Delete for me (#438, Figma section 25): removes a one-to-one chat from your list only. -->
     <string name="chats_delete_for_me">Delete for me</string>
+    <string name="chats_delete_for_me_title">Delete this chat for you?</string>
+    <!-- The friend's first name, for example "Léa isn’t told…". -->
+    <string name="chats_delete_for_me_body_named">%1$s isn’t told. The chat comes back with a new message, or once you’re friends again.</string>
+    <!-- Proposed (#438), for the team to confirm: the friend's name couldn't be read. -->
+    <string name="chats_delete_for_me_body">The other student isn’t told. The chat comes back with a new message, or once you’re friends again.</string>
+    <!-- Proposed (#438), for the team to confirm: the friend's account was deleted. -->
+    <string name="chats_delete_for_me_body_deleted">This account was deleted, so the chat won’t come back.</string>
+    <string name="chats_delete_for_me_cancel">Cancel</string>
+    <string name="chats_delete_for_me_offline">You’re offline. Couldn’t delete the chat.</string>
+    <string name="chats_delete_for_me_failed">Couldn’t delete the chat</string>
+    <string name="chats_delete_for_me_try_again">Try again</string>
 </resources>

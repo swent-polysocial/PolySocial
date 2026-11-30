@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Contributors: Claude -->
+<!-- Figma section 25, "Delete for me · confirm": the trash icon of the sheet's badge, its paths as
+     exported, placed in its 25 dp frame. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="25dp" android:height="25dp"
+    android:viewportWidth="25" android:viewportHeight="25">
+    <group android:translateX="2.08333" android:translateY="1.04167">
+        <path android:pathData="M1.04167 5.20833H19.7917"
+            android:strokeColor="#B3202A" android:strokeWidth="2.08333"
+            android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M17.7083 5.20833V19.7917C17.7083 20.3442 17.4888 20.8741 17.0981 21.2648C16.7074 21.6555 16.1775 21.875 15.625 21.875H5.20833C4.6558 21.875 4.12589 21.6555 3.73519 21.2648C3.34449 20.8741 3.125 20.3442 3.125 19.7917V5.20833"
+            android:strokeColor="#B3202A" android:strokeWidth="2.08333"
+            android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M6.25 5.20833V3.125C6.25 2.57247 6.46949 2.04256 6.86019 1.65186C7.2509 1.26116 7.7808 1.04167 8.33333 1.04167H12.5C13.0525 1.04167 13.5824 1.26116 13.9731 1.65186C14.3638 2.04256 14.5833 2.57247 14.5833 3.125V5.20833"
+            android:strokeColor="#B3202A" android:strokeWidth="2.08333"
+            android:strokeLineCap="round" android:strokeLineJoin="round" />
+    </group>
+</vector>

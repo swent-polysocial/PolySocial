@@ -1,6 +1,12 @@
 // Contributors: Claude
 package com.polysocial.ui.chat
 
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import com.polysocial.R
+import com.polysocial.ui.common.CenteredConfirmationSheet
+import com.polysocial.ui.common.NoticeSnackbar
 import java.time.Instant
 
 /**
@@ -33,4 +39,69 @@ data class ChatDeleteForMe(
     /** Any other failure: "Couldn't delete the chat", with Try again. */
     FAILED,
   }
+}
+
+/**
+ * Delete for me's confirmation and failure (#438, Figma section 25, "Delete for me · confirm" and
+ * "· failed"), from [deleteForMe] alone: the sheet while confirming, whose button calls [onDelete]
+ * and whose Cancel calls [onClose]; the notice after a failure, whose Try again calls [onDelete];
+ * nothing otherwise. [noticeModifier] places the notice.
+ */
+@Composable
+internal fun DeleteForMe(
+    deleteForMe: ChatDeleteForMe?,
+    onDelete: () -> Unit,
+    onClose: () -> Unit,
+    noticeModifier: Modifier = Modifier,
+) {
+  when (deleteForMe?.stage) {
+    ChatDeleteForMe.Stage.CONFIRMING -> DeleteForMeSheet(deleteForMe, onDelete, onClose)
+    ChatDeleteForMe.Stage.OFFLINE,
+    ChatDeleteForMe.Stage.FAILED ->
+        NoticeSnackbar(
+            message =
+                stringResource(
+                    if (deleteForMe.stage == ChatDeleteForMe.Stage.OFFLINE)
+                        R.string.chats_delete_for_me_offline
+                    else R.string.chats_delete_for_me_failed
+                ),
+            action = stringResource(R.string.chats_delete_for_me_try_again),
+            onAction = onDelete,
+            onDismiss = onClose,
+            tag = ChatsTags.DELETE_FOR_ME_NOTICE,
+            actionTag = ChatsTags.DELETE_FOR_ME_TRY_AGAIN,
+            modifier = noticeModifier,
+        )
+    ChatDeleteForMe.Stage.DELETING,
+    null -> Unit
+  }
+}
+
+/**
+ * The confirmation (Figma "Delete for me · confirm"): "Léa isn't told…" names the friend; a friend
+ * whose name couldn't be read is "the other student", and a deleted account's chat can't come back.
+ */
+@Composable
+private fun DeleteForMeSheet(
+    deleteForMe: ChatDeleteForMe,
+    onDelete: () -> Unit,
+    onClose: () -> Unit,
+) {
+  val firstName = deleteForMe.firstName
+  CenteredConfirmationSheet(
+      icon = R.drawable.ic_chats_delete_for_me,
+      title = stringResource(R.string.chats_delete_for_me_title),
+      body =
+          when {
+            deleteForMe.accountDeleted -> stringResource(R.string.chats_delete_for_me_body_deleted)
+            firstName == null -> stringResource(R.string.chats_delete_for_me_body)
+            else -> stringResource(R.string.chats_delete_for_me_body_named, firstName)
+          },
+      confirm = stringResource(R.string.chats_delete_for_me),
+      keep = R.string.chats_delete_for_me_cancel,
+      confirmTag = ChatsTags.DELETE_FOR_ME_CONFIRM,
+      keepTag = ChatsTags.DELETE_FOR_ME_CANCEL,
+      onConfirm = onDelete,
+      onKeep = onClose,
+  )
 }
