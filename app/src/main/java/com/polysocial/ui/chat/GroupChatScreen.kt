@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared student UI primitives, #475).
 // Contributors: OpenAI Codex (group chat UI and Figma avatar colors, #236 and #238).
 // Contributors: OpenAI Codex (neutral deleted author label, #241).
 // Contributors: Claude (Opus 5.5, Anthropic) (the timeline, bubbles and composer moved to
@@ -32,8 +33,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.polysocial.R
 import com.polysocial.ui.common.ErrorState
 import com.polysocial.ui.common.LoadingState
+import com.polysocial.ui.common.SubpageHeader
 import com.polysocial.ui.group.GroupCategoryTile
-import com.polysocial.ui.group.GroupHeader
 import com.polysocial.ui.theme.Bg
 import com.polysocial.ui.theme.Border
 import com.polysocial.ui.theme.Ink2
@@ -100,7 +101,7 @@ internal fun GroupChatRoute(onBack: () -> Unit, viewModel: GroupChatViewModel = 
 @Composable
 private fun ChatHeader(state: ChatState, onBack: () -> Unit) {
   Column(Modifier.background(Bg)) {
-    GroupHeader(GroupChatTags.BACK, onBack) {
+    SubpageHeader(GroupChatTags.BACK, onBack) {
       val details = state.event
       Row(
           horizontalArrangement = Arrangement.spacedBy(8.dp),

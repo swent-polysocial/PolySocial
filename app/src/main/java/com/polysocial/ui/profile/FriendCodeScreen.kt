@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared student UI primitives, #475).
 // Contributors: Claude Opus 5.5 (drafted My friend code from Figma section 15, #339; the quiet
 // zone, small windows and black on white after review; the Scan button, #359);
 // Konstantinos Perdikeas (directed, reviewed and owns it).
@@ -48,7 +49,8 @@ import com.polysocial.R
 import com.polysocial.resources.C
 import com.polysocial.ui.common.PrimaryButton
 import com.polysocial.ui.common.QrSymbol
-import com.polysocial.ui.group.initials
+import com.polysocial.ui.common.screenTextStyle
+import com.polysocial.ui.common.studentInitials
 import com.polysocial.ui.theme.AccentText
 import com.polysocial.ui.theme.Bg
 import com.polysocial.ui.theme.Ink
@@ -168,7 +170,7 @@ private fun FriendCodeInfo() {
     Text(
         stringResource(R.string.friend_code_info),
         color = Ink2,
-        style = privacyTextStyle(13, 19f),
+        style = screenTextStyle(13, 19f),
     )
   }
   Spacer(Modifier.height(24.dp))
@@ -182,21 +184,25 @@ private fun FriendCodeOwner(name: String, details: String) {
         Modifier.size(40.dp).background(SuccessSoft, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-      Text(initials(name), color = Success, style = privacyTextStyle(14, 16.4f, FontWeight.Bold))
+      Text(
+          studentInitials(name),
+          color = Success,
+          style = screenTextStyle(14, 16.4f, FontWeight.Bold),
+      )
     }
     Spacer(Modifier.width(10.dp))
     Column {
       Text(
           name,
           color = Ink,
-          style = privacyTextStyle(16, 20.2f, FontWeight.ExtraBold),
+          style = screenTextStyle(16, 20.2f, FontWeight.ExtraBold),
           modifier = Modifier.testTag(C.Tag.friend_code_name),
       )
       if (details.isNotEmpty())
           Text(
               details,
               color = Ink2,
-              style = privacyTextStyle(12, 15.1f),
+              style = screenTextStyle(12, 15.1f),
               modifier = Modifier.testTag(C.Tag.friend_code_details),
           )
     }
@@ -251,7 +257,7 @@ private fun FriendCodeErrorMessage() {
       stringResource(R.string.friend_code_error_title),
       color = Ink,
       textAlign = TextAlign.Center,
-      style = privacyTextStyle(22, 27.7f, FontWeight.ExtraBold),
+      style = screenTextStyle(22, 27.7f, FontWeight.ExtraBold),
       modifier = Modifier.semantics { heading() },
   )
   Spacer(Modifier.height(12.dp))
@@ -259,7 +265,7 @@ private fun FriendCodeErrorMessage() {
       stringResource(R.string.friend_code_error_body),
       color = Ink2,
       textAlign = TextAlign.Center,
-      style = privacyTextStyle(14, 18f),
+      style = screenTextStyle(14, 18f),
       modifier = Modifier.widthIn(max = 290.dp),
   )
 }

@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared student UI primitives, #475).
 // Contributors: Claude (Opus 5.5, Anthropic) (Edit event's organizers and the "Add a co-organizer"
 // sheet, from #400's Figma section 17, #370; the creator's row written like the others, from #498's
 // frames, #499).
@@ -45,8 +46,8 @@ import com.polysocial.ui.common.SheetSecondaryButton
 import com.polysocial.ui.common.SheetTitle
 import com.polysocial.ui.common.interestLabel
 import com.polysocial.ui.common.secondaryTextStyle
+import com.polysocial.ui.common.studentInitials
 import com.polysocial.ui.group.MemberAvatar
-import com.polysocial.ui.group.initials
 import com.polysocial.ui.theme.Bg
 import com.polysocial.ui.theme.Border
 import com.polysocial.ui.theme.Disabled
@@ -172,7 +173,8 @@ private fun OrganizerEntryRow(
       when {
         // "You" sits on the first avatar color, as in Figma.
         organizer.isYou -> MemberAvatar(name.orEmpty(), 0, size = AVATAR_SIZE)
-        profile != null -> MemberAvatar(initials(profile.displayName), index, size = AVATAR_SIZE)
+        profile != null ->
+            MemberAvatar(studentInitials(profile.displayName), index, size = AVATAR_SIZE)
         else -> Box(Modifier.size(AVATAR_SIZE).background(Disabled, CircleShape))
       }
     }
@@ -315,7 +317,7 @@ private fun StudentRow(student: PublicProfile, index: Int, onAdd: () -> Unit) {
       modifier = Modifier.fillMaxWidth().testTag(CoOrganizerTags.student(student.uid)),
   ) {
     Box(Modifier.clearAndSetSemantics {}) {
-      MemberAvatar(initials(student.displayName), index + 1, size = AVATAR_SIZE)
+      MemberAvatar(studentInitials(student.displayName), index + 1, size = AVATAR_SIZE)
     }
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
       Text(

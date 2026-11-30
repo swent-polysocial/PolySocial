@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared student UI primitives, #475).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; implemented Figma Section 20 for #469 under Lucas
 // Pinto Ricardo’s supervision and approval).
 package com.polysocial.ui.event.checkin
@@ -50,8 +51,8 @@ import androidx.compose.ui.unit.dp
 import com.polysocial.R
 import com.polysocial.ui.common.LoadingState
 import com.polysocial.ui.common.PrimaryButton
+import com.polysocial.ui.common.SubpageHeader
 import com.polysocial.ui.event.checkin.CheckInState.Stage
-import com.polysocial.ui.group.GroupHeader
 import com.polysocial.ui.theme.AccentText
 import com.polysocial.ui.theme.Bg
 import com.polysocial.ui.theme.Border
@@ -127,7 +128,7 @@ internal fun CheckInScreen(
 
   Box(modifier.fillMaxSize().background(Bg)) {
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-      GroupHeader(CheckInTags.BACK, onBack) {
+      SubpageHeader(CheckInTags.BACK, onBack) {
         Text(
             if (prompt || state is CheckInState.Confirmed) entry.event.title
             else stringResource(R.string.check_in_title),

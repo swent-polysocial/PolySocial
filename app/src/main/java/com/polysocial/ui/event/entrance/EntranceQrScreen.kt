@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared student UI primitives, #475).
 // Contributors: Claude (Opus 5.5, Anthropic) (drafted the Entrance QR screen from Figma section 20,
 // frames 06, 16, 18, 19 and 20, #468); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.event.entrance
@@ -49,8 +50,8 @@ import com.polysocial.R
 import com.polysocial.ui.common.LoadingState
 import com.polysocial.ui.common.PrimaryButton
 import com.polysocial.ui.common.QrSymbol
+import com.polysocial.ui.common.screenTextStyle
 import com.polysocial.ui.profile.PrivacyHeader
-import com.polysocial.ui.profile.privacyTextStyle
 import com.polysocial.ui.theme.Bg
 import com.polysocial.ui.theme.Border
 import com.polysocial.ui.theme.Ink
@@ -210,7 +211,7 @@ private fun WindowMessage(title: String, body: String, place: String, onBack: ()
             body,
             color = Ink2,
             textAlign = TextAlign.Center,
-            style = privacyTextStyle(14, 18f),
+            style = screenTextStyle(14, 18f),
             modifier =
                 Modifier.widthIn(max = 280.dp).padding(top = 14.dp).testTag(EntranceQrTags.MESSAGE),
         )
@@ -227,7 +228,7 @@ private fun Title(title: String) {
       title,
       color = Ink,
       textAlign = TextAlign.Center,
-      style = privacyTextStyle(22, 27.7f, FontWeight.ExtraBold),
+      style = screenTextStyle(22, 27.7f, FontWeight.ExtraBold),
       modifier = Modifier.fillMaxWidth().semantics { heading() },
   )
 }
@@ -238,7 +239,7 @@ private fun Message(@StringRes text: Int) {
       stringResource(text),
       color = Ink2,
       textAlign = TextAlign.Center,
-      style = privacyTextStyle(14, 18f),
+      style = screenTextStyle(14, 18f),
       modifier =
           Modifier.widthIn(max = 275.dp).padding(top = 18.dp).testTag(EntranceQrTags.MESSAGE),
   )
@@ -265,7 +266,7 @@ private fun Caption(text: String) {
       text,
       color = Ink2,
       textAlign = TextAlign.Center,
-      style = privacyTextStyle(13, 16.4f, FontWeight.Bold),
+      style = screenTextStyle(13, 16.4f, FontWeight.Bold),
       modifier = Modifier.fillMaxWidth().padding(top = 18.dp).testTag(EntranceQrTags.CAPTION),
   )
 }
@@ -307,6 +308,6 @@ private fun place(title: String, venue: String): String =
 
 /** Figma's button label: 15 sp bold, 18.9 sp lines. */
 private val BUTTON_STYLE
-  @Composable get() = privacyTextStyle(15, 18.9f, FontWeight.Bold)
+  @Composable get() = screenTextStyle(15, 18.9f, FontWeight.Bold)
 
 private val QR_SIDE: Dp = 224.dp

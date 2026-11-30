@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; adopt shared typography, #475).
 // Contributors: Claude (Opus 5.5, Anthropic) (Unsend's state, confirmation and failure notice, from
 // #430's Figma section 25, #436).
 package com.polysocial.ui.chat
@@ -19,7 +20,7 @@ import androidx.compose.ui.unit.dp
 import com.polysocial.R
 import com.polysocial.model.chat.UnsendMessageResult
 import com.polysocial.ui.common.CenteredConfirmationSheet
-import com.polysocial.ui.profile.privacyTextStyle
+import com.polysocial.ui.common.screenTextStyle
 import com.polysocial.ui.theme.Bg
 import com.polysocial.ui.theme.Ink
 import kotlinx.coroutines.CancellationException
@@ -161,7 +162,7 @@ internal fun UnsendNotice(
         TextButton(onClick = onTryAgain, modifier = Modifier.testTag(ChatUnsendTags.TRY_AGAIN)) {
           Text(
               stringResource(R.string.chat_unsend_try_again),
-              style = privacyTextStyle(13, 17f, FontWeight.Bold),
+              style = screenTextStyle(13, 17f, FontWeight.Bold),
               color = Bg,
           )
         }
@@ -172,7 +173,7 @@ internal fun UnsendNotice(
             if (stage == ChatUnsend.Stage.OFFLINE) R.string.chat_unsend_offline
             else R.string.chat_unsend_failed
         ),
-        style = privacyTextStyle(13, 17f),
+        style = screenTextStyle(13, 17f),
     )
   }
 }

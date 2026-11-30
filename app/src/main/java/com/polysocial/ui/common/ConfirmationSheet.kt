@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; adopt shared typography, #475).
 // Contributors: OpenAI Codex (6.2 Sol, high; centered handle variant for Friends, #360).
 // Contributors: Claude (Opus 5.5, Anthropic) shared the Cancel event and Delete account sheets'
 // parts, #296.
@@ -53,7 +54,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.polysocial.ui.profile.privacyTextStyle
 import com.polysocial.ui.theme.AccentPale
 import com.polysocial.ui.theme.AccentSoft
 import com.polysocial.ui.theme.AccentText
@@ -212,14 +212,14 @@ fun CenteredConfirmationSheet(
       IconBadge(icon, AccentSoft)
       Text(
           title,
-          style = privacyTextStyle(22, 28f, FontWeight.ExtraBold),
+          style = screenTextStyle(22, 28f, FontWeight.ExtraBold),
           color = Ink,
           textAlign = TextAlign.Center,
           modifier = Modifier.semantics { heading() },
       )
       Text(
           body,
-          style = privacyTextStyle(14, 18f),
+          style = screenTextStyle(14, 18f),
           color = Ink3,
           textAlign = TextAlign.Center,
           modifier = Modifier.padding(horizontal = 12.dp),
@@ -229,7 +229,7 @@ fun CenteredConfirmationSheet(
           enabled = !confirming,
           tag = confirmTag,
           color = AccentText,
-          textStyle = privacyTextStyle(13, 17f, FontWeight.Bold),
+          textStyle = screenTextStyle(13, 17f, FontWeight.Bold),
           onClick = {
             confirming = true
             dismiss()
@@ -267,7 +267,7 @@ fun OutlinePill(@StringRes label: Int, tag: String, onClick: () -> Unit) {
     Text(
         stringResource(label),
         color = Ink,
-        style = privacyTextStyle(15, 19f, FontWeight.Bold),
+        style = screenTextStyle(15, 19f, FontWeight.Bold),
         textAlign = TextAlign.Center,
     )
   }

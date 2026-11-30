@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared student UI primitives, #475).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; #450 under Lucas Pinto Ricardo's supervision and
 // approval).
 // Contributors: Claude Opus 5.5 (a group member's public profile from Figma's #368 frames);
@@ -29,9 +30,9 @@ import com.polysocial.resources.C
 import com.polysocial.ui.common.ErrorState
 import com.polysocial.ui.common.LoadingState
 import com.polysocial.ui.common.StudentProfileCard
+import com.polysocial.ui.common.SubpageHeader
 import com.polysocial.ui.friend.FriendCard
 import com.polysocial.ui.friend.FriendCardAction
-import com.polysocial.ui.group.GroupHeader
 import com.polysocial.ui.theme.Bg
 
 /** Navigation boundary for a student's public profile (#368); Back calls [onBack]. */
@@ -69,7 +70,7 @@ fun StudentProfileScreen(
     onFriendsRetry: () -> Unit = {},
 ) {
   Column(Modifier.fillMaxSize().background(Bg).testTag(C.Tag.student_profile_screen)) {
-    GroupHeader(R.string.student_profile_title, C.Tag.student_profile_back, onBack)
+    SubpageHeader(R.string.student_profile_title, C.Tag.student_profile_back, onBack)
     Box(Modifier.weight(1f)) {
       StudentProfileBody(
           state,

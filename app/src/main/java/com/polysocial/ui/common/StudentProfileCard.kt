@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared student UI primitives, #475).
 // Contributors: Claude Opus 5.5 (moved the scanned student's card out of Scan a friend's code so
 // the group member's profile shares it, #368); Konstantinos Perdikeas (directed, reviewed and owns
 // it).
@@ -32,9 +33,6 @@ import androidx.compose.ui.unit.dp
 import com.polysocial.R
 import com.polysocial.model.user.PublicProfile
 import com.polysocial.resources.C
-import com.polysocial.ui.group.initials
-import com.polysocial.ui.profile.privacyTextStyle
-import com.polysocial.ui.profile.profileDetails
 import com.polysocial.ui.theme.Border
 import com.polysocial.ui.theme.Ink
 import com.polysocial.ui.theme.Ink2
@@ -63,9 +61,9 @@ private fun ProfileHeader(profile: PublicProfile) {
         contentAlignment = Alignment.Center,
     ) {
       Text(
-          initials(profile.displayName),
+          studentInitials(profile.displayName),
           color = Success,
-          style = privacyTextStyle(20, 16.4f, FontWeight.Bold),
+          style = screenTextStyle(20, 16.4f, FontWeight.Bold),
       )
     }
     Spacer(Modifier.width(14.dp))
@@ -73,13 +71,13 @@ private fun ProfileHeader(profile: PublicProfile) {
       Text(
           profile.displayName,
           color = Ink,
-          style = privacyTextStyle(22, 27.7f, FontWeight.ExtraBold),
+          style = screenTextStyle(22, 27.7f, FontWeight.ExtraBold),
           modifier = Modifier.testTag(C.Tag.student_profile_name).semantics { heading() },
       )
       Text(
-          profileDetails(profile.section, profile.year),
+          studentDetails(profile.section, profile.year),
           color = Ink2,
-          style = privacyTextStyle(14, 18f),
+          style = screenTextStyle(14, 18f),
           modifier = Modifier.testTag(C.Tag.student_profile_details),
       )
     }
@@ -94,7 +92,7 @@ private fun ProfileInterests(profile: PublicProfile) {
   Text(
       stringResource(R.string.scan_friend_interests),
       color = Ink,
-      style = privacyTextStyle(16, 20f, FontWeight.Bold),
+      style = screenTextStyle(16, 20f, FontWeight.Bold),
   )
   Spacer(Modifier.height(8.dp))
   FlowRow(
@@ -105,7 +103,7 @@ private fun ProfileInterests(profile: PublicProfile) {
       Text(
           stringResource(interest),
           color = Ink,
-          style = privacyTextStyle(13, 16.4f, FontWeight.SemiBold),
+          style = screenTextStyle(13, 16.4f, FontWeight.SemiBold),
           modifier =
               Modifier.heightIn(min = 32.dp)
                   .border(1.dp, Border, RoundedCornerShape(16.dp))

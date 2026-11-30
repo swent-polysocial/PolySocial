@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared student UI primitives, #475).
 // Contributors: Claude Opus 5.5 (drafted the My friend code ViewModel, #339); Konstantinos
 // Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.profile
@@ -11,6 +12,7 @@ import com.polysocial.model.qr.friendQrPayload
 import com.polysocial.model.user.AccountType
 import com.polysocial.model.user.ProfileResult
 import com.polysocial.model.user.UserProfileRepository
+import com.polysocial.ui.common.studentDetails
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -74,14 +76,10 @@ constructor(
           else ->
               current.copy(
                   name = profile.displayName.ifBlank { current.name },
-                  details = profileDetails(profile.section, profile.year),
+                  details = studentDetails(profile.section, profile.year),
               )
         }
       }
     }
   }
 }
-
-/** "IN · BA3", or whichever of the two is set, or "" when neither is. */
-internal fun profileDetails(section: String, year: String): String =
-    listOf(section, year).filter { it.isNotBlank() }.joinToString(" · ")

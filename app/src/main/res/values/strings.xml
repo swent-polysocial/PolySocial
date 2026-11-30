@@ -1,3 +1,4 @@
+<!-- Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared unavailable profile copy, #475). -->
 <!-- Contributors: OpenAI Codex (GPT-6.2 Sol, high; location permission disclosure for #469 under Lucas Pinto Ricardo’s supervision and approval). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (Edit event's refused organizer changes, #443). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (check-in in the privacy notice, #473); Konstantinos Perdikeas (directed, reviewed and owns it). -->
@@ -56,6 +57,7 @@
     <string name="loading_map">Loading the map…</string>
     <string name="loading_chats">Loading chats…</string>
     <string name="loading_profile">Loading your profile…</string>
+    <string name="student_profile_unavailable">Profile unavailable</string>
     <string name="signup_or">or</string>
     <string name="google_sign_in">Sign in with Google</string>
     <string name="signup_title">Create your account</string>

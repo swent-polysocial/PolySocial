@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared student UI primitives, #475).
 // Contributors: OpenAI Codex (group chat UI and Figma avatar colors, #236 and #238; neutral
 // deleted author label, #241); Claude (Opus 5.5, Anthropic) (moved here from GroupChatScreen.kt to
 // share them with the one-to-one chat, #431; their tags moved here, from the #519 review; the
@@ -59,11 +60,11 @@ import com.polysocial.model.chat.DELETED_MESSAGE_SENDER
 import com.polysocial.model.chat.Message
 import com.polysocial.model.chat.isUnsent
 import com.polysocial.ui.common.OfflineBanner
+import com.polysocial.ui.common.screenTextStyle
+import com.polysocial.ui.common.studentInitials
 import com.polysocial.ui.group.GroupMember
 import com.polysocial.ui.group.MemberAvatar
 import com.polysocial.ui.group.OTHERS_COLORS
-import com.polysocial.ui.group.initials
-import com.polysocial.ui.profile.privacyTextStyle
 import com.polysocial.ui.theme.Accent
 import com.polysocial.ui.theme.AccentText
 import com.polysocial.ui.theme.Bg
@@ -212,7 +213,7 @@ private fun ChatBubble(
     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       if (!mine && avatarSpace) {
         Box(Modifier.size(28.dp)) {
-          if (name != null) MemberAvatar(initials(name), avatarColor, size = 28.dp)
+          if (name != null) MemberAvatar(studentInitials(name), avatarColor, size = 28.dp)
         }
       }
       val shape =
@@ -262,7 +263,7 @@ private fun ChatBubble(
                 text = {
                   Text(
                       unsendLabel,
-                      style = privacyTextStyle(14, 18f, FontWeight.Bold),
+                      style = screenTextStyle(14, 18f, FontWeight.Bold),
                       color = Ink,
                   )
                 },

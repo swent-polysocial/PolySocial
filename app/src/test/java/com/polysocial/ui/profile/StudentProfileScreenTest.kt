@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared student UI primitives, #475).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; #450 under Lucas Pinto Ricardo's supervision and
 // approval).
 // Contributors: Claude Opus 5.5 (wrote these tests, #368); Konstantinos Perdikeas (directed,
@@ -138,7 +139,7 @@ class StudentProfileScreenTest {
     compose.onNodeWithTag(C.Tag.profile_friends_status).assertTextEquals("You’re offline")
     compose.onAllNodesWithTag(C.Tag.profile_friend_row).assertCountEquals(2)
     compose.onNodeWithText("Julia Schmid").assertIsDisplayed()
-    compose.onNodeWithText(string(R.string.group_profile_unavailable)).assertIsDisplayed()
+    compose.onNodeWithText(string(R.string.student_profile_unavailable)).assertIsDisplayed()
   }
 
   @Test
