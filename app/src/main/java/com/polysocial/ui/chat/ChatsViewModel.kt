@@ -9,14 +9,21 @@ import com.polysocial.model.auth.AuthRepository
 import com.polysocial.model.chat.ChatPreview
 import com.polysocial.model.chat.ChatsRepository
 import com.polysocial.model.chat.DELETED_MESSAGE_SENDER
+import com.polysocial.model.chat.HiddenChatsResult
+import com.polysocial.model.chat.HideChatResult
 import com.polysocial.model.chat.MyChatsResult
 import com.polysocial.model.chat.OneToOneChatPreview
 import com.polysocial.model.chat.OneToOneChatPreviewsResult
 import com.polysocial.model.chat.OneToOneChatRepository
+import com.polysocial.model.chat.hideChatUpTo
+import com.polysocial.model.chat.isChatHidden
 import com.polysocial.model.chat.observeChatPreviews
 import com.polysocial.model.event.EventCategory
 import com.polysocial.model.event.EventRepository
 import com.polysocial.model.event.EventResult
+import com.polysocial.model.friend.FriendRepository
+import com.polysocial.model.friend.Friendship
+import com.polysocial.model.friend.FriendshipsResult
 import com.polysocial.model.network.NetworkMonitor
 import com.polysocial.model.user.PublicProfile
 import com.polysocial.model.user.PublicProfileRepository
@@ -29,12 +36,14 @@ import java.time.Instant
 import javax.inject.Inject
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** What the Chats tab shows (#364). */
@@ -166,6 +175,15 @@ sealed interface Sender {
  * [retry] reads both again. A name that can't be read leaves its member unnamed (a friend's row
  * says so); an event that can't be read gives the row "Group chat". Times are taken from [clock]
  * when each list is built, and again at midnight, so "23:58" turns into "Yesterday".
+ *
+ * Delete for me (#438, Architecture Diagram 3.8): the one-to-one chats the student deleted for
+ * themselves are left out ([isChatHidden]), from their markers
+ * ([OneToOneChatRepository.observeHiddenChats]) and their friendships
+ * ([FriendRepository.observeFriendships]), so a chat comes back with a newer message or once the
+ * two are friends again. Both are part of the one-to-one chats' read: the first list waits for
+ * them, and if either fails or doesn't answer in time, the one-to-one chats fail as a whole (never
+ * listed unfiltered), with the note and Retry. [askDeleteForMe], [deleteForMe] and
+ * [closeDeleteForMe] run the action ([deleteForMeState]).
  */
 @HiltViewModel
 class ChatsViewModel
@@ -173,6 +191,7 @@ class ChatsViewModel
 constructor(
     private val chats: ChatsRepository,
     private val oneToOneChats: OneToOneChatRepository,
+    private val friends: FriendRepository,
     private val events: EventRepository,
     private val profiles: PublicProfileRepository,
     private val auth: AuthRepository,
@@ -182,12 +201,22 @@ constructor(
   private val _state = MutableStateFlow<ChatsUiState>(ChatsUiState.Loading)
   val state: StateFlow<ChatsUiState> = _state.asStateFlow()
 
+  private val _deleteForMe = MutableStateFlow<ChatDeleteForMe?>(null)
+
+  /** The one-to-one chat being deleted for the student and where it stands, or null (#438). */
+  val deleteForMeState: StateFlow<ChatDeleteForMe?> = _deleteForMe.asStateFlow()
+
   /** Everything one reading of the chats started: cancelled by [retry]. */
   private var session: Job? = null
 
   private var me: String? = null
   private var groups: Read<MyChatsResult.Success> = Read.Waiting
   private var oneToOne: Read<OneToOneChatPreviewsResult.Success> = Read.Waiting
+  private var markers: Read<HiddenChatsResult.Success> = Read.Waiting
+  private var friendships: Read<Map<String, Friendship>> = Read.Waiting
+
+  /** The one-to-one chats the last list showed, by pair ID: the rows Delete for me can act on. */
+  private var listedChats: Map<String, OneToOneChatPreview> = emptyMap()
   private var eventsById: Map<String, ChatEvent> = emptyMap()
   private var profilesById: Map<String, PublicProfile> = emptyMap()
 
@@ -216,11 +245,79 @@ constructor(
     observe()
   }
 
+  /**
+   * Asks to confirm deleting the listed one-to-one chat [pairId] for the student (#438), replacing
+   * a failure's notice. The time to hide it up to is taken now, from the row as it shows
+   * ([hideChatUpTo]: its latest message, and the friendship while the two are friends), so a
+   * message that arrives later brings the chat back. Ignored for a chat that isn't listed and while
+   * a deletion runs.
+   */
+  fun askDeleteForMe(pairId: String) {
+    if (_deleteForMe.value?.stage == ChatDeleteForMe.Stage.DELETING) return
+    val preview = listedChats[pairId] ?: return
+    val otherUid = preview.chat.otherUid
+    _deleteForMe.value =
+        ChatDeleteForMe(
+            pairId = pairId,
+            firstName = otherUid?.let { profilesById[it]?.firstName() },
+            accountDeleted = otherUid == null,
+            upTo =
+                hideChatUpTo(
+                    preview.latestMessage,
+                    (friendships as? Read.Done)?.value?.get(pairId),
+                ),
+            stage = ChatDeleteForMe.Stage.CONFIRMING,
+        )
+  }
+
+  /** Closes Delete for me's confirmation or failure notice, keeping the chat. Not while it runs. */
+  fun closeDeleteForMe() {
+    _deleteForMe.update { if (it?.stage == ChatDeleteForMe.Stage.DELETING) it else null }
+  }
+
+  /**
+   * Deletes the confirmed chat for the student, or tries a failed deletion again with the same time
+   * ([OneToOneChatRepository.hideChat]). Once it is hidden, the markers' listener takes the row off
+   * the list; offline or any other failure keeps the row, with a notice and Try again. A change of
+   * account since the confirmation closes it instead.
+   */
+  fun deleteForMe() {
+    val asked = _deleteForMe.value ?: return
+    if (asked.stage == ChatDeleteForMe.Stage.DELETING) return
+    if (auth.currentUser()?.uid != me) {
+      _deleteForMe.value = null
+      return
+    }
+    val pending = asked.copy(stage = ChatDeleteForMe.Stage.DELETING)
+    if (!_deleteForMe.compareAndSet(asked, pending)) return
+    viewModelScope.launch {
+      val result =
+          try {
+            oneToOneChats.hideChat(asked.pairId, asked.upTo)
+          } catch (cancelled: CancellationException) {
+            _deleteForMe.compareAndSet(pending, asked)
+            throw cancelled
+          } catch (_: Exception) {
+            HideChatResult.UnexpectedError
+          }
+      _deleteForMe.compareAndSet(
+          pending,
+          when (result) {
+            HideChatResult.Hidden -> null
+            HideChatResult.NetworkError -> pending.copy(stage = ChatDeleteForMe.Stage.OFFLINE)
+            HideChatResult.UnexpectedError -> pending.copy(stage = ChatDeleteForMe.Stage.FAILED)
+          },
+      )
+    }
+  }
+
   private fun observe() {
     session?.cancel()
     me = auth.currentUser()?.uid
     groups = Read.Waiting
     oneToOne = Read.Waiting
+    markers = Read.Waiting
+    friendships = Read.Waiting
     listened.clear()
     requested.clear()
     session = viewModelScope.launch {
@@ -229,7 +326,30 @@ constructor(
         delay(LOAD_TIMEOUT)
         if (groups == Read.Waiting) groups = Read.Failed
         if (oneToOne == Read.Waiting) oneToOne = Read.Failed
+        if (markers == Read.Waiting) markers = Read.Failed
+        if (friendships == Read.Waiting) friendships = Read.Failed
         show()
+      }
+      launch {
+        oneToOneChats.observeHiddenChats().collect { result ->
+          when (result) {
+            HiddenChatsResult.Loading -> return@collect
+            is HiddenChatsResult.Success -> markers = Read.Done(result)
+            HiddenChatsResult.NetworkError,
+            HiddenChatsResult.UnexpectedError -> markers = Read.Failed
+          }
+          show()
+        }
+      }
+      launch {
+        friends.observeFriendships().collect { result ->
+          friendships =
+              when (result) {
+                is FriendshipsResult.Success -> Read.Done(result.friendships.associateBy { it.id })
+                FriendshipsResult.Error -> Read.Failed
+              }
+          show()
+        }
       }
       // At midnight "23:58" becomes "Yesterday", as the group chat's days turn (#444 review).
       launch {
@@ -329,9 +449,39 @@ constructor(
     return JavaDuration.between(now, midnight.toInstant()).toMillis().coerceAtLeast(1)
   }
 
+  /**
+   * The one-to-one chats to list: waiting until the chats, the markers and the friendships have all
+   * answered, failed if any of them failed (never listed without the markers), and otherwise
+   * without the chats the student deleted for themselves.
+   */
+  private fun listedOneToOne(): Read<OneToOneChatPreviewsResult.Success> {
+    val chats = oneToOne
+    val markers = markers
+    val friendships = friendships
+    if (chats == Read.Failed || markers == Read.Failed || friendships == Read.Failed) {
+      return Read.Failed
+    }
+    if (chats !is Read.Done || markers !is Read.Done || friendships !is Read.Done) {
+      return Read.Waiting
+    }
+    val hiddenUpTo = markers.value.hiddenUpTo
+    return Read.Done(
+        chats.value.copy(
+            previews =
+                chats.value.previews.filterNot {
+                  isChatHidden(
+                      hiddenUpTo[it.chat.id],
+                      it.latestMessage,
+                      friendships.value[it.chat.id],
+                  )
+                }
+        )
+    )
+  }
+
   private fun show() {
     val groups = groups
-    val oneToOne = oneToOne
+    val oneToOne = listedOneToOne()
     // The first list waits for both kinds, so its order doesn't change when the slower one answers.
     if (groups == Read.Waiting || oneToOne == Read.Waiting) return
     if (groups == Read.Failed && oneToOne == Read.Failed) {
@@ -340,6 +490,7 @@ constructor(
     }
     val groupChats = (groups as? Read.Done)?.value
     val friendChats = (oneToOne as? Read.Done)?.value
+    listedChats = friendChats?.previews.orEmpty().associateBy { it.chat.id }
     val now = clock.instant()
     val rows =
         (groupChats?.chats.orEmpty().map {

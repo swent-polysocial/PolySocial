@@ -109,6 +109,25 @@ class OneToOneChatViewModelTest {
       }
 
   @Test
+  fun aChatDeletedForMe_stillOpens_withItsWholeHistory_andItsComposer() =
+      runTest(main.dispatcher) {
+        befriend()
+        chats.seedChat(PAIR)
+        chats.seedMessage(PAIR, "m1", FRIEND, "Meet at 20:00?", NOW)
+        chats.seedMessage(PAIR, "m2", ME, "Perfect, see you there!", NOW.plusSeconds(60))
+        chats.seedHiddenChat(PAIR, NOW.plusSeconds(60))
+
+        val viewModel = started()
+
+        // Delete for me only changes the Chats list (#438, decided in #365).
+        assertEquals(
+            listOf("Meet at 20:00?", "Perfect, see you there!"),
+            viewModel.history().messages.map { it.text },
+        )
+        assertTrue(viewModel.state.value.canWrite)
+      }
+
+  @Test
   fun aProfileThatCantBeRead_stillOpensTheChat() =
       runTest(main.dispatcher) {
         befriend()
