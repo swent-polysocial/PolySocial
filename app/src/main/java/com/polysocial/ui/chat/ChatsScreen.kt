@@ -23,8 +23,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -45,7 +43,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,15 +51,15 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.polysocial.R
 import com.polysocial.model.chat.UNSENT_MESSAGE_TEXT
+import com.polysocial.ui.common.ActionMenu
+import com.polysocial.ui.common.ActionMenuItem
 import com.polysocial.ui.common.ErrorState
 import com.polysocial.ui.common.LoadingState
 import com.polysocial.ui.common.OfflineBanner
-import com.polysocial.ui.common.screenTextStyle
 import com.polysocial.ui.common.secondaryTextStyle
 import com.polysocial.ui.common.studentInitials
 import com.polysocial.ui.event.style
 import com.polysocial.ui.group.MemberAvatar
-import com.polysocial.ui.theme.Bg
 import com.polysocial.ui.theme.Border
 import com.polysocial.ui.theme.Disabled
 import com.polysocial.ui.theme.Ink
@@ -285,28 +282,12 @@ private fun OneToOneRowItem(
     if (onDeleteForMe != null) {
       // Figma's menu: its top below the row's middle, its end 20 dp before the row's.
       Box(Modifier.align(Alignment.TopEnd).padding(top = 46.dp, end = 20.dp)) {
-        DropdownMenu(
+        ActionMenu(
             expanded = menu,
             onDismissRequest = { menu = false },
+            items = listOf(ActionMenuItem(deleteForMe, ChatsTags.DELETE_FOR_ME, onDeleteForMe)),
             modifier = Modifier.width(170.dp),
-            shape = RoundedCornerShape(14.dp),
-            containerColor = Bg,
-        ) {
-          DropdownMenuItem(
-              text = {
-                Text(
-                    deleteForMe,
-                    style = screenTextStyle(14, 18f, FontWeight.Bold),
-                    color = Ink,
-                )
-              },
-              onClick = {
-                menu = false
-                onDeleteForMe()
-              },
-              modifier = Modifier.testTag(ChatsTags.DELETE_FOR_ME),
-          )
-        }
+        )
       }
     }
   }
