@@ -16,7 +16,7 @@ class HiddenChatsTest {
   @Test
   fun withoutAMarker_aChatIsListed() {
     assertFalse(isChatHidden(null, message(at(30)), friends))
-    assertFalse(isChatHidden(null, null))
+    assertFalse(isChatHidden(null, null, friendship = null))
   }
 
   @Test
@@ -37,7 +37,7 @@ class HiddenChatsTest {
   @Test
   fun aChatWithoutAMessage_isHiddenOnlyByAMarker() {
     // A one-to-one chat without a message isn't listed anyway; a group chat's is (#441).
-    assertTrue(isChatHidden(at(30), null))
+    assertTrue(isChatHidden(at(30), null, friendship = null))
     assertTrue(isChatHidden(at(30), null, friends))
     assertFalse(isChatHidden(at(5), null, friends))
   }
@@ -90,7 +90,7 @@ class HiddenChatsTest {
 
     val anonymised = Message("m1", DELETED_MESSAGE_SENDER, "Bye", at(30))
     assertEquals(at(30), hideChatUpTo(anonymised, null))
-    assertTrue(isChatHidden(hideChatUpTo(anonymised, null), anonymised))
+    assertTrue(isChatHidden(hideChatUpTo(anonymised, null), anonymised, friendship = null))
   }
 
   @Test
@@ -105,8 +105,8 @@ class HiddenChatsTest {
 
   @Test
   fun aGroupChat_withoutAFriendship_comesBackOnlyWithANewerMessage() {
-    assertTrue(isChatHidden(at(30), message(at(30))))
-    assertFalse(isChatHidden(at(30), message(at(31))))
+    assertTrue(isChatHidden(at(30), message(at(30)), friendship = null))
+    assertFalse(isChatHidden(at(30), message(at(31)), friendship = null))
   }
 
   private companion object {
