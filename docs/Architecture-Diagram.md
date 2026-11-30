@@ -2,6 +2,7 @@
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (drafted the event album model, #421); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 <!-- Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared renderer for the event location map, #389). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the album's rules noted as built, #423); Konstantinos Perdikeas (directed, reviewed and owns it). -->
+<!-- Contributors: OpenAI Codex (username editor flow and shared profile handle, #451). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (group chat unsend's screen noted as built, #440). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (group chat unsend noted as built, #439). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (one-to-one unsend's screens noted as built, #436). -->
@@ -702,6 +703,9 @@ flowchart TB
   profVM --> userRepo["<b>UserProfileRepository</b><br/>built, #34, #229"]:::s1
   otherVM --> pub["<b>PublicProfileRepository</b><br/>by UID only, built, #229"]:::s1
   addVM --> names["<b>UsernameRepository</b><br/>get one name, never list (built, #448)"]:::s1
+  usernameEdit["Edit profile · optional username<br/>built, #451"]:::s1 --> usernameVM["<b>EditProfileViewModel</b><br/>validate · claim · retry"]:::s1
+  usernameVM --> names
+  usernameVM --> userRepo
   addVM --> pub
   userRepo --> fs[("Firestore<br/>users · publicProfiles<br/>usernames/{name}")]:::ext
   pub --> fs
@@ -725,6 +729,7 @@ flowchart TB
   - **The count is the list's size, not a `count()` query.** The profile reads the whole list anyway to show it (a student's friends number in the tens or hundreds, no paging), and Firestore's `count()` needs the server, so it would leave the count empty offline (#445 review). Offline, a list read before shows from the cache with its size; a list never read shows no count ("–") and "You're offline" until the device reconnects, never a wrong total.
 - **Accepted trade-off (as on Instagram):** if Bob is private and friends with public Alice, any student sees Bob in Alice's list. Bob's own list stays hidden. The privacy notice says so.
 - **Usernames.**
+  - **Choosing or changing one (built, #451):** Edit profile normalizes input with the shared username validator, shows format, reserved and taken errors inline, and keeps the form after a failed save. A changed name is claimed before any other profile edits; after a confirmed claim, retry saves only the outstanding edits. A username-only save first repairs a missing legacy public profile. The shared student card shows `@name` only when set, on My profile and other students' profiles.
   - **Format (approved by the Sprint 6 PO, #445):** lowercase only, so `@Alice` and `@alice` are never two people: the field lowercases what is typed. A letter, then `a–z`, `0–9`, `_` and `.`, 3 to 20 characters in all, typed with or without `@`. Reserved: `polysocial`, `admin`, `support`, `epfl`, `agepoly`, `staff`, `moderator`, `official` and `help`. Always visible on the profile, as `@name`.
   - **Lookup:** `usernames/{name}` holds only `uid`. Students may **get** one name they typed, **never list** the collection, so there is still no student directory. Anyone can test whether a name exists, the same exposure as reading a profile by UID today.
   - **No duplicates:** the name is the document ID, so a second student's create is refused.

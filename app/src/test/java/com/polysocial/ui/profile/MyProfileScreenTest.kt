@@ -1,5 +1,6 @@
 // Contributors: Claude (Sonnet 5.5, Anthropic) (wrote these tests of the signed-in student's own
 // profile screen, #495).
+// Contributors: OpenAI Codex (displaying the optional profile username, #451).
 package com.polysocial.ui.profile
 
 import android.content.Context
@@ -55,8 +56,15 @@ class MyProfileScreenTest {
     compose.onNodeWithText(string(R.string.my_profile_title)).assertIsDisplayed()
     compose.onNodeWithTag(C.Tag.student_profile_name).assertTextEquals("Demo Student")
     compose.onNodeWithTag(C.Tag.student_profile_details).assertTextEquals("IN · BA3")
+    compose.onNodeWithTag(C.Tag.student_profile_username).assertDoesNotExist()
     compose.onAllNodesWithTag(C.Tag.student_profile_interest).assertCountEquals(2)
     compose.onNodeWithTag(C.Tag.my_profile_edit).assertIsDisplayed()
+  }
+
+  @Test
+  fun aClaimedUsernameIsShownWithOneAtSign() {
+    show(StudentProfileUiState.Found(me.copy(username = "demo_3")))
+    compose.onNodeWithTag(C.Tag.student_profile_username).assertTextEquals("@demo_3")
   }
 
   @Test

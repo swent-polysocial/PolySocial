@@ -2,6 +2,7 @@
 // Contributors: OpenAI Codex (profile editor reusing setup fields and chips, #235).
 // Contributors: Claude (Sonnet 5.5, Anthropic) (its own screen tag now the pencil is gone, #495).
 // Contributors: Claude (Opus 5.5, Anthropic) (Figma review fixes, #449).
+// Contributors: OpenAI Codex (username field and validation feedback, #451).
 package com.polysocial.ui.profile
 
 import androidx.activity.compose.BackHandler
@@ -50,6 +51,8 @@ object EditProfileTags {
   const val BIO_COUNTER = "edit_profile_bio_counter"
   const val BIO_HINT = "edit_profile_bio_hint"
   const val SAVE = "edit_profile_save"
+  const val USERNAME = "edit_profile_username"
+  const val USERNAME_ERROR = "edit_profile_username_error"
   const val ERROR = "edit_profile_error"
 
   fun section(value: String) = "edit_profile_section_$value"
@@ -81,10 +84,14 @@ fun EditProfileRoute(onBack: () -> Unit, viewModel: EditProfileViewModel = hiltV
       viewModel::toggleInterest,
       viewModel::save,
       viewModel::bio,
+      viewModel::username,
   )
 }
 
-/** Reuses onboarding's fixed-list pickers and optional interest chips, without editing identity. */
+/**
+ * Reuses onboarding's fixed-list pickers and optional interest chips, with the optional username
+ * below section and year.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EditProfileScreen(
@@ -96,6 +103,7 @@ fun EditProfileScreen(
     onInterest: (String) -> Unit,
     onSave: () -> Unit,
     onBio: (String) -> Unit,
+    onUsername: (String) -> Unit,
 ) {
   val form = state as? EditProfileState.Editing
   val locked = form?.locked == true
@@ -149,6 +157,8 @@ fun EditProfileScreen(
               )
             }
             Spacer(Modifier.height(24.dp))
+            EditUsernameField(state, onUsername)
+            Spacer(Modifier.height(24.dp))
             BioField(state.bio, onBio, !locked)
             Spacer(Modifier.height(16.dp))
             Text(
@@ -188,7 +198,8 @@ fun EditProfileScreen(
             }
             PrimaryButton(
                 stringResource(
-                    if (state.failure == null) R.string.edit_profile_save else R.string.retry
+                    if (state.failure == null) R.string.edit_profile_save
+                    else R.string.edit_profile_try_again
                 ),
                 enabled = !locked && state.valid && state.changed,
                 tag = EditProfileTags.SAVE,

@@ -1,8 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Contributors: OpenAI Codex (bio and privacy choice copy, #449). -->
 <!-- Contributors: OpenAI Codex (student profile edit and recovery copy, #235). -->
+<!-- Contributors: OpenAI Codex (username field, errors and profile handle, #451). -->
 <resources>
-    <string name="edit_profile_subtitle">Update your section, year, bio and interests.</string>
+    <string name="edit_profile_username">Username · optional</string>
+    <string name="edit_profile_username_format">Start with a letter and use the allowed characters.</string>
+    <string name="edit_profile_username_taken">This username is taken. Try another.</string>
+    <string name="edit_profile_username_reserved">This username is reserved. Try another.</string>
+    <string name="edit_profile_try_again">Try again</string>
+    <string name="profile_username_handle">\@%1$s</string>
+    <string name="edit_profile_subtitle">Update your section, year, username, bio and interests.</string>
     <string name="edit_profile_loading">Loading your profile…</string>
     <string name="edit_profile_load_failed">Couldn\'t load your profile</string>
     <string name="edit_profile_load_failed_body">Try again, or go back to Profile.</string>

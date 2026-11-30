@@ -1,17 +1,22 @@
 // Contributors: OpenAI Codex (preserve concurrent profile edits, #449).
 // Contributors: OpenAI Codex (tests for editing section, year and interests and recovering from
 // repository failures, #235).
+// Contributors: OpenAI Codex (username validation, claim and retry tests, #451).
 package com.polysocial.ui.profile
 
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.user.AccountType
+import com.polysocial.model.user.EnsurePublicProfileResult
 import com.polysocial.model.user.FakeUserProfileRepository
 import com.polysocial.model.user.MAX_PROFILE_BIO_LENGTH
+import com.polysocial.model.user.FakeUsernameRepository
 import com.polysocial.model.user.ProfileResult
+import com.polysocial.model.user.SetUsernameResult
 import com.polysocial.model.user.UpdateProfileResult
 import com.polysocial.model.user.UserProfile
 import com.polysocial.model.user.UserProfileRepository
+import com.polysocial.model.user.UsernameError
 import com.polysocial.utils.MainDispatcherRule
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -43,8 +48,10 @@ class EditProfileViewModelTest {
   private val auth = FakeAuthRepository(user)
   private val profiles = FakeUserProfileRepository(ProfileResult.Found(profile))
 
+  private val names = FakeUsernameRepository(profile.uid)
+
   private fun viewModel(repository: UserProfileRepository = profiles) =
-      EditProfileViewModel(auth, repository).also { settle() }
+      EditProfileViewModel(auth, repository, names).also { settle() }
 
   private fun settle() = mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle()
 
@@ -131,6 +138,128 @@ class EditProfileViewModelTest {
     vm.save()
     settle()
     assertEquals(limit, profiles.updatedProfiles.single().bio)
+  }
+
+  @Test
+  fun nameIsOptionalUntilClaimed_andInvalidNamesNeverReachTheRepository() {
+    val vm = viewModel()
+    assertEquals("", vm.form().username)
+    vm.username("@9WRONG")
+    assertEquals("9wrong", vm.form().username)
+    assertEquals(EditProfileState.UsernameProblem.FORMAT, vm.form().usernameProblem)
+    vm.save()
+    vm.username("@ADMIN")
+    assertEquals(EditProfileState.UsernameProblem.RESERVED, vm.form().usernameProblem)
+    vm.save()
+    settle()
+    assertTrue(names.setNames.isEmpty())
+    vm.username("")
+    assertTrue(vm.form().valid)
+    assertFalse(vm.form().changed)
+  }
+
+  @Test
+  fun renamingPrefillsTheOldName_andClaimsTheNewOneWithoutResavingOtherFields() {
+    profiles.getProfileResult = ProfileResult.Found(profile.copy(username = "old.name"))
+    names.names["old.name"] = profile.uid
+    val vm = viewModel()
+    assertEquals("old.name", vm.form().username)
+    vm.username("")
+    assertFalse(vm.form().valid)
+    vm.username(" @NEW_1 ")
+    vm.save()
+    settle()
+    assertTrue(vm.form().saved)
+    assertEquals(mapOf("new_1" to profile.uid), names.names)
+    assertEquals(listOf(profile.uid), profiles.ensuredUids)
+    assertTrue(profiles.updatedProfiles.isEmpty())
+  }
+
+  @Test
+  fun aTakenNamePreventsOtherWrites_andOnlyAChangedNameClearsItsError() {
+    names.names["taken"] = "other"
+    val vm = viewModel()
+    vm.username("taken")
+    vm.year("BA4")
+    vm.save()
+    settle()
+    assertEquals(EditProfileState.UsernameProblem.TAKEN, vm.form().usernameProblem)
+    assertTrue(profiles.updatedProfiles.isEmpty())
+    vm.username("@TAKEN")
+    vm.section("EL")
+    assertFalse(vm.form().valid)
+    vm.username("free.name")
+    vm.save()
+    settle()
+    assertTrue(vm.form().saved)
+    assertEquals(
+        profile.copy(section = "EL", year = "BA4", username = "free.name"),
+        profiles.updatedProfiles.single(),
+    )
+  }
+
+  @Test
+  fun retryAfterTheClaimSavesOnlyOutstandingProfileEdits() {
+    profiles.updateProfileResult = UpdateProfileResult.NetworkError
+    val vm = viewModel()
+    vm.username("new.name")
+    vm.section("EL")
+    vm.save()
+    settle()
+    assertEquals(EditProfileState.Failure.OFFLINE, vm.form().failure)
+    assertEquals("EL", vm.form().section)
+    assertEquals("new.name", vm.form().original.username)
+    profiles.updateProfileResult = UpdateProfileResult.Updated
+    vm.save()
+    settle()
+    assertTrue(vm.form().saved)
+    assertEquals(listOf("new.name"), names.setNames)
+  }
+
+  @Test
+  fun repositoryUsernameFailuresKeepTheFormEditable() {
+    val vm = viewModel()
+    vm.username("free.name")
+    for ((result, failure) in
+        listOf(
+            SetUsernameResult.NetworkError to EditProfileState.Failure.OFFLINE,
+            SetUsernameResult.UnexpectedError to EditProfileState.Failure.UNEXPECTED,
+        )) {
+      names.setFailure = result
+      vm.save()
+      settle()
+      assertEquals(failure, vm.form().failure)
+      assertEquals("free.name", vm.form().username)
+      assertFalse(vm.form().locked)
+    }
+    names.setFailure = SetUsernameResult.Invalid(UsernameError.RESERVED)
+    vm.save()
+    settle()
+    assertEquals(EditProfileState.UsernameProblem.RESERVED, vm.form().usernameProblem)
+  }
+
+  @Test
+  fun aFailedPublicProfileRepairRetainsTheName_andAccountSwitchPreventsTheClaim() {
+    val vm = viewModel()
+    vm.username("new.name")
+    profiles.ensurePublicProfileResult = EnsurePublicProfileResult.NetworkError
+    vm.save()
+    settle()
+    assertEquals(EditProfileState.Failure.OFFLINE, vm.form().failure)
+    profiles.ensurePublicProfileResult = EnsurePublicProfileResult.NotFound
+    vm.save()
+    settle()
+    assertEquals(EditProfileState.Failure.UNEXPECTED, vm.form().failure)
+    val gate = CompletableDeferred<Unit>()
+    profiles.ensureGate = gate
+    profiles.ensurePublicProfileResult = EnsurePublicProfileResult.Created
+    vm.save()
+    settle()
+    auth.user = user.copy(uid = "other")
+    gate.complete(Unit)
+    settle()
+    assertEquals(EditProfileState.Failure.UNEXPECTED, vm.form().failure)
+    assertTrue(names.setNames.isEmpty())
   }
 
   @Test

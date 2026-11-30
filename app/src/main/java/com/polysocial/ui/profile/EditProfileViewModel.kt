@@ -1,19 +1,26 @@
 // Contributors: OpenAI Codex (optional bio and retryable saves, #449).
 // Contributors: OpenAI Codex (student profile editing and retryable saves, #235).
+// Contributors: OpenAI Codex (optional username validation, claims and retry, #451).
 package com.polysocial.ui.profile
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.polysocial.model.auth.AuthRepository
 import com.polysocial.model.user.AccountType
+import com.polysocial.model.user.EnsurePublicProfileResult
 import com.polysocial.model.user.INTERESTS
 import com.polysocial.model.user.MAX_PROFILE_BIO_LENGTH
 import com.polysocial.model.user.ProfileResult
 import com.polysocial.model.user.SECTIONS
+import com.polysocial.model.user.SetUsernameResult
 import com.polysocial.model.user.UpdateProfileResult
 import com.polysocial.model.user.UserProfile
 import com.polysocial.model.user.UserProfileRepository
+import com.polysocial.model.user.UsernameError
+import com.polysocial.model.user.UsernameRepository
 import com.polysocial.model.user.YEARS
+import com.polysocial.model.user.normalizeUsername
+import com.polysocial.model.user.usernameError
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -37,6 +44,8 @@ sealed interface EditProfileState {
       val year: String = original.year,
       val interests: Set<String> = original.interests,
       val bio: String = original.bio.orEmpty(),
+      val username: String = original.username.orEmpty(),
+      val usernameProblem: UsernameProblem? = null,
       val saving: Boolean = false,
       val failure: Failure? = null,
       val saved: Boolean = false,
@@ -45,18 +54,30 @@ sealed interface EditProfileState {
       get() = saving || saved
 
     val valid
-      get() = section in SECTIONS && year in YEARS
+      get() = section in SECTIONS && year in YEARS && usernameProblem == null
+
+    val usernameChanged
+      get() = username != original.username.orEmpty()
 
     // Preserve an untouched legacy bio when a different field is edited.
     val editedBio: String?
       get() = if (bio == original.bio.orEmpty()) original.bio else bio.trim().ifEmpty { null }
 
     val changed
+      get() = usernameChanged || detailsChanged
+
+    val detailsChanged
       get() =
           section != original.section ||
               year != original.year ||
               interests != original.interests ||
               editedBio != original.bio
+  }
+
+  enum class UsernameProblem {
+    FORMAT,
+    RESERVED,
+    TAKEN,
   }
 
   enum class Failure {
@@ -66,7 +87,7 @@ sealed interface EditProfileState {
 }
 
 /**
- * Edits study details, interests and bio on the signed-in student's existing profile. The
+ * Edits the signed-in student's optional username, section, year, interests and bio. The
  * repository writes the private and public copies together. Each visit is scoped to its navigation
  * entry; a different account can never save the previous account's form. Missing or failed reads
  * offer Retry and Back, and a failed write retains the form for an explicit retry.
@@ -77,6 +98,7 @@ class EditProfileViewModel
 constructor(
     private val auth: AuthRepository,
     private val profiles: UserProfileRepository,
+    private val usernames: UsernameRepository,
 ) : ViewModel() {
   private val uid = auth.currentUser()?.uid
   private val state = MutableStateFlow<EditProfileState>(EditProfileState.Loading)
@@ -111,43 +133,87 @@ constructor(
     if (value.length <= MAX_PROFILE_BIO_LENGTH) edit { it.copy(bio = value) }
   }
 
+  fun username(input: String) = edit { form ->
+    val name = normalizeUsername(input)
+    val problem =
+        if (name == form.username) form.usernameProblem
+        else if (name.isEmpty() && form.original.username == null) null
+        else usernameError(name)?.toProblem()
+    form.copy(username = name, usernameProblem = problem)
+  }
+
+  private fun UsernameError.toProblem() =
+      when (this) {
+        UsernameError.FORMAT -> EditProfileState.UsernameProblem.FORMAT
+        UsernameError.RESERVED -> EditProfileState.UsernameProblem.RESERVED
+      }
+
   fun save() {
     val form = state.value as? EditProfileState.Editing ?: return
     if (form.locked || !form.valid || !form.changed) return
-    persist(
-        form,
+    state.value = form.copy(saving = true, failure = null)
+    viewModelScope.launch {
+      var pending = form.copy(failure = null)
+      try {
+        if (!sameAccount()) {
+          state.value = pending.copy(failure = EditProfileState.Failure.UNEXPECTED)
+          return@launch
+        }
+        if (pending.usernameChanged) {
+          pending = claimUsername(pending)
+          if (pending.failure != null || pending.usernameProblem != null) {
+            state.value = pending
+            return@launch
+          }
+        }
+        state.value =
+            if (pending.detailsChanged) saveDetails(pending) else pending.copy(saved = true)
+      } catch (cancelled: CancellationException) {
+        state.value = pending
+        throw cancelled
+      } catch (_: Exception) {
+        state.value = pending.copy(failure = EditProfileState.Failure.UNEXPECTED)
+      }
+    }
+  }
+
+  /** A name-only save must also show on a legacy profile whose public copy is still missing. */
+  private suspend fun claimUsername(form: EditProfileState.Editing): EditProfileState.Editing {
+    if (!form.detailsChanged) {
+      when (profiles.ensurePublicProfile(form.original.uid)) {
+        EnsurePublicProfileResult.NetworkError ->
+            return form.copy(failure = EditProfileState.Failure.OFFLINE)
+        EnsurePublicProfileResult.NotFound,
+        EnsurePublicProfileResult.UnexpectedError ->
+            return form.copy(failure = EditProfileState.Failure.UNEXPECTED)
+        EnsurePublicProfileResult.Created,
+        EnsurePublicProfileResult.NotNeeded -> Unit
+      }
+    }
+    if (!sameAccount()) return form.copy(failure = EditProfileState.Failure.UNEXPECTED)
+    return when (val result = usernames.setUsername(form.username)) {
+      // Keep the confirmed name if the remaining details fail. Retry only the unsaved edits.
+      SetUsernameResult.Saved -> form.copy(original = form.original.copy(username = form.username))
+      SetUsernameResult.Taken -> form.copy(usernameProblem = EditProfileState.UsernameProblem.TAKEN)
+      is SetUsernameResult.Invalid -> form.copy(usernameProblem = result.error.toProblem())
+      SetUsernameResult.NetworkError -> form.copy(failure = EditProfileState.Failure.OFFLINE)
+      SetUsernameResult.UnexpectedError -> form.copy(failure = EditProfileState.Failure.UNEXPECTED)
+    }
+  }
+
+  private suspend fun saveDetails(form: EditProfileState.Editing): EditProfileState.Editing {
+    if (!sameAccount()) return form.copy(failure = EditProfileState.Failure.UNEXPECTED)
+    val updated =
         form.original.copy(
             section = form.section,
             year = form.year,
             interests = form.interests,
             bio = form.editedBio,
-        ),
-    )
-  }
-
-  private fun persist(form: EditProfileState.Editing, edited: UserProfile) {
-    if (!sameAccount()) {
-      state.value = form.copy(failure = EditProfileState.Failure.UNEXPECTED)
-      return
-    }
-    state.value = form.copy(saving = true, failure = null)
-    viewModelScope.launch {
-      val result =
-          try {
-            profiles.updateProfile(edited, form.original)
-          } catch (cancelled: CancellationException) {
-            state.value = form
-            throw cancelled
-          } catch (_: Exception) {
-            UpdateProfileResult.UnexpectedError
-          }
-      state.value =
-          when (result) {
-            UpdateProfileResult.Updated -> form.copy(saved = true)
-            UpdateProfileResult.NetworkError ->
-                form.copy(failure = EditProfileState.Failure.OFFLINE)
-            else -> form.copy(failure = EditProfileState.Failure.UNEXPECTED)
-          }
+        )
+    return when (profiles.updateProfile(updated, form.original)) {
+      UpdateProfileResult.Updated -> form.copy(saved = true)
+      UpdateProfileResult.NetworkError -> form.copy(failure = EditProfileState.Failure.OFFLINE)
+      else -> form.copy(failure = EditProfileState.Failure.UNEXPECTED)
     }
   }
 
