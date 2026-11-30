@@ -226,15 +226,9 @@ class FirestoreOneToOneChatRepository(
     if (!network.isOnline()) return HideChatResult.NetworkError
     return reportWriteFailures(HideChatResult.NetworkError, HideChatResult.UnexpectedError) {
       val marker = hiddenChats(uid).document(pairId)
-      val read = AtomicBoolean(false)
-      try {
-        hideAttempt(marker, upTo, read)
-      } catch (e: FirebaseFirestoreException) {
-        // The student's other device moved the marker forward in between, so the rules refused
-        // this one as moving it back (PERMISSION_DENIED): the rerun reads it and writes nothing.
-        if (e.isOffline() || !read.get()) throw e
-        hideAttempt(marker, upTo, AtomicBoolean(false))
-      }
+      // The student's other device moved the marker forward in between, so the rules refused this
+      // one as moving it back (PERMISSION_DENIED): the rerun reads it and writes nothing.
+      rerunOnceAfterRead { read -> hideAttempt(marker, upTo, read) }
     }
   }
 
