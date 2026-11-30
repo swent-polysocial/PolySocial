@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; current verification tests, #386).
 // Contributors: Claude Fable 5.2 (wrote these tests of who gets a student organizer's name, #281).
 // Contributors: Claude Fable 5.2 (testing pass: viewers whose registration isn't known, reads that
 // overlap or outlive the event's change, and no state naming the organizer to a student who isn't
@@ -240,7 +241,7 @@ class EventDetailOrganizerNameTest {
 
     val vm = open(associationEvent(event, CREATOR))
 
-    assertEquals(CLUB_NAME, vm.loaded.associationName)
+    assertEquals(CLUB_NAME, vm.loaded.associationIdentity?.name)
     assertEquals(emptyList<String>(), vm.loaded.organizerNames)
     assertTrue(profiles.requestedUids.isEmpty())
   }

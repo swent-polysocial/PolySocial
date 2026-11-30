@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; current verification tests, #386).
 // Contributors: Claude (wrote these tests, #128; additional tests from a test audit and a
 // review, #128).
 // Contributors: Claude (Opus 5.5, Anthropic) passed the detail fake groups and profiles, #233.
@@ -16,7 +17,6 @@ import com.polysocial.model.user.FakePublicProfileRepository
 import com.polysocial.ui.event.CLUB_NAME
 import com.polysocial.ui.event.CLUB_UID
 import com.polysocial.ui.event.NamesFixture
-import com.polysocial.ui.event.STUDENT_UID
 import com.polysocial.ui.event.associationEvent
 import com.polysocial.ui.event.studentEvent
 import com.polysocial.utils.MainDispatcherRule
@@ -83,7 +83,7 @@ class EventDetailAssociationNameTest {
 
     val states = observe(viewModel("party", fixture))
 
-    assertEquals(CLUB_NAME, states.lastLoaded().associationName)
+    assertEquals(CLUB_NAME, states.lastLoaded().associationIdentity?.name)
     assertEquals(listOf(CLUB_UID), fixture.associations.requestedUids)
   }
 
@@ -94,21 +94,8 @@ class EventDetailAssociationNameTest {
 
     val states = observe(viewModel("study", fixture))
 
-    assertNull(states.lastLoaded().associationName)
+    assertNull(states.lastLoaded().associationIdentity?.name)
     assertTrue(fixture.associations.requestedUids.isEmpty())
-  }
-
-  @Test
-  fun anEventWithoutTheBadge_getsNoName_evenWhenItsCreatorsNameIsKnown() = runTest {
-    // Say an association whose verification was revoked: its older events have no badge, but its
-    // name may already be known from another screen.
-    val fixture = NamesFixture()
-    fixture.names.load(STUDENT_UID)
-    repository.seed(study)
-
-    val states = observe(viewModel("study", fixture))
-
-    assertNull(states.lastLoaded().associationName)
   }
 
   @Test
@@ -139,8 +126,8 @@ class EventDetailAssociationNameTest {
       val states = observe(viewModel("party", fixture))
 
       val loaded = states.lastLoaded()
-      assertNull("After $failure", loaded.associationName)
-      // The badge comes from the event itself, so it stays without the name.
+      assertNull("After $failure", loaded.associationIdentity?.name)
+      // Event type is still available to the organizer and matching flows.
       assertTrue(loaded.details.event.isAssociationEvent)
       assertEquals(party.title, loaded.details.event.title)
       repository.events.clear()
@@ -154,16 +141,16 @@ class EventDetailAssociationNameTest {
     repository.seed(party)
 
     val states = observe(viewModel("party", fixture))
-    assertNull(states.lastLoaded().associationName)
+    assertNull(states.lastLoaded().associationIdentity?.name)
 
     fixture.associations.gate!!.complete(Unit)
     runCurrent()
 
-    assertEquals(CLUB_NAME, states.lastLoaded().associationName)
+    assertEquals(CLUB_NAME, states.lastLoaded().associationIdentity?.name)
   }
 
   @Test
-  fun everyChangeOfTheEvent_andRetry_keepTheName_withoutReadingItAgain() = runTest {
+  fun retryKeepsTheAssociationIdentity() = runTest {
     val fixture = NamesFixture()
     repository.seed(party)
     val vm = viewModel("party", fixture)
@@ -176,7 +163,7 @@ class EventDetailAssociationNameTest {
     runCurrent()
 
     assertEquals("Party, moved", states.lastLoaded().details.event.title)
-    assertEquals(CLUB_NAME, states.lastLoaded().associationName)
+    assertEquals(CLUB_NAME, states.lastLoaded().associationIdentity?.name)
     assertEquals(listOf(CLUB_UID), fixture.associations.requestedUids)
   }
 }

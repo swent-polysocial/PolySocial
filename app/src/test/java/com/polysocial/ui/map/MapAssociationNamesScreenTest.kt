@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; current verification tests, #386).
 // Contributors: Claude (wrote these tests, #128; large font sizes after a test audit, #128; the
 // badge clear of an unaccented title's letters, #250).
 package com.polysocial.ui.map
@@ -26,6 +27,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.polysocial.model.association.EventAssociationIdentity
 import com.polysocial.model.event.Event
 import com.polysocial.model.event.EventCategory
 import com.polysocial.model.event.validEvent
@@ -56,7 +58,12 @@ class MapAssociationNamesScreenTest {
   private val party = associationEvent(validEvent(title = "Party")).copy(id = "party")
   private val study = studentEvent(validEvent(title = "Study")).copy(id = "study")
 
-  private fun showPreviewOf(event: Event, names: Map<String, String>, isTonight: Boolean = false) {
+  private fun showPreviewOf(
+      event: Event,
+      names: Map<String, String>,
+      isTonight: Boolean = false,
+      fallback: EventAssociationIdentity? = null,
+  ) {
     composeTestRule.setContent {
       PolySocialTheme {
         MapScreen(
@@ -65,7 +72,10 @@ class MapAssociationNamesScreenTest {
                 events = listOf(party, study),
                 selectedEvent = event,
                 renderStatus = MapRenderStatus.READY,
-                associationNames = names,
+                associationIdentities =
+                    if (fallback == null)
+                        names.mapValues { EventAssociationIdentity.Verified(it.value) }
+                    else mapOf(CLUB_UID to fallback),
                 selectedEventIsTonight = isTonight,
             ),
             onSelectEvent = {},
@@ -128,7 +138,8 @@ class MapAssociationNamesScreenTest {
                 events = listOf(party, asStudent),
                 selectedEvent = shown,
                 renderStatus = MapRenderStatus.READY,
-                associationNames = mapOf(CLUB_UID to CLUB_NAME),
+                associationIdentities =
+                    mapOf(CLUB_UID to EventAssociationIdentity.Verified(CLUB_NAME)),
             ),
             onSelectEvent = {},
             onClosePreview = {},
@@ -220,8 +231,17 @@ class MapAssociationNamesScreenTest {
   }
 
   @Test
-  fun anAssociationsEvent_withoutItsName_showsTheBadgeOnly() {
-    showPreviewOf(party, emptyMap())
+  fun aRevokedAssociationHasNoMapBadgeAndThePreviewRemains() {
+    showPreviewOf(party, emptyMap(), fallback = EventAssociationIdentity.Unavailable)
+
+    pill(MapTags.VERIFIED).assertDoesNotExist()
+    node(MapTags.TITLE).assertTextEquals(party.title)
+    node(MapTags.TIME).assert(timeHasNoName)
+  }
+
+  @Test
+  fun anOfflineAssociationsEvent_withoutItsName_showsTheBadgeOnly() {
+    showPreviewOf(party, emptyMap(), fallback = EventAssociationIdentity.Offline())
 
     pill(MapTags.VERIFIED).assertIsDisplayed()
     node(MapTags.TIME).assertIsDisplayed().assert(timeHasNoName)

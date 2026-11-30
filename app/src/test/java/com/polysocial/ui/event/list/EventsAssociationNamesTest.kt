@@ -1,9 +1,11 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; current verification tests, #386).
 // Contributors: Claude (wrote these tests, #128; additional tests from a test audit and a
 // review, #128).
 package com.polysocial.ui.event.list
 
 import androidx.lifecycle.SavedStateHandle
 import com.polysocial.model.association.AssociationResult
+import com.polysocial.model.association.EventAssociationIdentity
 import com.polysocial.model.event.FakeEventRepository
 import com.polysocial.model.event.TEST_NOW
 import com.polysocial.model.event.validEvent
@@ -15,11 +17,11 @@ import com.polysocial.ui.event.NamesFixture
 import com.polysocial.ui.event.associationEvent
 import com.polysocial.ui.event.club
 import com.polysocial.ui.event.studentEvent
+import com.polysocial.ui.event.verifiedClubIdentities
 import com.polysocial.utils.MainDispatcherRule
 import java.time.Clock
 import java.time.Duration
 import java.time.ZoneId
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -67,7 +69,7 @@ class EventsAssociationNamesTest {
     val vm = viewModel(fixture)
     runPending()
 
-    assertEquals(mapOf(CLUB_UID to CLUB_NAME), vm.uiState.value.associationNames)
+    assertEquals(verifiedClubIdentities, vm.uiState.value.associationIdentities)
     assertEquals(listOf(CLUB_UID), fixture.associations.requestedUids)
     assertTrue(vm.uiState.value.list is EventsListState.Events)
   }
@@ -79,7 +81,7 @@ class EventsAssociationNamesTest {
     val vm = viewModel(fixture)
     runPending()
 
-    assertEquals(emptyMap<String, String>(), vm.uiState.value.associationNames)
+    assertTrue(vm.uiState.value.associationIdentities.isEmpty())
     assertTrue(fixture.associations.requestedUids.isEmpty())
   }
 
@@ -96,7 +98,10 @@ class EventsAssociationNamesTest {
       val vm = viewModel(fixture)
       runPending()
 
-      assertEquals("After $failure", emptyMap<String, String>(), vm.uiState.value.associationNames)
+      val expected =
+          if (failure == AssociationResult.NetworkError) null
+          else EventAssociationIdentity.Unavailable
+      assertEquals("After $failure", expected, vm.uiState.value.associationIdentities[CLUB_UID])
       val list = vm.uiState.value.list as EventsListState.Events
       assertTrue(list.sections.flatMap { it.events }.any { it.id == "party" })
       repository.events.clear()
@@ -121,21 +126,25 @@ class EventsAssociationNamesTest {
   }
 
   @Test
-  fun anUnknownName_isReadAgainWhenFreshEventsArrive_andAKnownNameIsNot() {
-    // Opened offline: the name can't be read and the events come from the cache.
+  fun offlineIdentityIsRevalidatedOnReconnectWithoutWaitingForEvents() {
     val fixture = NamesFixture(AssociationResult.NetworkError)
+    fixture.network.online = false
     repository.readFromCache = true
     repository.seed(party)
     val vm = viewModel(fixture)
     runPending()
-    assertEquals(emptyMap<String, String>(), vm.uiState.value.associationNames)
+    assertEquals(
+        EventAssociationIdentity.Offline(),
+        vm.uiState.value.associationIdentities[CLUB_UID],
+    )
 
-    // Back online: the server's events bring a second try, which now succeeds.
     fixture.associations.getAssociationResult = AssociationResult.Found(club())
-    repository.readFromCache = false
-    repository.seed(concert)
+    fixture.network.online = true
     runPending()
-    assertEquals(mapOf(CLUB_UID to CLUB_NAME), vm.uiState.value.associationNames)
+    assertEquals(
+        EventAssociationIdentity.Verified(CLUB_NAME),
+        vm.uiState.value.associationIdentities[CLUB_UID],
+    )
 
     // Once known, later events from the server don't read it again.
     repository.seed(studySession)
@@ -154,7 +163,7 @@ class EventsAssociationNamesTest {
     vm.clearSearchAndFilters()
     runPending()
 
-    assertEquals(mapOf(CLUB_UID to CLUB_NAME), vm.uiState.value.associationNames)
+    assertEquals(verifiedClubIdentities, vm.uiState.value.associationIdentities)
     assertEquals(listOf(CLUB_UID), fixture.associations.requestedUids)
   }
 
@@ -170,19 +179,17 @@ class EventsAssociationNamesTest {
     runPending()
 
     assertEquals(listOf(CLUB_UID), fixture.associations.requestedUids)
-    assertEquals(mapOf(CLUB_UID to CLUB_NAME), vm.uiState.value.associationNames)
+    assertEquals(verifiedClubIdentities, vm.uiState.value.associationIdentities)
   }
 
   @Test
-  fun knownNames_stayThroughAnErrorAndRetry_withoutBeingReadAgain() {
+  fun theListRecoversAfterAnEventReadError() {
     val fixture = NamesFixture()
-    // Say the map read the name first.
-    runBlocking { fixture.names.load(CLUB_UID) }
     repository.readFailure = true
     val vm = viewModel(fixture)
     runPending()
     assertEquals(EventsListState.Error, vm.uiState.value.list)
-    assertEquals(mapOf(CLUB_UID to CLUB_NAME), vm.uiState.value.associationNames)
+    assertTrue(vm.uiState.value.associationIdentities.isEmpty())
 
     repository.readFailure = false
     repository.seed(party)
@@ -190,7 +197,7 @@ class EventsAssociationNamesTest {
     runPending()
 
     assertTrue(vm.uiState.value.list is EventsListState.Events)
-    assertEquals(mapOf(CLUB_UID to CLUB_NAME), vm.uiState.value.associationNames)
+    assertEquals(verifiedClubIdentities, vm.uiState.value.associationIdentities)
     assertEquals(listOf(CLUB_UID), fixture.associations.requestedUids)
   }
 }

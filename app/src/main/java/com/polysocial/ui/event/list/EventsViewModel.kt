@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; list verification state, #386).
 // Contributors: OpenAI Codex (rationale-aware results and review regressions, #278).
 // Contributors: OpenAI Codex (dismissal-aware location permission handling, #278).
 // Contributors: Claude (state of the Events tab's list, #105; offline only when the device is,
@@ -10,6 +11,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.polysocial.model.association.AssociationNames
+import com.polysocial.model.association.EventAssociationIdentity
+import com.polysocial.model.association.associationOrganizerUids
 import com.polysocial.model.event.Coordinates
 import com.polysocial.model.event.Event
 import com.polysocial.model.event.EventCategory
@@ -24,12 +27,14 @@ import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneId
 import javax.inject.Inject
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 
 /**
@@ -40,8 +45,8 @@ data class EventsUiState(
     val list: EventsListState = EventsListState.Loading,
     val selection: EventSelection = EventSelection(),
     val location: EventsLocationState = EventsLocationState.NotRead,
-    /** The names read so far of the associations whose events are listed, by UID (#128). */
-    val associationNames: Map<String, String> = emptyMap(),
+    /** The identities of associations whose events are listed, by UID (#128). */
+    val associationIdentities: Map<String, EventAssociationIdentity> = emptyMap(),
 )
 
 /**
@@ -125,9 +130,8 @@ sealed interface EventsListState {
  * After an error the repository stops emitting, so the list stays in [EventsListState.Error] until
  * [retry].
  *
- * The cards of an association's events show its name (#128): it is read once per association
- * through the shared [associationNames], whatever the events or the selection do, and a name that
- * can't be read is left out until events arrive from the server again.
+ * The cards of association events use the shared [associationNames] observation for the publisher
+ * name and verification. Filtering the list leaves that observation in place.
  *
  * @param clock gives the current date and time zone for the day sections and the date filters, so
  *   tests can fix them.
@@ -159,15 +163,18 @@ constructor(
   private var observation: Job? = null
   private var locationRequest: Job? = null
 
-  /** The associations whose names this tab asked for, so each is asked for once. */
-  private val requestedNames = mutableSetOf<String>()
+  /** The associations represented in the latest event snapshot. */
+  private val associationUids = MutableStateFlow<Set<String>>(emptySet())
+
+  @OptIn(ExperimentalCoroutinesApi::class)
+  private fun observeAssociations() = viewModelScope.launch {
+    associationUids.flatMapLatest(associationNames::observe).collect { identities ->
+      _uiState.value = _uiState.value.copy(associationIdentities = identities)
+    }
+  }
 
   init {
-    viewModelScope.launch {
-      associationNames.names.collect { names ->
-        _uiState.value = _uiState.value.copy(associationNames = names)
-      }
-    }
+    observeAssociations()
     when {
       !locationService.hasPermission() -> locationOff()
       selection().maxDistanceMeters != null -> readLocation()
@@ -337,7 +344,7 @@ constructor(
                 EventsListState.Error
               }
               is PublicEventsResult.Events -> {
-                loadNamesOf(result.events, retryUnknown = !result.fromCache)
+                associationUids.value = result.events.associationOrganizerUids()
                 val events = Loaded(result.events, result.fromCache && !network.isOnline())
                 loaded = events
                 listFor(events, selection(), location())
@@ -360,18 +367,6 @@ constructor(
     val matching = filterEvents(loaded.events, selection.toFilter(today), clock.zone, userLocation)
     return if (matching.isEmpty()) EventsListState.NoMatch(isOffline)
     else EventsListState.Events(groupEventsByDay(matching, clock), today, isOffline)
-  }
-
-  /**
-   * Asks once for the name of each association with an event in [events]. With [retryUnknown]
-   * (events fresh from the server, so the device is online), names still unknown, for example
-   * because the tab opened offline, are asked for again; a known name never is.
-   */
-  private fun loadNamesOf(events: List<Event>, retryUnknown: Boolean) {
-    for (uid in events.filter { it.isAssociationEvent }.map { it.createdBy }.toSet()) {
-      val retry = retryUnknown && uid !in _uiState.value.associationNames
-      if (requestedNames.add(uid) || retry) viewModelScope.launch { associationNames.load(uid) }
-    }
   }
 
   /** Events from the repository, and whether they are an offline copy. */

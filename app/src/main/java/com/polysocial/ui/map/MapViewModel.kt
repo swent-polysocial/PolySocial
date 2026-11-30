@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; map preview verification state, #386).
 // Contributors: OpenAI Codex (rationale-aware results and review regressions, #278).
 // Contributors: OpenAI Codex (dismissal-aware location permission handling, #278).
 // Contributors: OpenAI Codex (map state, selection, day labels and failure handling for #50;
@@ -10,6 +11,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.polysocial.model.association.AssociationNames
+import com.polysocial.model.association.EventAssociationIdentity
+import com.polysocial.model.association.associationOrganizerUids
 import com.polysocial.model.event.Coordinates
 import com.polysocial.model.event.Event
 import com.polysocial.model.event.EventCategory
@@ -30,6 +33,7 @@ import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneId
 import javax.inject.Inject
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -38,6 +42,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -87,8 +92,8 @@ data class MapUiState(
     val selectedEventIsTonight: Boolean = false,
     val selectedEventIsToday: Boolean = false,
     val locationState: MapLocationState = MapLocationState.Idle,
-    /** The names read so far of the associations with events on the map, by UID (#128). */
-    val associationNames: Map<String, String> = emptyMap(),
+    /** The identities of associations with events on the map, by UID (#128). */
+    val associationIdentities: Map<String, EventAssociationIdentity> = emptyMap(),
     /** The search and filters, separate from the Events tab's (#113). */
     val selection: EventSelection = EventSelection(),
     /**
@@ -127,9 +132,7 @@ data class MapUiState(
  * no new request and works offline; they are kept in [savedState], so they survive rotation. A
  * distance applies only with a location fix, and a lost permission or fix clears it, as on the
  * Events tab. Coming back to the map with a distance picked reads the location again, once. The
- * name of each association with events on the map is read once, through the shared
- * [associationNames], so its preview shows it (#128); a name that can't be read is left out, and
- * tried again when its preview opens.
+ * publisher's verification and name come from the shared [associationNames] observation.
  */
 open class MapViewModel(
     private val source: MapEventSource,
@@ -155,15 +158,17 @@ open class MapViewModel(
   /** The public events last loaded, before the search and filters; null until loaded. */
   private var loadedEvents: List<Event>? = null
 
-  /** The associations whose names the map asked for, so each is asked for once. */
-  private val requestedNames = mutableSetOf<String>()
+  private val associationUids = MutableStateFlow<Set<String>>(emptySet())
+
+  @OptIn(ExperimentalCoroutinesApi::class)
+  private fun observeAssociations() = viewModelScope.launch {
+    associationUids.flatMapLatest(associationNames::observe).collect { identities ->
+      mutableState.update { it.copy(associationIdentities = identities) }
+    }
+  }
 
   init {
-    viewModelScope.launch {
-      associationNames.names.collect { names ->
-        mutableState.update { it.copy(associationNames = names) }
-      }
-    }
+    observeAssociations()
     observeEvents()
   }
 
@@ -361,19 +366,7 @@ open class MapViewModel(
     }
   }
 
-  fun selectEvent(id: String) {
-    val event = mutableState.value.events.firstOrNull { it.id == id }
-    // A name that couldn't be read (say the map opened offline) is tried again when its preview
-    // opens; the shared names never read a known one twice.
-    if (
-        event != null &&
-            event.isAssociationEvent &&
-            event.createdBy !in mutableState.value.associationNames
-    ) {
-      viewModelScope.launch { associationNames.load(event.createdBy) }
-    }
-    showPreview(id)
-  }
+  fun selectEvent(id: String) = showPreview(id)
 
   private fun showPreview(id: String) = mutableState.update {
     val selected = it.events.firstOrNull { event -> event.id == id }
@@ -414,19 +407,12 @@ open class MapViewModel(
                   mutableState.update { it.copy(status = MapContentStatus.ERROR) }
               is MapEventResult.Events -> {
                 val events = mapEvents(result.events, keepPrivate = source.ownEvents)
-                loadNamesOf(events)
+                associationUids.value = events.associationOrganizerUids()
                 loadedEvents = events
                 showMatching(freshEvents = true)
               }
             }
           }
-    }
-  }
-
-  /** Asks once for the name of each association with an event in [events]. */
-  private fun loadNamesOf(events: List<Event>) {
-    for (uid in events.filter { it.isAssociationEvent }.map { it.createdBy }.toSet()) {
-      if (requestedNames.add(uid)) viewModelScope.launch { associationNames.load(uid) }
     }
   }
 

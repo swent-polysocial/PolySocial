@@ -1,76 +1,142 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared live verification, #386).
 // Contributors: Claude (association names read once and shared by the event screens, #128; an
 // account switch during a read, after a test audit; the account-switch note, after a review).
 package com.polysocial.model.association
 
 import com.polysocial.model.auth.AuthRepository
+import com.polysocial.model.network.NetworkMonitor
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * [AssociationNames] kept in memory for the whole app, so the Events tab, the map and the event
- * detail share the names they read. Each association has its own lock: loads of the same
- * association wait for each other, and only the first one reads it. Only names are kept, and only
- * for the account that read them ([AuthRepository.currentUser]): another account sees none of them
- * and reads them again.
- *
- * [names] checks the account when a collector starts and on each new name, not when the account
- * changes. This is enough because the account only changes through logout, which clears every tab's
- * back stack, so the screens collecting [names] are rebuilt for the next account.
+ * Shares a Firestore listener per association. An online student needs a readable server identity
+ * to see the badge. A cached document only supplies offline display, and a server denial clears
+ * even that fallback for the rest of the observation. Connectivity changes restart listeners,
+ * including ones Firestore ended after a failure.
  */
 @Singleton
 class CachedAssociationNames
-@Inject
-constructor(
+internal constructor(
     private val associations: AssociationRepository,
     private val auth: AuthRepository,
+    network: NetworkMonitor,
+    private val scope: CoroutineScope,
 ) : AssociationNames {
+  @Inject
+  constructor(
+      associations: AssociationRepository,
+      auth: AuthRepository,
+      network: NetworkMonitor,
+  ) : this(associations, auth, network, CoroutineScope(SupervisorJob() + Dispatchers.Default))
 
-  /** The names read so far, and the account they were read for. */
-  private data class Cache(val viewer: String?, val names: Map<String, String> = emptyMap())
+  private val connectivity =
+      network
+          .observeOnline()
+          .distinctUntilChanged()
+          .shareIn(scope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), replay = 1)
+  private val lock = Mutex()
+  private var sessionUid: String? = null
+  private var sessionScope = scope
+  private val sources = mutableMapOf<String, SharedFlow<EventAssociationIdentity?>>()
 
-  private val cache = MutableStateFlow(Cache(viewer = null))
-  private val locksGuard = Mutex()
-  private val locks = mutableMapOf<String, Mutex>()
-
-  override val names: Flow<Map<String, String>> =
-      cache.map { if (it.viewer == viewer()) it.names else emptyMap() }.distinctUntilChanged()
-
-  override suspend fun load(uid: String) {
-    val lock = locksGuard.withLock { locks.getOrPut(uid) { Mutex() } }
-    lock.withLock {
-      val viewer = viewer()
-      val known = cache.value
-      if (known.viewer == viewer && uid in known.names) return
-      val name = (associations.getAssociation(uid) as? AssociationResult.Found)?.association?.name
-      if (name.isNullOrBlank()) return
-      cache.update {
-        when {
-          // Another account signed in during the read: the name isn't theirs, so it is dropped.
-          viewer() != viewer -> it
-          it.viewer == viewer -> it.copy(names = it.names + (uid to name))
-          else -> Cache(viewer, mapOf(uid to name))
-        }
+  override fun observe(uids: Set<String>): Flow<Map<String, EventAssociationIdentity>> = flow {
+    val viewer = auth.currentUser()?.uid
+    if (viewer == null || uids.isEmpty()) {
+      emit(emptyMap())
+      return@flow
+    }
+    val reads = lock.withLock {
+      if (sessionUid != viewer) {
+        if (sessionUid != null) sessionScope.cancel()
+        sources.clear()
+        sessionUid = viewer
+        sessionScope =
+            CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
+      }
+      uids.map { uid ->
+        sources
+            .getOrPut(uid) {
+              observeOne(uid)
+                  .shareIn(
+                      sessionScope,
+                      SharingStarted.WhileSubscribed(replayExpirationMillis = 0),
+                      replay = 1,
+                  )
+            }
+            .map { uid to it }
       }
     }
+    emitAll(
+        combine(reads) { answers ->
+          if (auth.currentUser()?.uid != viewer) emptyMap()
+          else answers.mapNotNull { (uid, identity) -> identity?.let { uid to it } }.toMap()
+        }
+    )
   }
 
-  private fun viewer(): String? = auth.currentUser()?.uid
+  @OptIn(ExperimentalCoroutinesApi::class)
+  private fun observeOne(uid: String): Flow<EventAssociationIdentity?> = flow {
+    var denied = false
+    emitAll(
+        connectivity
+            .flatMapLatest { online ->
+              associations
+                  .observeAssociation(uid)
+                  .map { observation ->
+                    val name =
+                        (observation.result as? AssociationResult.Found)
+                            ?.association
+                            ?.name
+                            ?.takeUnless(String::isBlank)
+                    when {
+                      observation.fromCache ||
+                          observation.result == AssociationResult.NetworkError ->
+                          if (denied) EventAssociationIdentity.Unavailable
+                          else if (online) null else EventAssociationIdentity.Offline(name)
+                      name != null ->
+                          EventAssociationIdentity.Verified(name).also { denied = false }
+                      else -> EventAssociationIdentity.Unavailable.also { denied = true }
+                    }
+                  }
+                  .onStart {
+                    emit(
+                        when {
+                          denied -> EventAssociationIdentity.Unavailable
+                          online -> null
+                          else -> EventAssociationIdentity.Offline()
+                        }
+                    )
+                  }
+            }
+            .distinctUntilChanged()
+    )
+  }
 }
 
-/**
- * Tells Hilt to inject the shared [CachedAssociationNames] wherever [AssociationNames] is needed.
- */
+/** Binds the shared event association observations. */
 @Module
 @InstallIn(SingletonComponent::class)
 interface AssociationNamesModule {

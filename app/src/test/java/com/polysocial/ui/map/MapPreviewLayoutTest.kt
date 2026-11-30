@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; current verification tests, #386).
 // Contributors: Claude (wrote these tests, #222).
 package com.polysocial.ui.map
 
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.polysocial.model.association.EventAssociationIdentity
 import com.polysocial.model.event.Event
 import com.polysocial.model.event.validEvent
 import com.polysocial.ui.event.CLUB_NAME
@@ -57,7 +59,8 @@ class MapPreviewLayoutTest {
                 events = listOf(event),
                 selectedEvent = event,
                 renderStatus = MapRenderStatus.READY,
-                associationNames = names,
+                associationIdentities =
+                    names.mapValues { EventAssociationIdentity.Verified(it.value) },
                 locationState =
                     if (distanceMeters == null) MapLocationState.Idle
                     else MapLocationState.Available(event.location),

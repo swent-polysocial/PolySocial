@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; render actual list verification, #386).
 // Contributors: OpenAI Codex (rationale-aware results and review regressions, #278).
 // Contributors: OpenAI Codex (dismissal-aware location permission handling, #278).
 // Contributors: Claude (Events tab list from the Figma "Discover events" frames, #105; no matching
@@ -67,6 +68,8 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.polysocial.R
+import com.polysocial.model.association.EventAssociationIdentity
+import com.polysocial.model.association.badgeFor
 import com.polysocial.model.event.Event
 import com.polysocial.model.event.EventCategory
 import com.polysocial.resources.C
@@ -271,7 +274,7 @@ fun EventsScreen(
           ClearFiltersLink(onClearFilters)
         }
       }
-      is EventsListState.Events -> EventList(list, zone, state.associationNames, onEventClick)
+      is EventsListState.Events -> EventList(list, zone, state.associationIdentities, onEventClick)
       EventsListState.Error -> EventsErrorState(onRetry)
     }
   }
@@ -319,7 +322,7 @@ private fun Header(
 private fun EventList(
     state: EventsListState.Events,
     zone: ZoneId,
-    associationNames: Map<String, String>,
+    associationIdentities: Map<String, EventAssociationIdentity>,
     onEventClick: (eventId: String) -> Unit,
 ) {
   LazyColumn(
@@ -335,7 +338,7 @@ private fun EventList(
         EventCard(
             event,
             zone,
-            associationName = associationNames[event.createdBy],
+            associationBadge = associationIdentities[event.createdBy].badgeFor(event),
             onClick = { onEventClick(event.id) },
             Modifier.padding(bottom = 14.dp),
         )
@@ -369,7 +372,7 @@ private fun DayHeader(date: LocalDate, today: LocalDate, index: Int) {
 private fun EventCard(
     event: Event,
     zone: ZoneId,
-    associationName: String?,
+    associationBadge: EventAssociationIdentity?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -413,7 +416,7 @@ private fun EventCard(
             )
           },
           badge = {
-            if (event.isAssociationEvent) {
+            if (associationBadge != null) {
               VerifiedPill(
                   stringResource(R.string.event_verified_badge),
                   Modifier.testTag(EventsTags.verified(event.id)),
@@ -422,7 +425,7 @@ private fun EventCard(
           },
       )
       val label = stringResource(category.label)
-      val name = associationName?.takeIf { event.isAssociationEvent }
+      val name = associationBadge?.name
       Text(
           text =
               if (name == null) stringResource(R.string.events_card_details, label, time)
