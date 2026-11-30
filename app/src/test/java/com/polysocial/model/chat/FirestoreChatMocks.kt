@@ -111,7 +111,8 @@ class MockedChatListeners {
  * The transactions a chat repository runs on a mocked [db], each attempt applied to [transaction]
  * once [stub] is called: every attempt's options and the committed sets and updates are recorded,
  * and a commit can fail, which writes nothing, as in Firestore. Reads stay each test's own: it
- * stubs [Transaction.get] on [transaction].
+ * stubs [Transaction.get] on [transaction]. A function that throws, for example on a failed read,
+ * fails its attempt's task with that exception without a commit, as Firestore's does.
  */
 class MockedChatTransactions(
     private val db: FirebaseFirestore,
@@ -142,14 +143,20 @@ class MockedChatTransactions(
           writes += firstArg<DocumentReference>() to mapOf(secondArg<String>() to thirdArg<Any?>())
           transaction
         }
-    // Typed on Any? so that it answers a send's attempt and an unsend's alike.
+    // Typed on Any? so that it answers a send's, an unsend's and a hide's attempts alike.
     every {
       db.runTransaction(any<TransactionOptions>(), any<Transaction.Function<Any?>>())
     } answers
         {
           attempts += firstArg<TransactionOptions>()
           val written = writes.size
-          val result = secondArg<Transaction.Function<Any?>>().apply(transaction)
+          val result =
+              try {
+                secondArg<Transaction.Function<Any?>>().apply(transaction)
+              } catch (e: Exception) {
+                while (writes.size > written) writes.removeAt(writes.lastIndex)
+                return@answers Tasks.forException(e)
+              }
           val failure = commitFailures.removeFirstOrNull()
           if (failure == null) Tasks.forResult(result)
           else {
@@ -157,47 +164,6 @@ class MockedChatTransactions(
             while (writes.size > written) writes.removeAt(writes.lastIndex)
             afterFailedCommit()
             Tasks.forException(failure)
-          }
-        }
-  }
-}
-
-/**
- * The transactions a chat repository runs on the mocked [db], each tried once: an attempt applies
- * its function to [transaction], recording its options in [attempts] and each `set` in [writes],
- * then commits, or fails with the next of [commitFailures], undoing its writes as a failed commit
- * does. A function that throws, for example on a failed read, fails its attempt's task with that
- * exception without a commit, as Firestore's does. Stub [transaction]'s reads in the test.
- */
-class MockedTransactions(db: FirebaseFirestore) {
-  val transaction = mockk<Transaction>()
-
-  /** How each attempt's commit fails, in order; an attempt beyond them commits. */
-  val commitFailures = ArrayDeque<Exception>()
-
-  /** Every attempt's options and committed writes, in order. */
-  val attempts = mutableListOf<TransactionOptions>()
-  val writes = mutableListOf<Pair<DocumentReference, Any>>()
-
-  init {
-    every { transaction.set(any<DocumentReference>(), any()) } answers
-        {
-          writes += firstArg<DocumentReference>() to secondArg<Any>()
-          transaction
-        }
-    every {
-      db.runTransaction(any<TransactionOptions>(), any<Transaction.Function<Any?>>())
-    } answers
-        {
-          attempts += firstArg<TransactionOptions>()
-          val written = writes.size
-          try {
-            val result = secondArg<Transaction.Function<Any?>>().apply(transaction)
-            commitFailures.removeFirstOrNull()?.let { throw it }
-            Tasks.forResult(result)
-          } catch (e: Exception) {
-            while (writes.size > written) writes.removeAt(writes.lastIndex)
-            Tasks.forException(e)
           }
         }
   }
