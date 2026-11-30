@@ -5,6 +5,7 @@
 // collection-group pages and their cursors, the transactions and the one-to-one chats left alone.
 // Run from the repository root (see the README, "Deleting data left by earlier cancellations"):
 // firebase emulators:exec --project demo-polysocial --only firestore "node firebase/functions/scripts/sweepOrphans.emulator.test.js"
+const { execFile } = require("node:child_process");
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { useFirestoreEmulator } = require("../testing/firestoreEmulator");
@@ -79,4 +80,69 @@ test("it counts, then deletes, what is under deleted events and groups, then not
     attendees: { read: 30, orphans: 0 },
   });
   assert.deepEqual(await sweptPaths(db), left);
+});
+
+/**
+ * Runs the script as a person does, in its own process with this one's environment (so on the
+ * emulator), and returns its exit code and output. Stopped after a minute, so a sweep that never
+ * ends fails the test instead of hanging it.
+ */
+function runScript(...args) {
+  const script = require.resolve("./sweepOrphans");
+  return new Promise((resolve) => {
+    execFile(process.execPath, [script, ...args], { timeout: 60_000 }, (error, stdout, stderr) =>
+      resolve({ code: error ? error.code : 0, stdout, stderr }),
+    );
+  });
+}
+
+test("run as a command, it prints only counts, never an ID or a message", async () => {
+  const db = firestore();
+  await seed(db, [
+    "events/hidden-event/groups/hidden-group",
+    "events/hidden-event/groupMembers/hidden-student",
+    "events/hidden-event/attendees/hidden-student",
+  ]);
+  await db
+    .doc("events/hidden-event/groups/hidden-group/messages/hidden-message")
+    .set({ senderId: "hidden-student", text: "hidden text" });
+  const everything = await sweptPaths(db);
+  const lines = (verb) => [
+    `  messages: 1 ${verb} (1 read)`,
+    `  groups: 1 ${verb} (1 read)`,
+    `  groupMembers: 1 ${verb} (1 read)`,
+    `  attendees: 1 ${verb} (1 read)`,
+  ];
+
+  const dryRun = await runScript("--project", "demo-polysocial");
+
+  assert.equal(dryRun.code, 0, dryRun.stderr);
+  assert.deepEqual(dryRun.stdout.split("\n"), [
+    "Dry run in demo-polysocial, nothing deleted:",
+    ...lines("to delete"),
+    "Run it with --apply to delete them.",
+    "",
+  ]);
+  assert.deepEqual(await sweptPaths(db), everything);
+
+  const applied = await runScript("--project", "demo-polysocial", "--apply");
+
+  assert.equal(applied.code, 0, applied.stderr);
+  assert.deepEqual(applied.stdout.split("\n"), [
+    "Deleted in demo-polysocial:",
+    ...lines("deleted"),
+    "",
+  ]);
+  assert.deepEqual(await sweptPaths(db), Object.fromEntries(SWEPT.map((id) => [id, []])));
+  // Node's own warnings may go to stderr, but nothing the sweep read.
+  const ids = ["hidden-event", "hidden-group", "hidden-student", "hidden-message"];
+  for (const secret of [...ids, "hidden text"]) {
+    assert.ok(!`${dryRun.stderr}${applied.stderr}`.includes(secret), `${secret} was printed`);
+  }
+
+  assert.deepEqual(await runScript("--project", "demo-polysocial", "--remove"), {
+    code: 1,
+    stdout: "",
+    stderr: "Unknown option --remove\n",
+  });
 });
