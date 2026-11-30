@@ -295,7 +295,7 @@ The script requires an explicit project and confirmation. It uses the same trans
 
 **After #472 merges, deploy the functions** (the same command, no rules or index; the `checkIns.uid` index the account step queries was deployed with #467): until then, deleting an account keeps its check-ins and cancelling an event keeps its check-ins and entrance code, until the TTL policy deletes them 30 days after the event. It updates `deleteAccount` and `deleteEventRegistrations` only.
 
-**After #382 merges, deploy the functions** (the same command, no rules or index): until then, cancelling an event still leaves its groups, markers and messages, and a group its last member left keeps its messages. The deploy creates `deleteEventGroups` and `deleteGroupMessages` and updates `deleteEventRegistrations`, whose guard now also checks the event's creator; nothing else changes. They only clean up deletions made after they are live: what earlier cancelled events and emptied groups left behind stays until a one-off cleanup, which isn't built.
+**After #382 merges, deploy the functions** (the same command, no rules or index): until then, cancelling an event still leaves its groups, markers and messages, and a group its last member left keeps its messages. The deploy creates `deleteEventGroups` and `deleteGroupMessages` and updates `deleteEventRegistrations`, whose guard now also checks the event's creator; nothing else changes. They only clean up deletions made after they are live (deployed on 2026-11-22): what earlier cancelled events and emptied groups left behind stays until someone runs the one-off sweep in [Deleting data left by earlier cancellations](#deleting-data-left-by-earlier-cancellations).
 
 The first deploy of `deleteUnverifiedAccounts` (#226) enables the Cloud Scheduler API (`cloudscheduler.googleapis.com`) and creates the job `firebase-schedule-deleteUnverifiedAccounts-europe-west6` in `europe-west6`, with the same command and no other step; if it fails because the API was only just enabled, run the same deploy again a few minutes later. It is the project's only Cloud Scheduler job: a job costs USD 0.10 a month beyond the allowance of three free jobs per Google account. Its first run, at the next 03:00, deletes the email/password sign-ups that are already unverified and older than 7 days, so look at the Auth user list first; beyond 500 of them, the Admin SDK's limit of one `deleteUsers` call per second can refuse the later batches, and the following nights finish the backlog. Google Cloud console → Cloud Scheduler lists the job with the status of its last execution, and **Actions → Force run** starts it by hand.
 
@@ -331,6 +331,28 @@ firebase emulators:exec --project demo-polysocial --only firestore "node firebas
 ```
 
 The `scripts` folder is excluded from the Cloud Functions deploy in `firebase.json`.
+
+## Deleting data left by earlier cancellations
+
+The deletion triggers only clean up deletions made after they were deployed. Events cancelled before #275's `deleteEventRegistrations` kept their registrations, events cancelled before #382's `deleteEventGroups` kept their groups and group markers, and groups emptied before #382's `deleteGroupMessages` kept their chat messages. No screen reads them any more, but they are personal data with no owner. `firebase/functions/scripts/sweepOrphans.js` deletes them once (#512): the `attendees`, `groups` and `groupMembers` under every event that no longer exists, and the `messages` under every group (or group's event) that no longer exists. It never touches one-to-one chats (`chats/{pairId}/messages`, #428) or anything else.
+
+It reads each of those collection groups whole, with no filter (so it needs no index), in pages of 500 document references (no fields, so no message text). Each page's events and groups are read and its orphans deleted in one transaction of at most 500 deletes, so an event written back meanwhile keeps what was written with it. It prints only counts, never an ID, a name or a message. Without `--apply` it deletes nothing and prints what it would delete. Like the demo seed, it uses the Admin SDK with **your own Google sign-in**, never a key file: run it yourself (never from CI or an agent), from the repository root. It refuses to run without an explicit `--project` and `--yes` (the dry run too), and refuses a `demo-` project outside the emulator:
+
+```bash
+npm ci --prefix firebase/functions                     # once
+gcloud auth application-default login                  # once; needs the Google Cloud CLI
+node firebase/functions/scripts/sweepOrphans.js --project <project-id> --yes            # dry run: counts only
+node firebase/functions/scripts/sweepOrphans.js --project <project-id> --yes --apply    # deletes them
+```
+
+**When to run it:** once, now that #382's functions are deployed (so nothing new is left behind after it), and not while seeding demo data. Run the dry run first and check that the counts look plausible, then `--apply`, then the dry run once more: it must print `0 to delete` everywhere. Each group it deletes fires `deleteGroupMessages`, which finds nothing left, since the messages go first. If it stops with an error, it prints only the error's code (for example `7`: your account can't edit the project); what it deleted stays deleted, and running it again finishes the job. Its reads are one per document of the four collection groups (one-to-one chat messages included, read as references only) plus each page's events and groups, well within the free quota at the project's size. Once it has run on the project, update #382's known limit in `CONTEXT.md` and `docs/Group-Chat-Deletion.md`, which still say the old data stays.
+
+Tests (CI doesn't run them; paste their output in a PR that changes the script):
+
+```bash
+node --test firebase/functions/scripts/sweepOrphans.test.js
+firebase emulators:exec --project demo-polysocial --only firestore "node firebase/functions/scripts/sweepOrphans.emulator.test.js"
+```
 
 ## Recounting attendees
 
