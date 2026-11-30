@@ -32,8 +32,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -60,6 +58,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.polysocial.R
+import com.polysocial.ui.common.ActionMenu
+import com.polysocial.ui.common.ActionMenuItem
 import com.polysocial.ui.common.CenteredConfirmationSheet
 import com.polysocial.ui.common.ErrorState
 import com.polysocial.ui.common.IconBadge
@@ -486,42 +486,20 @@ private fun FriendOptions(
           tint = Ink,
       )
     }
-    DropdownMenu(
+    ActionMenu(
         expanded = expanded,
         onDismissRequest = { expanded = false },
-        shape = RoundedCornerShape(14.dp),
-        containerColor = Bg,
-    ) {
-      // Chats start here (decided in #365), above Remove friend as in Figma section 25.
-      DropdownMenuItem(
-          text = {
-            Text(
-                stringResource(R.string.friends_message),
-                style = screenTextStyle(14, 18f, FontWeight.Bold),
-                color = Ink,
-            )
-          },
-          onClick = {
-            expanded = false
-            onMessage(row)
-          },
-          modifier = Modifier.testTag(FriendsTags.MESSAGE),
-      )
-      DropdownMenuItem(
-          text = {
-            Text(
-                stringResource(R.string.friends_remove),
-                style = screenTextStyle(14, 18f, FontWeight.Bold),
-                color = Ink,
-            )
-          },
-          onClick = {
-            expanded = false
-            onRemove(row)
-          },
-          modifier = Modifier.testTag(FriendsTags.REMOVE),
-      )
-    }
+        items =
+            listOf(
+                // Chats start here (decided in #365), above Remove friend as in Figma section 25.
+                ActionMenuItem(stringResource(R.string.friends_message), FriendsTags.MESSAGE) {
+                  onMessage(row)
+                },
+                ActionMenuItem(stringResource(R.string.friends_remove), FriendsTags.REMOVE) {
+                  onRemove(row)
+                },
+            ),
+    )
   }
 }
 

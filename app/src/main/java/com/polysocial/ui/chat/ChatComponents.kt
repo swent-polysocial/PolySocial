@@ -27,8 +27,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -52,15 +50,15 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.polysocial.R
 import com.polysocial.model.chat.DELETED_MESSAGE_SENDER
 import com.polysocial.model.chat.Message
 import com.polysocial.model.chat.isUnsent
+import com.polysocial.ui.common.ActionMenu
+import com.polysocial.ui.common.ActionMenuItem
 import com.polysocial.ui.common.OfflineBanner
-import com.polysocial.ui.common.screenTextStyle
 import com.polysocial.ui.common.studentInitials
 import com.polysocial.ui.group.GroupMember
 import com.polysocial.ui.group.MemberAvatar
@@ -253,27 +251,11 @@ private fun ChatBubble(
             style = MaterialTheme.typography.bodyMedium,
         )
         if (onUnsend != null) {
-          DropdownMenu(
+          ActionMenu(
               expanded = menu,
               onDismissRequest = { menu = false },
-              shape = RoundedCornerShape(14.dp),
-              containerColor = Bg,
-          ) {
-            DropdownMenuItem(
-                text = {
-                  Text(
-                      unsendLabel,
-                      style = screenTextStyle(14, 18f, FontWeight.Bold),
-                      color = Ink,
-                  )
-                },
-                onClick = {
-                  menu = false
-                  onUnsend()
-                },
-                modifier = Modifier.testTag(ChatUnsendTags.MENU),
-            )
-          }
+              items = listOf(ActionMenuItem(unsendLabel, ChatUnsendTags.MENU, onUnsend)),
+          )
         }
       }
     }
