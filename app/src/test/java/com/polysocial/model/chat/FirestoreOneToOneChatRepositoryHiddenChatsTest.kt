@@ -341,6 +341,29 @@ class FirestoreOneToOneChatRepositoryHiddenChatsTest {
   }
 
   @Test
+  fun aMarkerReadThatFailsInTheTransaction_isNotRunAgain() = runTest {
+    // The attempt read nothing, so no other device can have moved the marker since its read.
+    every { transaction.get(marker) } throws firestoreFailure(Code.PERMISSION_DENIED)
+
+    assertEquals(HideChatResult.UnexpectedError, repository.hideChat(PAIR, AT_10))
+
+    assertEquals(1, attempts.size)
+    assertTrue("Nothing may be written: $writes", writes.isEmpty())
+  }
+
+  @Test
+  fun aFailureAfterTheReadThatIsNotFirestores_isUnexpected_andNotRunAgain() = runTest {
+    // Only a Firestore failure can be the student's other device's write: nothing else is rerun.
+    storedMarkers += null
+    commitFailures += IllegalStateException("terminated")
+
+    assertEquals(HideChatResult.UnexpectedError, repository.hideChat(PAIR, AT_10))
+
+    assertEquals(1, attempts.size)
+    assertTrue("Nothing may be written: $writes", writes.isEmpty())
+  }
+
+  @Test
   fun anUnexpectedException_orATaskCancelledWhileTheCallerRuns_isAnUnexpectedError() = runTest {
     every {
       db.runTransaction(any<TransactionOptions>(), any<Transaction.Function<HideChatResult>>())
