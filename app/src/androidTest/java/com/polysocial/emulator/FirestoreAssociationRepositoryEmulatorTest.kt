@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; real permission revalidation test, #386).
 // Contributors: Claude (association repository tests against the Firebase emulators, #126).
 package com.polysocial.emulator
 
@@ -11,8 +12,10 @@ import com.polysocial.model.association.AssociationType
 import com.polysocial.model.association.CreateAssociationResult
 import com.polysocial.model.association.FirestoreAssociationRepository
 import com.polysocial.model.association.UpdateAssociationResult
+import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -193,6 +196,38 @@ class FirestoreAssociationRepositoryEmulatorTest {
 
     assertEquals(club(verified), (stored(verified)).copy(createdAt = null))
     assertEquals(AssociationResult.NotFound, repository.getAssociation(pending))
+  }
+
+  @Test
+  fun aVerifiedIdentityBecomesUnreadableAfterRevocationAndReconnect() = runBlocking {
+    val uid = signInAssociation(VERIFIED_EMAIL, verified = true)
+    create(club(uid))
+    signInStudent()
+
+    val snapshots = repository.observeAssociation(uid).produceIn(this)
+    try {
+      val verified =
+          withTimeout(10_000) {
+            var result = snapshots.receive()
+            while (result.fromCache) result = snapshots.receive()
+            result
+          }
+      assertTrue(verified.result is AssociationResult.Found)
+
+      emulator.firestore.disableNetwork().await()
+      val cached = withTimeout(10_000) { snapshots.receive() }
+      assertTrue(cached.fromCache)
+      assertEquals(verified.result, cached.result)
+      emulator.updateFieldAsAdmin("users", uid, "isAssociationVerified", false)
+
+      emulator.firestore.enableNetwork().await()
+      val revalidated = withTimeout(10_000) { snapshots.receive() }
+      assertFalse(revalidated.fromCache)
+      assertEquals(AssociationResult.NotFound, revalidated.result)
+    } finally {
+      snapshots.cancel()
+      emulator.firestore.enableNetwork().await()
+    }
   }
 
   @Test

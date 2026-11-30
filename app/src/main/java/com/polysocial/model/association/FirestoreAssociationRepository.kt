@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; monitor the event association document, #386).
 // Contributors: Claude (Firestore association repository, #126).
 package com.polysocial.model.association
 
@@ -7,9 +8,14 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.MetadataChanges
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 
 /** Firestore collection holding the association profiles, one document per account UID. */
@@ -40,12 +46,42 @@ class FirestoreAssociationRepository(private val database: () -> FirebaseFiresto
           denied = AssociationResult.NotFound,
           failed = AssociationResult.UnexpectedError,
       ) {
-        val snapshot = document(uid).get().await()
-        if (!snapshot.exists()) AssociationResult.NotFound
-        else
-            snapshot.toAssociation()?.let { AssociationResult.Found(it) }
-                ?: AssociationResult.UnexpectedError
+        document(uid).get().await().associationResult()
       }
+
+  override fun observeAssociation(uid: String) = callbackFlow {
+    val registration =
+        try {
+          document(uid).addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+            if (error != null || snapshot == null) {
+              val result =
+                  when (error?.code) {
+                    FirebaseFirestoreException.Code.PERMISSION_DENIED -> AssociationResult.NotFound
+                    FirebaseFirestoreException.Code.UNAVAILABLE -> AssociationResult.NetworkError
+                    else -> AssociationResult.UnexpectedError
+                  }
+              trySend(AssociationObservation(result))
+              close()
+            } else {
+              val result =
+                  try {
+                    snapshot.associationResult()
+                  } catch (_: Exception) {
+                    AssociationResult.UnexpectedError
+                  }
+              trySend(AssociationObservation(result, snapshot.metadata.isFromCache))
+            }
+          }
+        } catch (cancelled: CancellationException) {
+          throw cancelled
+        } catch (_: Exception) {
+          trySend(AssociationObservation(AssociationResult.UnexpectedError))
+          close()
+          return@callbackFlow
+        }
+    awaitClose { registration.remove() }
+  }
+      .buffer(Channel.CONFLATED)
 
   override suspend fun createAssociation(association: Association): CreateAssociationResult =
       reportFailures(
@@ -110,6 +146,10 @@ private suspend fun <T> reportFailures(offline: T, denied: T, failed: T, call: s
     } catch (e: Exception) {
       failed
     }
+
+private fun DocumentSnapshot.associationResult(): AssociationResult =
+    if (!exists()) AssociationResult.NotFound
+    else toAssociation()?.let { AssociationResult.Found(it) } ?: AssociationResult.UnexpectedError
 
 /** The fields of a new `associations/{uid}` document; `website` is left out when there is none. */
 private fun Association.toNewDocument(): Map<String, Any> =

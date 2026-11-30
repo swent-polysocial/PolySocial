@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; association listener regressions, #386).
 // Contributors: Claude (wrote these tests, #126).
 package com.polysocial.model.association
 
@@ -8,23 +9,33 @@ import com.google.firebase.Timestamp
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.EventListener
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.MetadataChanges
+import com.google.firebase.firestore.SnapshotMetadata
 import com.google.firebase.firestore.Transaction
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
 import java.time.Instant
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class FirestoreAssociationRepositoryTest {
   private val db = mockk<FirebaseFirestore>()
   private val associations = mockk<CollectionReference>()
@@ -249,6 +260,109 @@ class FirestoreAssociationRepositoryTest {
 
     assertTrue(call.isCancelled)
     assertNull(result)
+  }
+
+  @Test
+  fun observationReportsCacheThenServerAndEndsOnDenial() = runTest {
+    val listener = slot<EventListener<DocumentSnapshot>>()
+    val registration = mockk<ListenerRegistration>(relaxed = true)
+    every { ref.addSnapshotListener(MetadataChanges.INCLUDE, capture(listener)) } returns
+        registration
+    val answers = mutableListOf<AssociationObservation>()
+    val collection = launch { repository.observeAssociation("club1").collect { answers += it } }
+    runCurrent()
+    val snapshot = snapshot(storedFields)
+    val metadata = mockk<SnapshotMetadata>()
+    every { snapshot.metadata } returns metadata
+    every { metadata.isFromCache } returns true
+    listener.captured.onEvent(snapshot, null)
+    runCurrent()
+    every { metadata.isFromCache } returns false
+    listener.captured.onEvent(snapshot, null)
+    runCurrent()
+    listener.captured.onEvent(null, denied())
+    collection.join()
+
+    val found =
+        AssociationResult.Found(association.copy(createdAt = Instant.ofEpochSecond(1_790_000_000)))
+    assertEquals(
+        listOf(
+            AssociationObservation(found, fromCache = true),
+            AssociationObservation(found),
+            AssociationObservation(AssociationResult.NotFound),
+        ),
+        answers,
+    )
+    verify(exactly = 1) { registration.remove() }
+  }
+
+  @Test
+  fun observationReportsMalformedDocumentsAndConnectionFailures() = runTest {
+    val listener = slot<EventListener<DocumentSnapshot>>()
+    val registration = mockk<ListenerRegistration>(relaxed = true)
+    every { ref.addSnapshotListener(MetadataChanges.INCLUDE, capture(listener)) } returns
+        registration
+    val answers = mutableListOf<AssociationObservation>()
+    val collection = launch { repository.observeAssociation("club1").collect { answers += it } }
+    runCurrent()
+    val malformed = snapshot(storedFields + ("type" to 42))
+    every { malformed.metadata } returns
+        mockk<SnapshotMetadata> { every { isFromCache } returns false }
+    listener.captured.onEvent(malformed, null)
+    runCurrent()
+    listener.captured.onEvent(null, offline())
+    collection.join()
+
+    assertEquals(
+        listOf(
+            AssociationObservation(AssociationResult.UnexpectedError),
+            AssociationObservation(AssociationResult.NetworkError),
+        ),
+        answers,
+    )
+  }
+
+  @Test
+  fun observationReportsAnUnexpectedListenerFailureAndDetaches() = runTest {
+    val listener = slot<EventListener<DocumentSnapshot>>()
+    val registration = mockk<ListenerRegistration>(relaxed = true)
+    every { ref.addSnapshotListener(MetadataChanges.INCLUDE, capture(listener)) } returns
+        registration
+    val answers = mutableListOf<AssociationObservation>()
+    val collection = launch { repository.observeAssociation("club1").collect { answers += it } }
+    runCurrent()
+    listener.captured.onEvent(null, firestoreError(FirebaseFirestoreException.Code.INTERNAL))
+    collection.join()
+
+    assertEquals(listOf(AssociationObservation(AssociationResult.UnexpectedError)), answers)
+    verify(exactly = 1) { registration.remove() }
+  }
+
+  @Test
+  fun observationSetupFailureStillHasATypedOutcome() = runTest {
+    every {
+      ref.addSnapshotListener(MetadataChanges.INCLUDE, any<EventListener<DocumentSnapshot>>())
+    } throws terminated()
+
+    assertEquals(
+        AssociationObservation(AssociationResult.UnexpectedError),
+        repository.observeAssociation("club1").first(),
+    )
+  }
+
+  @Test
+  fun observationSetupCancellationStillCancelsTheRead() = runTest {
+    val cancellation = CancellationException("Association observation cancelled")
+    every {
+      ref.addSnapshotListener(MetadataChanges.INCLUDE, any<EventListener<DocumentSnapshot>>())
+    } throws cancellation
+
+    try {
+      repository.observeAssociation("club1").first()
+      fail("A cancelled read must not emit an association result")
+    } catch (error: CancellationException) {
+      assertEquals(cancellation.message, error.message)
+    }
   }
 
   // ---- createAssociation ----
