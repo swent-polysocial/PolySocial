@@ -1,8 +1,10 @@
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; current verification tests, #386).
 // Contributors: Claude (wrote these tests, #128; additional tests from a test audit and a
 // review, #128).
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high, wired saved state into map tests).
 package com.polysocial.ui.map
 
+import androidx.lifecycle.SavedStateHandle
 import com.polysocial.model.association.AssociationResult
 import com.polysocial.model.association.EventAssociationIdentity
 import com.polysocial.model.event.validEvent
@@ -31,7 +33,13 @@ class MapAssociationNamesTest {
   private val study = studentEvent(validEvent(title = "Study")).copy(id = "study")
 
   private fun viewModel(fixture: NamesFixture) =
-      MapViewModel(MapEventSource { result }, FakeLocationService(), MAP_TEST_CLOCK, fixture.names)
+      MapViewModel(
+          MapEventSource { result },
+          FakeLocationService(),
+          MAP_TEST_CLOCK,
+          fixture.names,
+          savedState = SavedStateHandle(),
+      )
 
   private fun runPending() = mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle()
 

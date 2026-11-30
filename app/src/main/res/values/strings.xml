@@ -36,6 +36,7 @@
 <!-- Contributors: OpenAI Codex (GPT-6.2 Sol, high; #450 under Lucas Pinto Ricardo's supervision and approval). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (unsending a one-to-one message in the privacy notice, #436). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (unsending a group chat message in the privacy notice, #440). -->
+<!-- Contributors: OpenAI Codex (GPT-6.2 Sol, high, removed obsolete verification copy). -->
 <resources>
     <string name="app_start_loading">Loading your profile…</string>
     <string name="app_start_error_title">Couldn\'t load your profile</string>
@@ -94,7 +95,6 @@
     <string name="signup_back">Back</string>
     <string name="signup_rule_met">Requirement met</string>
     <string name="signup_rule_unmet">Requirement not met</string>
-    <string name="verify_email_title">Verify email</string>
     <string name="welcome_title">Never go alone.</string>
     <string name="welcome_subtitle">Find a small group of EPFL students to go to campus events with.</string>
     <string name="welcome_sign_up">Sign up with EPFL email</string>

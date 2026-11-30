@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high, wired saved state into map tests).
 // Contributors: OpenAI Codex (repository-to-map UI tests for #50; denied-location fake for #51).
 // Contributors: Claude (the association names dependency, #128; click targets moved below the
 // search and chips, #116).
@@ -24,6 +25,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.polysocial.R
@@ -56,6 +58,7 @@ class MapRepositoryRouteTest {
           FakeLocationService().apply { markPermissionRequested() },
           MAP_TEST_CLOCK,
           FakeAssociationNames(),
+          savedState = SavedStateHandle(),
       )
 
   private fun show(repository: FakeEventRepository, tokenConfigured: Boolean = true) {
