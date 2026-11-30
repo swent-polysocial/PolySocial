@@ -17,6 +17,7 @@ import com.polysocial.model.chat.FakeOneToOneChatRepository
 import com.polysocial.model.event.EventCategory
 import com.polysocial.model.event.FakeEventRepository
 import com.polysocial.model.event.validEvent
+import com.polysocial.model.friend.FakeFriendRepository
 import com.polysocial.model.group.FakeGroupRepository
 import com.polysocial.model.network.FakeNetworkMonitor
 import com.polysocial.model.user.FakePublicProfileRepository
@@ -48,13 +49,17 @@ class ChatsRouteTest {
             validEvent(title = "Balélec warm-up").copy(id = "party", category = EventCategory.PARTY)
         )
       }
+  private val friends = FakeFriendRepository(currentUid = "me")
+  private val oneToOne =
+      FakeOneToOneChatRepository(currentUid = "me").apply { friendshipOf = friends::friendship }
   private val opened = mutableListOf<Pair<String, String>>()
 
   private fun show() {
     val viewModel =
         ChatsViewModel(
             ChatsRepository(groups, messages),
-            FakeOneToOneChatRepository(currentUid = "me"),
+            oneToOne,
+            friends,
             events,
             FakePublicProfileRepository(
                 mutableMapOf("lea" to PublicProfile("lea", "Léa Martin", "IN", "BA3"))

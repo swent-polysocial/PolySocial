@@ -8,6 +8,8 @@ import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.chat.ChatsRepository
 import com.polysocial.model.chat.FakeMessageRepository
 import com.polysocial.model.chat.FakeOneToOneChatRepository
+import com.polysocial.model.chat.HiddenChatsResult
+import com.polysocial.model.chat.HideChatResult
 import com.polysocial.model.chat.MyOneToOneChatsResult
 import com.polysocial.model.chat.OneToOneChatRepository
 import com.polysocial.model.chat.UNSENT_MESSAGE_TEXT
@@ -16,6 +18,10 @@ import com.polysocial.model.event.EventCategory
 import com.polysocial.model.event.FakeEventRepository
 import com.polysocial.model.event.validEvent
 import com.polysocial.model.friend.FakeFriendRepository
+import com.polysocial.model.friend.FriendRepository
+import com.polysocial.model.friend.Friendship
+import com.polysocial.model.friend.FriendshipStatus
+import com.polysocial.model.friend.FriendshipsResult
 import com.polysocial.model.friend.friendshipId
 import com.polysocial.model.group.FakeGroupRepository
 import com.polysocial.model.group.GroupRepository
@@ -28,12 +34,15 @@ import java.time.Clock
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -74,10 +83,12 @@ class ChatsViewModelTest {
   private fun viewModel(
       groupRepository: GroupRepository = groups,
       oneToOneRepository: OneToOneChatRepository = oneToOne,
+      friendRepository: FriendRepository = friends,
   ) =
       ChatsViewModel(
           ChatsRepository(groupRepository, messages),
           oneToOneRepository,
+          friendRepository,
           events,
           profiles,
           FakeAuthRepository(AuthUser(ME, "me@epfl.ch", true)),
@@ -589,6 +600,426 @@ class ChatsViewModelTest {
     val chats = viewModel.state.value as ChatsUiState.Chats
     assertTrue(chats.isOffline)
     assertEquals(1, chats.rows.size)
+  }
+
+  // ---- Delete for me (#438) ----
+
+  /** Léa's chat with her message at noon: friends since before it (the fake's earlier time). */
+  private fun leaChatAtNoon() {
+    friends.seedAcceptedFriendship(ME, "lea")
+    oneToOne.seedChat(leaChat)
+    oneToOne.seedMessage(leaChat, "p1", "lea", "See you there", NOON)
+  }
+
+  private fun ChatsViewModel.listedPairs() = oneToOneRows().map { it.pairId }
+
+  private fun ChatsViewModel.deleteForMe(pairId: String) {
+    askDeleteForMe(pairId)
+    deleteForMe()
+    runPending()
+  }
+
+  /** The repository with [observeHiddenChats] answering only once [gate] completes. */
+  private fun markersAfter(gate: CompletableDeferred<Unit>) =
+      object : OneToOneChatRepository by oneToOne {
+        override fun observeHiddenChats(): Flow<HiddenChatsResult> = flow {
+          emit(HiddenChatsResult.Loading)
+          gate.await()
+          emitAll(oneToOne.observeHiddenChats())
+        }
+      }
+
+  @Test
+  fun deleteForMe_asksFirst_thenHidesTheChatUpToItsLatestMessage_andItsRowLeaves() {
+    leaChatAtNoon()
+    groups.seedGroup("party", listOf(ME))
+    val viewModel = viewModel()
+    runPending()
+
+    viewModel.askDeleteForMe(leaChat)
+
+    assertEquals(
+        ChatDeleteForMe(
+            leaChat,
+            firstName = "Léa",
+            accountDeleted = false,
+            upTo = NOON,
+            stage = ChatDeleteForMe.Stage.CONFIRMING,
+        ),
+        viewModel.deleteForMeState.value,
+    )
+    assertNull(oneToOne.hiddenUpToOf(leaChat))
+
+    viewModel.deleteForMe()
+    runPending()
+
+    assertEquals(NOON, oneToOne.hiddenUpToOf(leaChat))
+    assertNull(viewModel.deleteForMeState.value)
+    assertEquals(emptyList<String>(), viewModel.listedPairs())
+    assertEquals(1, viewModel.rows().size)
+  }
+
+  @Test
+  fun closingTheConfirmation_keepsTheChat_andWritesNothing() {
+    leaChatAtNoon()
+    val viewModel = viewModel()
+    runPending()
+
+    viewModel.askDeleteForMe(leaChat)
+    viewModel.closeDeleteForMe()
+    viewModel.deleteForMe()
+    runPending()
+
+    assertNull(viewModel.deleteForMeState.value)
+    assertNull(oneToOne.hiddenUpToOf(leaChat))
+    assertEquals(listOf(leaChat), viewModel.listedPairs())
+  }
+
+  @Test
+  fun aDeletedChat_comesBackWithANewMessage_fromEitherStudent() {
+    leaChatAtNoon()
+    val viewModel = viewModel()
+    runPending()
+    viewModel.deleteForMe(leaChat)
+
+    oneToOne.seedMessage(leaChat, "p2", "lea", "Are you coming?", NOON.plusSeconds(60))
+    runPending()
+    assertEquals("Are you coming?", viewModel.oneToOneRows().single().latest.text)
+
+    viewModel.deleteForMe(leaChat)
+    assertEquals(NOON.plusSeconds(60), oneToOne.hiddenUpToOf(leaChat))
+    assertEquals(emptyList<String>(), viewModel.listedPairs())
+
+    oneToOne.seedMessage(leaChat, "p3", ME, "On my way", NOON.plusSeconds(120))
+    runPending()
+    assertEquals(listOf(leaChat), viewModel.listedPairs())
+  }
+
+  @Test
+  fun anUnsentLatestMessage_orAPendingRequest_doesntBringItBack() {
+    leaChatAtNoon()
+    val viewModel = viewModel()
+    runPending()
+    viewModel.deleteForMe(leaChat)
+
+    // Unsending empties the latest message's text and keeps its time.
+    oneToOne.seedMessage(leaChat, "p1", "lea", "", NOON)
+    runPending()
+    assertEquals(emptyList<String>(), viewModel.listedPairs())
+
+    friends.deleteFriendship(leaChat)
+    friends.seedFriendship(
+        Friendship(
+            leaChat,
+            listOf(ME, "lea").sorted(),
+            requestedBy = "lea",
+            status = FriendshipStatus.PENDING,
+            createdAt = NOON.plusSeconds(3_600),
+            acceptedAt = null,
+        )
+    )
+    runPending()
+    assertEquals(emptyList<String>(), viewModel.listedPairs())
+  }
+
+  @Test
+  fun friendsAgain_bringsItBackWithoutAMessage_andDeletingItAgainUsesTheFriendship() {
+    leaChatAtNoon()
+    val viewModel = viewModel()
+    runPending()
+    viewModel.deleteForMe(leaChat)
+    friends.deleteFriendship(leaChat)
+    runPending()
+    assertEquals(emptyList<String>(), viewModel.listedPairs())
+
+    friends.now = NOON.plusSeconds(3_600)
+    val again = friends.seedAcceptedFriendship("lea", ME)
+    runPending()
+    assertEquals("See you there", viewModel.oneToOneRows().single().latest.text)
+
+    viewModel.askDeleteForMe(leaChat)
+    assertEquals(again.acceptedAt, viewModel.deleteForMeState.value?.upTo)
+    viewModel.deleteForMe()
+    runPending()
+
+    assertEquals(again.acceptedAt, oneToOne.hiddenUpToOf(leaChat))
+    assertEquals(emptyList<String>(), viewModel.listedPairs())
+  }
+
+  @Test
+  fun aReadOnlyChat_andADeletedAccountsChat_areDeletedUpToTheirLatestMessage() {
+    oneToOne.seedChat(leaChat) // no friendship: read-only
+    oneToOne.seedMessage(leaChat, "p1", "lea", "Bye", NOON)
+    oneToOne.seedChat(tomChat, uids = listOf(ME)) // Tom's account was deleted
+    oneToOne.seedMessage(tomChat, "p2", "", "So long", NOON.minusSeconds(60))
+    val viewModel = viewModel()
+    runPending()
+
+    viewModel.askDeleteForMe(tomChat)
+    assertEquals(
+        ChatDeleteForMe(
+            tomChat,
+            firstName = null,
+            accountDeleted = true,
+            upTo = NOON.minusSeconds(60),
+            stage = ChatDeleteForMe.Stage.CONFIRMING,
+        ),
+        viewModel.deleteForMeState.value,
+    )
+    viewModel.deleteForMe()
+    runPending()
+    viewModel.deleteForMe(leaChat)
+
+    assertEquals(NOON, oneToOne.hiddenUpToOf(leaChat))
+    assertEquals(NOON.minusSeconds(60), oneToOne.hiddenUpToOf(tomChat))
+    assertEquals(ChatsUiState.Chats(emptyList(), isOffline = false), viewModel.state.value)
+  }
+
+  @Test
+  fun offline_keepsTheRow_withItsNotice_andTryAgainDeletesIt() {
+    leaChatAtNoon()
+    oneToOne.online = false
+    val viewModel = viewModel()
+    runPending()
+
+    viewModel.deleteForMe(leaChat)
+
+    assertEquals(ChatDeleteForMe.Stage.OFFLINE, viewModel.deleteForMeState.value?.stage)
+    assertEquals(listOf(leaChat), viewModel.listedPairs())
+    assertNull(oneToOne.hiddenUpToOf(leaChat))
+
+    oneToOne.online = true
+    viewModel.deleteForMe()
+    runPending()
+
+    assertNull(viewModel.deleteForMeState.value)
+    assertEquals(NOON, oneToOne.hiddenUpToOf(leaChat))
+    assertEquals(emptyList<String>(), viewModel.listedPairs())
+  }
+
+  @Test
+  fun aFailure_keepsTheRow_andTryAgain_keepsTheTimeTheRowShowed() {
+    leaChatAtNoon()
+    oneToOne.hideFailure = HideChatResult.UnexpectedError
+    val viewModel = viewModel()
+    runPending()
+
+    viewModel.deleteForMe(leaChat)
+    assertEquals(ChatDeleteForMe.Stage.FAILED, viewModel.deleteForMeState.value?.stage)
+    assertEquals(listOf(leaChat), viewModel.listedPairs())
+
+    // A message the student hasn't seen in the row yet when they confirmed stays listed.
+    oneToOne.seedMessage(leaChat, "p2", "lea", "Wait!", NOON.plusSeconds(60))
+    oneToOne.hideFailure = null
+    viewModel.deleteForMe()
+    runPending()
+
+    assertNull(viewModel.deleteForMeState.value)
+    assertEquals(NOON, oneToOne.hiddenUpToOf(leaChat))
+    assertEquals("Wait!", viewModel.oneToOneRows().single().latest.text)
+  }
+
+  @Test
+  fun aHideThatThrows_isAFailure_andTheNoticeCanBeClosed() {
+    leaChatAtNoon()
+    val throwing =
+        object : OneToOneChatRepository by oneToOne {
+          override suspend fun hideChat(pairId: String, upTo: Instant): HideChatResult =
+              throw IllegalStateException("fictional failure")
+        }
+    val viewModel = viewModel(oneToOneRepository = throwing)
+    runPending()
+
+    viewModel.deleteForMe(leaChat)
+    assertEquals(ChatDeleteForMe.Stage.FAILED, viewModel.deleteForMeState.value?.stage)
+
+    viewModel.closeDeleteForMe()
+    assertNull(viewModel.deleteForMeState.value)
+    assertEquals(listOf(leaChat), viewModel.listedPairs())
+  }
+
+  @Test
+  fun whileDeleting_nothingElseStarts_andAChatThatIsntListedCantBeAsked() {
+    leaChatAtNoon()
+    oneToOne.seedChat(tomChat)
+    oneToOne.seedMessage(tomChat, "p2", "tom", "Hi", NOON)
+    val answer = CompletableDeferred<HideChatResult>()
+    var calls = 0
+    val slow =
+        object : OneToOneChatRepository by oneToOne {
+          override suspend fun hideChat(pairId: String, upTo: Instant): HideChatResult {
+            calls++
+            return answer.await()
+          }
+        }
+    val viewModel = viewModel(oneToOneRepository = slow)
+    runPending()
+
+    viewModel.askDeleteForMe("nobody~me")
+    assertNull(viewModel.deleteForMeState.value)
+
+    viewModel.deleteForMe(leaChat)
+    viewModel.askDeleteForMe(tomChat)
+    viewModel.closeDeleteForMe()
+    viewModel.deleteForMe()
+    runPending()
+
+    assertEquals(ChatDeleteForMe.Stage.DELETING, viewModel.deleteForMeState.value?.stage)
+    assertEquals(leaChat, viewModel.deleteForMeState.value?.pairId)
+    assertEquals(1, calls)
+
+    answer.complete(HideChatResult.NetworkError)
+    runPending()
+    assertEquals(ChatDeleteForMe.Stage.OFFLINE, viewModel.deleteForMeState.value?.stage)
+  }
+
+  @Test
+  fun aMarkerFromTheStudentsOtherDevice_takesTheRowOffLive() {
+    leaChatAtNoon()
+    val viewModel = viewModel()
+    runPending()
+
+    oneToOne.seedHiddenChat(leaChat, NOON)
+    runPending()
+
+    assertEquals(emptyList<String>(), viewModel.listedPairs())
+  }
+
+  @Test
+  fun theFirstList_waitsForTheMarkers_soADeletedChatNeverShows() {
+    leaChatAtNoon()
+    oneToOne.seedChat(tomChat)
+    oneToOne.seedMessage(tomChat, "p2", "tom", "Hi", NOON.minusSeconds(60))
+    oneToOne.seedHiddenChat(leaChat, NOON)
+    groups.seedGroup("party", listOf(ME))
+    val gate = CompletableDeferred<Unit>()
+    val viewModel = viewModel(oneToOneRepository = markersAfter(gate))
+    runPending()
+    assertEquals(ChatsUiState.Loading, viewModel.state.value)
+
+    gate.complete(Unit)
+    runPending()
+
+    assertEquals(listOf(tomChat), viewModel.listedPairs())
+    assertEquals(1, viewModel.rows().size)
+  }
+
+  @Test
+  fun theFirstList_waitsForTheFriendships_soAChatBackOnceFriendsAgainShowsAtOnce() {
+    oneToOne.seedChat(leaChat)
+    oneToOne.seedMessage(leaChat, "p1", "lea", "See you there", NOON)
+    oneToOne.seedHiddenChat(leaChat, NOON)
+    friends.now = NOON.plusSeconds(3_600)
+    friends.seedAcceptedFriendship("lea", ME)
+    val gate = CompletableDeferred<Unit>()
+    val lateFriendships =
+        object : FriendRepository by friends {
+          override fun observeFriendships(): Flow<FriendshipsResult> = flow {
+            gate.await()
+            emitAll(friends.observeFriendships())
+          }
+        }
+    val viewModel = viewModel(friendRepository = lateFriendships)
+    runPending()
+    assertEquals(ChatsUiState.Loading, viewModel.state.value)
+
+    gate.complete(Unit)
+    runPending()
+
+    assertEquals(listOf(leaChat), viewModel.listedPairs())
+  }
+
+  @Test
+  fun markersThatCantBeRead_failTheOneToOneChats_neverUnfiltered_andRetryRestoresThem() {
+    leaChatAtNoon()
+    oneToOne.seedChat(tomChat)
+    oneToOne.seedMessage(tomChat, "p2", "tom", "Hi", NOON.minusSeconds(60))
+    oneToOne.seedHiddenChat(tomChat, NOON.minusSeconds(60))
+    groups.seedGroup("party", listOf(ME))
+    oneToOne.hiddenChatsReadFailure = FakeMessageRepository.ReadFailure.NETWORK
+    val viewModel = viewModel()
+    runPending()
+
+    val partial = viewModel.state.value as ChatsUiState.Chats
+    assertTrue(partial.partlyFailed)
+    assertEquals(1, viewModel.rows().size)
+    assertEquals(emptyList<String>(), viewModel.listedPairs())
+
+    oneToOne.hiddenChatsReadFailure = null
+    viewModel.retry()
+    runPending()
+
+    assertFalse((viewModel.state.value as ChatsUiState.Chats).partlyFailed)
+    assertEquals(listOf(leaChat), viewModel.listedPairs())
+    assertEquals(1, viewModel.rows().size)
+  }
+
+  @Test
+  fun friendshipsThatCantBeRead_failTheOneToOneChats_andRetryRestoresThem() {
+    leaChatAtNoon()
+    groups.seedGroup("party", listOf(ME))
+    friends.readFailure = true
+    val viewModel = viewModel()
+    runPending()
+
+    assertTrue((viewModel.state.value as ChatsUiState.Chats).partlyFailed)
+    assertEquals(emptyList<String>(), viewModel.listedPairs())
+    assertEquals(1, viewModel.rows().size)
+
+    friends.readFailure = false
+    viewModel.retry()
+    runPending()
+
+    assertFalse((viewModel.state.value as ChatsUiState.Chats).partlyFailed)
+    assertEquals(listOf(leaChat), viewModel.listedPairs())
+  }
+
+  @Test
+  fun friendshipsFailingLater_takeTheOneToOneChatsOff_andRetryBringsThemBack() {
+    leaChatAtNoon()
+    oneToOne.seedChat(tomChat)
+    oneToOne.seedMessage(tomChat, "p2", "tom", "Hi", NOON.minusSeconds(60))
+    oneToOne.seedHiddenChat(tomChat, NOON.minusSeconds(60))
+    groups.seedGroup("party", listOf(ME))
+    val viewModel = viewModel()
+    runPending()
+    assertEquals(listOf(leaChat), viewModel.listedPairs())
+
+    friends.failListeners()
+    runPending()
+    assertTrue((viewModel.state.value as ChatsUiState.Chats).partlyFailed)
+    assertEquals(emptyList<String>(), viewModel.listedPairs())
+    assertEquals(1, viewModel.rows().size)
+
+    viewModel.retry()
+    runPending()
+
+    assertFalse((viewModel.state.value as ChatsUiState.Chats).partlyFailed)
+    assertEquals(listOf(leaChat), viewModel.listedPairs())
+    assertEquals(1, viewModel.rows().size)
+  }
+
+  @Test
+  fun markersThatDontAnswerInTime_failTheOneToOneChats_andRetryReadsThemAgain() {
+    leaChatAtNoon()
+    groups.seedGroup("party", listOf(ME))
+    val gate = CompletableDeferred<Unit>()
+    val viewModel = viewModel(oneToOneRepository = markersAfter(gate))
+    runPending()
+    assertEquals(ChatsUiState.Loading, viewModel.state.value)
+
+    mainDispatcherRule.dispatcher.scheduler.advanceTimeBy(
+        ChatsViewModel.LOAD_TIMEOUT.inWholeMilliseconds + 1
+    )
+    assertTrue((viewModel.state.value as ChatsUiState.Chats).partlyFailed)
+    assertEquals(emptyList<String>(), viewModel.listedPairs())
+
+    gate.complete(Unit)
+    viewModel.retry()
+    runPending()
+
+    assertFalse((viewModel.state.value as ChatsUiState.Chats).partlyFailed)
+    assertEquals(listOf(leaChat), viewModel.listedPairs())
   }
 
   /** A clock tests move by hand, in Lausanne. */
