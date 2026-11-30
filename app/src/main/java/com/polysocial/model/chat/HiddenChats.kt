@@ -39,7 +39,10 @@ sealed interface HideChatResult {
    */
   data object Hidden : HideChatResult
 
-  /** The server couldn't be reached. Nothing was written or queued. */
+  /**
+   * The server couldn't be reached or couldn't confirm the write. Nothing was queued; hiding again
+   * is safe (a marker already that far is left as it is).
+   */
   data object NetworkError : HideChatResult
 
   /**
