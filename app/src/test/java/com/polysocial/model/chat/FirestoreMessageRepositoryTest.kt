@@ -287,11 +287,7 @@ class FirestoreMessageRepositoryTest {
   /** What the message holds when each attempt reads it, null for nothing. */
   private var stored: Map<String, Any?>? = null
 
-  /** How each attempt's commit fails, in order; an attempt beyond them commits. */
-  private val commitFailures = ArrayDeque<Exception>()
-  private var afterFailedCommit: () -> Unit = {}
-  private val unsendAttempts = mutableListOf<TransactionOptions>()
-  private val unsendWrites = mutableListOf<Pair<DocumentReference, Map<String, Any?>>>()
+  private val transactions = MockedChatTransactions(db, transaction)
 
   private fun stubUnsend() {
     every { messages.document(SENT) } returns sentMessage
@@ -304,30 +300,7 @@ class FirestoreMessageRepositoryTest {
             every { it.data } returns data
           }
         }
-    every {
-      transaction.update(any<DocumentReference>(), any<String>(), any(), *anyVararg())
-    } answers
-        {
-          unsendWrites +=
-              firstArg<DocumentReference>() to mapOf(secondArg<String>() to thirdArg<Any?>())
-          transaction
-        }
-    // Typed on Any?, like the one-to-one tests, so the result isn't cast to a send's.
-    every {
-      db.runTransaction(any<TransactionOptions>(), any<Transaction.Function<Any?>>())
-    } answers
-        {
-          unsendAttempts += firstArg<TransactionOptions>()
-          val written = unsendWrites.size
-          val result = secondArg<Transaction.Function<Any?>>().apply(transaction)
-          val failure = commitFailures.removeFirstOrNull()
-          if (failure == null) Tasks.forResult(result)
-          else {
-            while (unsendWrites.size > written) unsendWrites.removeAt(unsendWrites.lastIndex)
-            afterFailedCommit()
-            Tasks.forException(failure)
-          }
-        }
+    transactions.stub()
   }
 
   @Test
@@ -338,8 +311,11 @@ class FirestoreMessageRepositoryTest {
     assertEquals(UnsendMessageResult.Unsent, repository.unsendMessage(EVENT, GROUP, SENT))
 
     verify { group.collection(MESSAGES_COLLECTION) }
-    assertEquals(listOf(sentMessage to mapOf(MESSAGE_TEXT to UNSENT_MESSAGE_TEXT)), unsendWrites)
-    assertEquals(listOf(1), unsendAttempts.map { it.maxAttempts })
+    assertEquals(
+        listOf(sentMessage to mapOf(MESSAGE_TEXT to UNSENT_MESSAGE_TEXT)),
+        transactions.writes,
+    )
+    assertEquals(listOf(1), transactions.attempts.map { it.maxAttempts })
   }
 
   @Test
@@ -362,7 +338,7 @@ class FirestoreMessageRepositoryTest {
               repository.unsendMessage(EVENT, GROUP, SENT),
           )
         }
-        assertTrue("Nothing may be written: $unsendWrites", unsendWrites.isEmpty())
+        assertTrue("Nothing may be written: ${transactions.writes}", transactions.writes.isEmpty())
       }
 
   @Test
@@ -390,30 +366,31 @@ class FirestoreMessageRepositoryTest {
         )
 
         verify(exactly = 0) { db.collection(any()) }
-        assertTrue(unsendAttempts.isEmpty())
+        assertTrue(transactions.attempts.isEmpty())
       }
 
   @Test
   fun unsend_theOtherDeviceUnsendingItInBetween_runsOnceMore_andWritesNothing() = runTest {
     stubUnsend()
     stored = storedMessage(STUDENT, "See you")
-    commitFailures += firestoreFailure(FirebaseFirestoreException.Code.FAILED_PRECONDITION)
-    afterFailedCommit = { stored = storedMessage(STUDENT, UNSENT_MESSAGE_TEXT) }
+    transactions.commitFailures +=
+        firestoreFailure(FirebaseFirestoreException.Code.FAILED_PRECONDITION)
+    transactions.afterFailedCommit = { stored = storedMessage(STUDENT, UNSENT_MESSAGE_TEXT) }
 
     assertEquals(UnsendMessageResult.Unsent, repository.unsendMessage(EVENT, GROUP, SENT))
 
-    assertEquals(2, unsendAttempts.size)
-    assertTrue("Nothing may be written: $unsendWrites", unsendWrites.isEmpty())
+    assertEquals(2, transactions.attempts.size)
+    assertTrue("Nothing may be written: ${transactions.writes}", transactions.writes.isEmpty())
   }
 
   @Test
   fun unsend_losingTheConnection_isANetworkError() = runTest {
     stubUnsend()
     stored = storedMessage(STUDENT, "See you")
-    commitFailures += firestoreFailure(FirebaseFirestoreException.Code.UNAVAILABLE)
+    transactions.commitFailures += firestoreFailure(FirebaseFirestoreException.Code.UNAVAILABLE)
 
     assertEquals(UnsendMessageResult.NetworkError, repository.unsendMessage(EVENT, GROUP, SENT))
-    assertEquals(1, unsendAttempts.size)
+    assertEquals(1, transactions.attempts.size)
   }
 
   @Test

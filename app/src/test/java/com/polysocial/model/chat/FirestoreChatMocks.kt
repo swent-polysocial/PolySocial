@@ -2,19 +2,26 @@
 // tests, #237); Claude (Fable 5.2, Anthropic) (the latest message's query, #363).
 // Contributors: Claude (Opus 5.5, Anthropic) (moved them here, so the one-to-one chat
 // repository's tests share them, #428).
+// Contributors: Claude (Opus 5.5, Anthropic) (the transactions' mock, shared by both chats' unsend
+// tests, #439 review).
 package com.polysocial.model.chat
 
+import com.google.android.gms.tasks.Tasks
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.CollectionReference
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.DocumentSnapshot.ServerTimestampBehavior
 import com.google.firebase.firestore.EventListener
+import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.SnapshotMetadata
+import com.google.firebase.firestore.Transaction
+import com.google.firebase.firestore.TransactionOptions
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Deferred
@@ -97,5 +104,60 @@ class MockedChatListeners {
     every { messages.orderBy(MESSAGE_CREATED_AT, Query.Direction.DESCENDING) } returns newestFirst
     every { newestFirst.limit(1) } returns newestOnly
     on(newestOnly)
+  }
+}
+
+/**
+ * The transactions a chat repository runs on a mocked [db], each attempt applied to [transaction]
+ * once [stub] is called: every attempt's options and the committed sets and updates are recorded,
+ * and a commit can fail, which writes nothing, as in Firestore. Reads stay each test's own: it
+ * stubs [Transaction.get] on [transaction].
+ */
+class MockedChatTransactions(
+    private val db: FirebaseFirestore,
+    private val transaction: Transaction,
+) {
+  /** How each attempt's commit fails, in order; an attempt beyond them commits. */
+  val commitFailures = ArrayDeque<Exception>()
+
+  /** Runs after a commit failed, before the next attempt: another device's write in between. */
+  var afterFailedCommit: () -> Unit = {}
+
+  /** Every attempt's options, in order. */
+  val attempts = mutableListOf<TransactionOptions>()
+
+  /** The committed writes, in order: a set's data, or an update's field and value as a map. */
+  val writes = mutableListOf<Pair<DocumentReference, Any>>()
+
+  fun stub() {
+    every { transaction.set(any<DocumentReference>(), any()) } answers
+        {
+          writes += firstArg<DocumentReference>() to secondArg<Any>()
+          transaction
+        }
+    every {
+      transaction.update(any<DocumentReference>(), any<String>(), any(), *anyVararg())
+    } answers
+        {
+          writes += firstArg<DocumentReference>() to mapOf(secondArg<String>() to thirdArg<Any?>())
+          transaction
+        }
+    // Typed on Any? so that it answers a send's attempt and an unsend's alike.
+    every {
+      db.runTransaction(any<TransactionOptions>(), any<Transaction.Function<Any?>>())
+    } answers
+        {
+          attempts += firstArg<TransactionOptions>()
+          val written = writes.size
+          val result = secondArg<Transaction.Function<Any?>>().apply(transaction)
+          val failure = commitFailures.removeFirstOrNull()
+          if (failure == null) Tasks.forResult(result)
+          else {
+            // A failed commit writes nothing.
+            while (writes.size > written) writes.removeAt(writes.lastIndex)
+            afterFailedCommit()
+            Tasks.forException(failure)
+          }
+        }
   }
 }
