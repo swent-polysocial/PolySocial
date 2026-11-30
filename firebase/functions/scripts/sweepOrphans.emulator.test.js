@@ -32,7 +32,9 @@ async function seed(db, paths) {
   }
 }
 
-test("it counts, then deletes, what is under deleted events and groups, then nothing more", async () => {
+// A cursor that doesn't move would read the same page forever: the timeout makes it a failure, and
+// deleting the app afterwards (useFirestoreEmulator) stops the loop, so the run ends.
+test("it counts, then deletes, what is under deleted events and groups, then nothing more", { timeout: 60_000 }, async () => {
   const db = firestore();
   const kept = {
     messages: ["chats/a_b/messages/m1", "chats/c_d/messages/m2", "events/open/groups/g1/messages/m3"],
