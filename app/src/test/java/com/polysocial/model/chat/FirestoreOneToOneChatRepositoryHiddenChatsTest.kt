@@ -35,7 +35,7 @@ import org.junit.runner.RunWith
 
 /**
  * The delete-for-me markers of [FirestoreOneToOneChatRepository] (#437), against mocked Firestore:
- * `users/{uid}/hiddenChats/{pairId}`, with [MockedTransactions].
+ * `users/{uid}/hiddenChats/{pairId}`, with [MockedChatTransactions].
  */
 @RunWith(AndroidJUnit4::class)
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -178,8 +178,8 @@ class FirestoreOneToOneChatRepositoryHiddenChatsTest {
   // hideChat
 
   private val marker = mockk<DocumentReference>()
-  private val transactions = MockedTransactions(db)
-  private val transaction = transactions.transaction
+  private val transaction = mockk<Transaction>()
+  private val transactions = MockedChatTransactions(db, transaction)
   private val attempts = transactions.attempts
   private val writes = transactions.writes
   private val commitFailures = transactions.commitFailures
@@ -201,6 +201,7 @@ class FirestoreOneToOneChatRepositoryHiddenChatsTest {
             every { it.data } returns stored?.let { at -> mapOf(HIDDEN_UP_TO to at.toTimestamp()) }
           }
         }
+    transactions.stub()
   }
 
   private fun verifyNoFirestore() {
