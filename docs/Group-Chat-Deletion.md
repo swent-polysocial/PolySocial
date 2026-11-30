@@ -86,7 +86,9 @@ is gone no client can list what is under it. No rule changes: the Admin SDK bypa
 them.
 
 Known limit: data left behind by events cancelled and groups emptied before the
-triggers were deployed stays (a one-off sweep would be its own issue). An account deletion
+triggers were deployed stays until a person runs the one-off sweep
+`firebase/functions/scripts/sweepOrphans.js` (#512, README "Deleting data left by earlier
+cancellations"). An account deletion
 whose anonymising batch updates a message the trigger has just deleted queries again
 (`NOT_FOUND`, #429, above).
 
