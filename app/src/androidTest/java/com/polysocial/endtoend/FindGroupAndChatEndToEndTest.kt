@@ -1,4 +1,5 @@
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; hermetic event map in app flows, #389).
+// Contributors: OpenAI Codex (tested the first Send tap with no Snackbar wait, #408).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; #450 under Lucas Pinto Ricardo's supervision and
 // approval).
 // Contributors: Claude Opus 5.5 (a fake FriendRepository for the scanner's ViewModel, #359);
@@ -378,12 +379,6 @@ class FindGroupAndChatEndToEndTest {
     assertEquals(listOf(JULIA.uid, MARC.uid, UID), members)
     // Like the Security Rules, the chat takes its members from the group.
     fakeMessages.setMembers(PARTY.id, bestGroup.id, members.toSet())
-    // The app shell's Snackbar stays up over the screens opened next and covers the chat's Send:
-    // the tap would land on the Snackbar (#380). Its few seconds run on the test's clock, which
-    // moves only while the test waits: without this wait it is still up at Send on any device.
-    compose.waitUntil("the Snackbar is gone", TIMEOUT_MS) {
-      compose.onAllNodes(hasText(JOINED)).fetchSemanticsNodes().isEmpty()
-    }
   }
 
   private fun seeTheMembers() {
@@ -408,9 +403,12 @@ class FindGroupAndChatEndToEndTest {
   }
 
   private fun sendAMessage() {
+    // The confirmation is still up when the student opens the chat (#408).
+    compose.onNode(hasText(JOINED)).assertIsDisplayed()
     node(YourGroupTags.CHAT).performScrollTo().performClick()
     // The chat opens on what the group already said, under its sender's name once it is read.
     awaitMatch(textIn(ChatTags.TIMELINE, "Julia Example"))
+    compose.onNode(hasText(JOINED)).assertDoesNotExist()
     val earlier = listOf("Today", "Julia Example", "JE", GREETING)
     assertEquals(earlier, textsIn(ChatTags.TIMELINE))
 
