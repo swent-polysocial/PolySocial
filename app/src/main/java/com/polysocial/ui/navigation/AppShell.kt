@@ -1,5 +1,6 @@
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; wired the event location map into the tab detail,
 // #389).
+// Contributors: OpenAI Codex (dismissed the join confirmation when group chat opens, #408).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; venue check-in for #469 under Lucas Pinto
 // Ricardo’s supervision and approval).
 // Contributors: OpenAI Codex (6.2 Sol, high; student Friends navigation, #360).
@@ -71,8 +72,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -133,6 +136,7 @@ import com.polysocial.ui.profile.StudentProfileRoute
 import com.polysocial.ui.profile.StudentProfileViewModel
 import com.polysocial.ui.theme.Ink
 import com.polysocial.ui.theme.Ink3
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
@@ -327,13 +331,14 @@ fun AppShell(
           destination?.route == Tab.PROFILE.friendsRoute ||
           destination?.route == Tab.PROFILE.friendCodeRoute ||
           destination?.route == Tab.PROFILE.scanFriendRoute
+  val onGroupChat = destination?.route == currentTab.groupChatRoute
   val showBars =
       destination?.route != currentTab.createEventRoute &&
           destination?.route != currentTab.editEventRoute &&
           destination?.route != currentTab.findGroupRoute &&
           destination?.route != currentTab.entranceQrRoute &&
           destination?.route != currentTab.yourGroupRoute &&
-          destination?.route != currentTab.groupChatRoute &&
+          !onGroupChat &&
           destination?.route != currentTab.oneToOneChatRoute &&
           destination?.route != currentTab.studentProfileRoute &&
           destination?.route != currentTab.myProfileRoute &&
@@ -363,6 +368,14 @@ fun AppShell(
   val eventCancelled = stringResource(R.string.event_cancelled)
   val groupJoined = stringResource(R.string.find_group_joined)
   val groupStarted = stringResource(R.string.find_group_started)
+  var groupJoinedSnackbarJob by remember { mutableStateOf<Job?>(null) }
+  LaunchedEffect(onGroupChat) {
+    // The shell's Snackbar sits over the chat composer. Cancel only the join confirmation.
+    if (onGroupChat) {
+      groupJoinedSnackbarJob?.cancel()
+      groupJoinedSnackbarJob = null
+    }
+  }
 
   val leaveApp = { then: () -> Unit ->
     tabs.forEach { navController.clearBackStack(it.route) }
@@ -636,8 +649,13 @@ fun AppShell(
                 if (navController.currentBackStackEntry == entry) {
                   navController.popBackStack()
                   snackbarHostState.currentSnackbarData?.dismiss()
-                  val text = if (done == FindGroupDone.STARTED) groupStarted else groupJoined
-                  scope.launch { snackbarHostState.showSnackbar(text) }
+                  when (done) {
+                    FindGroupDone.JOINED -> groupJoinedSnackbarJob = scope.launch {
+                          snackbarHostState.showSnackbar(groupJoined)
+                        }
+                    FindGroupDone.STARTED ->
+                        scope.launch { snackbarHostState.showSnackbar(groupStarted) }
+                  }
                 }
               },
           )

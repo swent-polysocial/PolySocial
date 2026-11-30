@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (tested selective dismissal of the join confirmation, #408).
 // Contributors: Claude (wrote these tests of opening an event's detail from a tab, #112; double
 // taps during the transition, after review; Edit event above the detail, #131; Edit event closing
 // during its enter transition, #131 review; the detail's Edit and Cancel event, #131); Claude Opus
@@ -552,6 +553,36 @@ class EventDetailNavigationTest {
     }
     composeTestRule.onNodeWithTag(ENTRANCE_QR).performClick()
     composeTestRule.onNodeWithTag(DETAIL_ID, useUnmergedTree = true).assertTextEquals(trickyId)
+  }
+
+  @Test
+  fun openingChat_clearsTheJoinConfirmation() {
+    composeTestRule.onNodeWithTag(EventsTags.card(trickyId)).performClick()
+    composeTestRule.onNodeWithTag(DETAIL_FIND_GROUP).performClick()
+    composeTestRule.onNodeWithTag(FIND_GROUP_JOINED).performClick()
+    val joined = composeTestRule.activity.getString(R.string.find_group_joined)
+    composeTestRule.onNodeWithText(joined).assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("open_group_roster").performClick()
+    composeTestRule.onNodeWithTag("open_chat").performClick()
+
+    composeTestRule.onNodeWithTag("chat_back").assertIsDisplayed()
+    composeTestRule.onNodeWithText(joined).assertDoesNotExist()
+  }
+
+  @Test
+  fun openingChat_keepsTheGroupStartedConfirmation() {
+    composeTestRule.onNodeWithTag(EventsTags.card(trickyId)).performClick()
+    composeTestRule.onNodeWithTag(DETAIL_FIND_GROUP).performClick()
+    composeTestRule.onNodeWithTag(FIND_GROUP_STARTED).performClick()
+    val started = composeTestRule.activity.getString(R.string.find_group_started)
+    composeTestRule.onNodeWithText(started).assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("open_group_roster").performClick()
+    composeTestRule.onNodeWithTag("open_chat").performClick()
+
+    composeTestRule.onNodeWithTag("chat_back").assertIsDisplayed()
+    composeTestRule.onNodeWithText(started).assertIsDisplayed()
   }
 
   @Test
