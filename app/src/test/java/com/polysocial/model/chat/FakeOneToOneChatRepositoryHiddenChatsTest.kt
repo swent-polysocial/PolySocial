@@ -101,6 +101,72 @@ class FakeOneToOneChatRepositoryHiddenChatsTest {
     )
   }
 
+  // hideChat
+
+  @Test
+  fun hideChat_storesTheStudentsOwnMarker_whichTheirListenerSees() = runTest {
+    repository.seedChat(PAIR)
+
+    assertEquals(HideChatResult.Hidden, repository.hideChat(PAIR, AT_10))
+
+    assertEquals(AT_10, repository.hiddenUpToOf(PAIR))
+    assertEquals(null, repository.hiddenUpToOf(PAIR, uid = BOB))
+    assertEquals(HiddenChatsResult.Success(mapOf(PAIR to AT_10), fromCache = false), hiddenChats())
+  }
+
+  @Test
+  fun hideChat_onlyMovesTheMarkerForward() = runTest {
+    repository.seedChat(PAIR)
+    repository.hideChat(PAIR, AT_10)
+
+    // The same or an earlier time, from another device's older row, is Hidden without a write.
+    assertEquals(HideChatResult.Hidden, repository.hideChat(PAIR, AT_10))
+    assertEquals(HideChatResult.Hidden, repository.hideChat(PAIR, AT_10.minusSeconds(1)))
+    assertEquals(AT_10, repository.hiddenUpToOf(PAIR))
+
+    assertEquals(HideChatResult.Hidden, repository.hideChat(PAIR, AT_11))
+    assertEquals(AT_11, repository.hiddenUpToOf(PAIR))
+  }
+
+  @Test
+  fun hideChat_aChatThatDoesNotExist_isUnexpected_unlessAlreadyHiddenThatFar() = runTest {
+    assertEquals(HideChatResult.UnexpectedError, repository.hideChat(PAIR, AT_10))
+    assertEquals(null, repository.hiddenUpToOf(PAIR))
+
+    // The transaction reads the marker first: one already that far is answered without a write.
+    repository.seedHiddenChat(PAIR, AT_11)
+    assertEquals(HideChatResult.Hidden, repository.hideChat(PAIR, AT_10))
+  }
+
+  @Test
+  fun hideChat_badIdsOrNobodySignedIn_areUnexpected_beforeTheConnection() = runTest {
+    repository.seedChat("bob~carol")
+    repository.online = false
+
+    for (pairId in listOf("bob~carol", "bob~alice", "alice~bob~", "alice", "alice~alice", "")) {
+      assertEquals(pairId, HideChatResult.UnexpectedError, repository.hideChat(pairId, AT_10))
+    }
+    repository.currentUid = null
+    assertEquals(HideChatResult.UnexpectedError, repository.hideChat(PAIR, AT_10))
+    assertEquals(null, repository.hiddenUpToOf("bob~carol", uid = ALICE))
+  }
+
+  @Test
+  fun hideChat_offlineOrAFailure_writesNothing_andTryAgainHidesIt() = runTest {
+    repository.seedChat(PAIR)
+    repository.online = false
+    assertEquals(HideChatResult.NetworkError, repository.hideChat(PAIR, AT_10))
+
+    repository.online = true
+    repository.hideFailure = HideChatResult.UnexpectedError
+    assertEquals(HideChatResult.UnexpectedError, repository.hideChat(PAIR, AT_10))
+    assertEquals(null, repository.hiddenUpToOf(PAIR))
+
+    repository.hideFailure = null
+    assertEquals(HideChatResult.Hidden, repository.hideChat(PAIR, AT_10))
+    assertEquals(AT_10, repository.hiddenUpToOf(PAIR))
+  }
+
   private companion object {
     const val ALICE = "alice"
     const val BOB = "bob"

@@ -15,6 +15,7 @@ import com.polysocial.model.friend.isFriendshipIdOf
 import com.polysocial.model.friend.uidsOfFriendshipId
 import com.polysocial.model.network.NetworkMonitor
 import com.polysocial.model.user.USERS_COLLECTION
+import java.time.Instant
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -208,4 +209,52 @@ class FirestoreOneToOneChatRepository(
             snapshot.metadata.isFromCache,
         )
       }
+
+  /**
+   * Checks the ID, the user and the connection ([NetworkMonitor] first, like sending, so a hide
+   * fails offline instead of being queued), then hides in one transaction tried once (see
+   * [hideAttempt]).
+   *
+   * The contract's "for any reason but being offline" is, exactly: an attempt that read the marker
+   * (it set `read`) and failed with a [FirebaseFirestoreException] whose code isn't `UNAVAILABLE`
+   * or `DEADLINE_EXCEEDED` runs once more. Any other exception, the caller's cancellation included,
+   * isn't rerun; nor is an attempt whose read failed (for example denied under a deletion marker).
+   */
+  override suspend fun hideChat(pairId: String, upTo: Instant): HideChatResult {
+    val uid = auth.currentUser()?.uid ?: return HideChatResult.UnexpectedError
+    if (!isFriendshipIdOf(pairId, uid)) return HideChatResult.UnexpectedError
+    if (!network.isOnline()) return HideChatResult.NetworkError
+    return reportWriteFailures(HideChatResult.NetworkError, HideChatResult.UnexpectedError) {
+      val marker = hiddenChats(uid).document(pairId)
+      val read = AtomicBoolean(false)
+      try {
+        hideAttempt(marker, upTo, read)
+      } catch (e: FirebaseFirestoreException) {
+        // The student's other device moved the marker forward in between, so the rules refused
+        // this one as moving it back (PERMISSION_DENIED): the rerun reads it and writes nothing.
+        if (e.isOffline() || !read.get()) throw e
+        hideAttempt(marker, upTo, AtomicBoolean(false))
+      }
+    }
+  }
+
+  /**
+   * One attempt at hiding up to [upTo], in a transaction tried once: it reads [marker], sets
+   * [read], then sets exactly `hiddenUpTo`, unless the stored marker already holds [upTo] or a
+   * later time.
+   */
+  private suspend fun hideAttempt(
+      marker: DocumentReference,
+      upTo: Instant,
+      read: AtomicBoolean,
+  ): HideChatResult =
+      db.runTransaction(SINGLE_ATTEMPT) { transaction ->
+            val stored = hiddenUpToFromFirestore(transaction.get(marker).data)
+            read.set(true)
+            if (stored == null || stored < upTo) {
+              transaction.set(marker, hiddenChatFirestoreMap(upTo))
+            }
+            HideChatResult.Hidden
+          }
+          .await()
 }

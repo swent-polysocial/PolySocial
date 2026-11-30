@@ -2,6 +2,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (unsending a message, #435).
 package com.polysocial.model.chat
 
+import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -171,4 +172,28 @@ interface OneToOneChatRepository {
    * listening. The user is read when collection starts, so a new account needs a new collection.
    */
   fun observeHiddenChats(): Flow<HiddenChatsResult>
+
+  /**
+   * Deletes the chat [pairId] for the signed-in student only (#365): stores their marker
+   * `users/{uid}/hiddenChats/{pairId}` with exactly `hiddenUpTo`, [upTo], which [hideChatUpTo]
+   * picks from what the chat's row showed. The chat, its messages and the other student's list
+   * don't change. Any listed chat can be hidden, read-only ones included.
+   *
+   * The ID and the signed-in user are checked first ([HideChatResult.UnexpectedError]: [pairId]
+   * must be the pair ID of the student and another student, see [observeMessages]), then the
+   * connection ([HideChatResult.NetworkError] offline, never queued).
+   *
+   * Then one transaction, tried once, reads the stored marker: one already at [upTo] or later (the
+   * student's other device hid the chat from a newer row, or a retry after a lost answer) is
+   * [HideChatResult.Hidden] without a write, so the marker only moves forward; otherwise it sets
+   * exactly `hiddenUpTo`. The Security Rules accept that write only for an existing chat of the
+   * student's and a time no later than the server's, so anything else is
+   * [HideChatResult.UnexpectedError] and nothing is written.
+   *
+   * An attempt that read the marker and then failed for any reason but being offline runs once
+   * more, as group writes do (#232): the student's other device may have moved the marker forward
+   * in between, which the rules refuse as moving it back, and the rerun reads the newer time and
+   * writes nothing ([HideChatResult.Hidden]).
+   */
+  suspend fun hideChat(pairId: String, upTo: Instant): HideChatResult
 }

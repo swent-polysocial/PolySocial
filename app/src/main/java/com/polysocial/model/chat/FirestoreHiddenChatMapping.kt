@@ -2,6 +2,7 @@
 package com.polysocial.model.chat
 
 import com.google.firebase.Timestamp
+import com.polysocial.model.event.toTimestamp
 import java.time.Instant
 
 /**
@@ -12,6 +13,13 @@ const val HIDDEN_CHATS_COLLECTION = "hiddenChats"
 
 /** A delete-for-me marker's only field: the time its chat is hidden up to. */
 const val HIDDEN_UP_TO = "hiddenUpTo"
+
+/**
+ * The fields of a marker hiding its chat up to [upTo]: exactly `hiddenUpTo`, as a timestamp, the
+ * only field the Security Rules accept.
+ */
+fun hiddenChatFirestoreMap(upTo: Instant): Map<String, Any> =
+    mapOf(HIDDEN_UP_TO to upTo.toTimestamp())
 
 /**
  * Reads the `hiddenUpTo` of a marker from its stored [data], or null when there is no data or the

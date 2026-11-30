@@ -2,12 +2,16 @@
 package com.polysocial.model.chat
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.google.android.gms.tasks.TaskCompletionSource
+import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.google.firebase.firestore.QuerySnapshot
+import com.google.firebase.firestore.Transaction
+import com.google.firebase.firestore.TransactionOptions
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.event.toTimestamp
@@ -17,19 +21,21 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import java.time.Instant
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
  * The delete-for-me markers of [FirestoreOneToOneChatRepository] (#437), against mocked Firestore:
- * `users/{uid}/hiddenChats/{pairId}`.
+ * `users/{uid}/hiddenChats/{pairId}`, with [MockedTransactions].
  */
 @RunWith(AndroidJUnit4::class)
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -167,6 +173,206 @@ class FirestoreOneToOneChatRepositoryHiddenChatsTest {
     auth.user = AuthUser(ALICE, "alice@epfl.ch", true)
     every { db.collection(USERS_COLLECTION) } throws IllegalStateException("terminated")
     assertEquals(unexpected, repository.observeHiddenChats().toList())
+  }
+
+  // hideChat
+
+  private val marker = mockk<DocumentReference>()
+  private val transactions = MockedTransactions(db)
+  private val transaction = transactions.transaction
+  private val attempts = transactions.attempts
+  private val writes = transactions.writes
+  private val commitFailures = transactions.commitFailures
+
+  /** The marker's stored hiddenUpTo when each attempt reads it, null for none. */
+  private val storedMarkers = ArrayDeque<Instant?>()
+
+  /** Every attempt's read, in order. */
+  private val reads = mutableListOf<DocumentReference>()
+
+  @Before
+  fun stubMarker() {
+    every { hiddenChats.document(PAIR) } returns marker
+    every { transaction.get(marker) } answers
+        {
+          reads += marker
+          val stored = storedMarkers.removeFirstOrNull()
+          mockk<DocumentSnapshot>().also {
+            every { it.data } returns stored?.let { at -> mapOf(HIDDEN_UP_TO to at.toTimestamp()) }
+          }
+        }
+  }
+
+  private fun verifyNoFirestore() {
+    verify(exactly = 0) { db.collection(any()) }
+    verify(exactly = 0) {
+      db.runTransaction(any<TransactionOptions>(), any<Transaction.Function<HideChatResult>>())
+    }
+  }
+
+  @Test
+  fun hideChat_withoutAMarker_setsExactlyHiddenUpTo_inOneTransactionTriedOnce() = runTest {
+    storedMarkers += null
+
+    assertEquals(HideChatResult.Hidden, repository.hideChat(PAIR, AT_10))
+
+    assertEquals(listOf(marker to mapOf(HIDDEN_UP_TO to AT_10.toTimestamp())), writes)
+    assertEquals(listOf(marker), reads)
+    assertEquals(listOf(1), attempts.map { it.maxAttempts })
+  }
+
+  @Test
+  fun hideChat_movesAnOlderMarkerForward() = runTest {
+    storedMarkers += AT_10
+
+    assertEquals(HideChatResult.Hidden, repository.hideChat(PAIR, AT_11))
+
+    assertEquals(listOf(marker to hiddenChatFirestoreMap(AT_11)), writes)
+  }
+
+  @Test
+  fun hideChat_aMarkerAlreadyThatFarOrFurther_isHidden_withoutAWrite() = runTest {
+    // A retry after a lost answer, or the student's other device hid it from a newer row.
+    storedMarkers += listOf(AT_10, AT_11)
+
+    assertEquals(HideChatResult.Hidden, repository.hideChat(PAIR, AT_10))
+    assertEquals(HideChatResult.Hidden, repository.hideChat(PAIR, AT_10))
+
+    assertEquals(2, attempts.size)
+    assertTrue("Nothing may be written: $writes", writes.isEmpty())
+  }
+
+  @Test
+  fun hideChat_badIdsOrNobodySignedIn_areUnexpected_beforeTheConnectionAndFirestore() = runTest {
+    network.online = false
+
+    for (pairId in listOf("bob~carol", "bob~alice", "alice~bob~", "alice", "alice~alice", "")) {
+      assertEquals(pairId, HideChatResult.UnexpectedError, repository.hideChat(pairId, AT_10))
+    }
+    auth.user = null
+    assertEquals(HideChatResult.UnexpectedError, repository.hideChat(PAIR, AT_10))
+
+    verifyNoFirestore()
+  }
+
+  @Test
+  fun hideChat_offline_isANetworkError_withoutStartingAWrite() = runTest {
+    network.online = false
+
+    assertEquals(HideChatResult.NetworkError, repository.hideChat(PAIR, AT_10))
+
+    verifyNoFirestore()
+  }
+
+  @Test
+  fun aCommitRefusedAfterTheRead_runsOnceMore_andTheRerunFindsTheNewerMarker() = runTest {
+    for (code in listOf(Code.PERMISSION_DENIED, Code.ABORTED, Code.FAILED_PRECONDITION)) {
+      attempts.clear()
+      reads.clear()
+      // The other device moved the marker forward between this read and the commit.
+      storedMarkers += listOf(AT_10, AT_11)
+      commitFailures += firestoreFailure(code)
+
+      assertEquals(
+          code.name,
+          HideChatResult.Hidden,
+          repository.hideChat(PAIR, AT_10.plusSeconds(1)),
+      )
+
+      assertEquals(code.name, listOf(1, 1), attempts.map { it.maxAttempts })
+      assertEquals(code.name, listOf(marker, marker), reads)
+      assertTrue("${code.name}: nothing may be written: $writes", writes.isEmpty())
+    }
+  }
+
+  @Test
+  fun aRerunThatStillFindsTheOlderMarker_writesOnce() = runTest {
+    // The first commit failed for another reason: the rerun reads the same marker and writes.
+    storedMarkers += listOf(AT_10, AT_10)
+    commitFailures += firestoreFailure(Code.INTERNAL)
+
+    assertEquals(HideChatResult.Hidden, repository.hideChat(PAIR, AT_11))
+
+    assertEquals(2, attempts.size)
+    assertEquals(listOf(marker to hiddenChatFirestoreMap(AT_11)), writes)
+  }
+
+  @Test
+  fun aSecondAttemptThatFailsToo_isReported_andIsTheLast() = runTest {
+    // For example a chat that doesn't exist: the rules refuse both attempts.
+    storedMarkers += listOf(null, null)
+    commitFailures +=
+        listOf(firestoreFailure(Code.PERMISSION_DENIED), firestoreFailure(Code.PERMISSION_DENIED))
+    assertEquals(HideChatResult.UnexpectedError, repository.hideChat(PAIR, AT_10))
+    assertEquals(2, attempts.size)
+
+    storedMarkers += listOf(null, null)
+    commitFailures +=
+        listOf(firestoreFailure(Code.PERMISSION_DENIED), firestoreFailure(Code.UNAVAILABLE))
+    assertEquals(HideChatResult.NetworkError, repository.hideChat(PAIR, AT_10))
+    assertEquals(4, attempts.size)
+    assertTrue("Nothing may be written: $writes", writes.isEmpty())
+  }
+
+  @Test
+  fun aCommitThatLostTheConnection_isANetworkError_andNotRunAgain() = runTest {
+    for (code in listOf(Code.UNAVAILABLE, Code.DEADLINE_EXCEEDED)) {
+      attempts.clear()
+      storedMarkers += null
+      commitFailures += firestoreFailure(code)
+
+      assertEquals(code.name, HideChatResult.NetworkError, repository.hideChat(PAIR, AT_10))
+      assertEquals(code.name, 1, attempts.size)
+    }
+  }
+
+  @Test
+  fun aReadThatFails_isNotRunAgain() = runTest {
+    // For example under a deletion marker, whose reads the rules refuse.
+    every {
+      db.runTransaction(any<TransactionOptions>(), any<Transaction.Function<HideChatResult>>())
+    } returns Tasks.forException(firestoreFailure(Code.PERMISSION_DENIED))
+
+    assertEquals(HideChatResult.UnexpectedError, repository.hideChat(PAIR, AT_10))
+
+    verify(exactly = 1) {
+      db.runTransaction(any<TransactionOptions>(), any<Transaction.Function<HideChatResult>>())
+    }
+  }
+
+  @Test
+  fun anUnexpectedException_orATaskCancelledWhileTheCallerRuns_isAnUnexpectedError() = runTest {
+    every {
+      db.runTransaction(any<TransactionOptions>(), any<Transaction.Function<HideChatResult>>())
+    } returns Tasks.forCanceled()
+    assertEquals(HideChatResult.UnexpectedError, repository.hideChat(PAIR, AT_10))
+
+    // For example a database blocked while the session's cache is cleared (#198).
+    every { db.collection(USERS_COLLECTION) } throws IllegalStateException("terminated")
+    assertEquals(HideChatResult.UnexpectedError, repository.hideChat(PAIR, AT_10))
+  }
+
+  @Test
+  fun cancellingTheCallerWhileTheCommitIsPending_cancelsIt_andStartsNoRerun() = runTest {
+    every {
+      db.runTransaction(any<TransactionOptions>(), any<Transaction.Function<HideChatResult>>())
+    } answers
+        {
+          attempts += firstArg<TransactionOptions>()
+          // The attempt reads the marker and sets it, then waits for its commit.
+          secondArg<Transaction.Function<HideChatResult>>().apply(transaction)
+          TaskCompletionSource<HideChatResult>().task
+        }
+    var result: HideChatResult? = null
+    val call =
+        launch(start = CoroutineStart.UNDISPATCHED) { result = repository.hideChat(PAIR, AT_10) }
+
+    call.cancel()
+    call.join()
+
+    assertTrue(call.isCancelled)
+    assertEquals(null, result)
+    assertEquals(1, attempts.size)
   }
 
   private companion object {
