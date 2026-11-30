@@ -128,6 +128,24 @@ service cloud.firestore {
           && request.resource.data.createdAt == request.time;
     }
 
+    // The owner of a delete-for-me marker reads or writes it: a student, not under a deletion
+    // marker (#437). For the one-to-one markers (users/{uid}/hiddenChats) and, with #441, the
+    // group chats' markers.
+    function isMarkerOwner(uid) {
+      return isStudent()
+          && request.auth.uid == uid
+          && !isDeletedAccount(uid);
+    }
+
+    // A delete-for-me marker holds exactly hiddenUpTo, a timestamp no later than the server's time
+    // (#437): a future time would hide the chat until then. Anything that isn't a timestamp, or no
+    // hiddenUpTo at all, makes the comparison an error, so a denial. Shared, like isMarkerOwner(),
+    // by both kinds of marker.
+    function isMarkerData() {
+      return request.resource.data.keys().hasOnly(['hiddenUpTo'])
+          && request.resource.data.hiddenUpTo <= request.time;
+    }
+
     // The interest codes the app offers (#230): keep them equal to INTERESTS in
     // app/src/main/java/com/polysocial/model/user/ProfileOptions.kt. The rules tests read that file
     // and fail if the two lists differ.
@@ -1065,6 +1083,29 @@ service cloud.firestore {
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text'])
             && request.resource.data.text == '';
       }
+    }
+
+    // Delete for me in a one-to-one chat (#437, designed in #365): the student's own private
+    // marker on one of their chats, under the chat's pair ID, holding exactly hiddenUpTo. The Chats
+    // tab lists the chat again once its latest message, or a current friendship's acceptedAt, is
+    // newer. Only its owner reads or writes it, so nobody else learns whether it exists, and only
+    // for a chat that exists: read-only ones (no friendship) and one whose other account was
+    // deleted included. It only moves forward, and no client deletes it: deleteAccount (Admin SDK)
+    // deletes the account's markers. No rule matches a collection-group query on hiddenChats.
+    match /users/{uid}/hiddenChats/{pairId} {
+      function isValidMarker() {
+        return isMarkerOwner(uid)
+            && isPairIdOf(pairId, uid)
+            && exists(/databases/$(database)/documents/chats/$(pairId))
+            && isMarkerData();
+      }
+
+      allow get, list: if isMarkerOwner(uid);
+      allow create: if isValidMarker();
+      // Only forward: an earlier time would list the chat again without a new message. The same
+      // time again passes (a retry).
+      allow update: if isValidMarker()
+          && request.resource.data.hiddenUpTo >= resource.data.hiddenUpTo;
     }
 
     // An association's public profile (#126), keyed by the association account's UID. Its
