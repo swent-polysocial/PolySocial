@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared student UI primitives, #475).
 // Contributors: Claude (Opus 5.5, Anthropic) (drafted Add by @username from #480's Figma frames,
 // #452); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.friend
@@ -38,7 +39,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.polysocial.R
 import com.polysocial.model.user.normalizeUsername
-import com.polysocial.ui.profile.privacyTextStyle
+import com.polysocial.ui.common.screenTextStyle
 import com.polysocial.ui.theme.Bg
 import com.polysocial.ui.theme.Border
 import com.polysocial.ui.theme.Disabled
@@ -76,7 +77,7 @@ internal fun AddByUsername(
   Column(modifier.testTag(AddByUsernameTags.SECTION)) {
     Text(
         stringResource(R.string.add_by_username_label),
-        style = privacyTextStyle(13, 16f, FontWeight.SemiBold),
+        style = screenTextStyle(13, 16f, FontWeight.SemiBold),
         color = Ink,
     )
     Row(
@@ -99,7 +100,7 @@ internal fun AddByUsername(
     }
     Text(
         stringResource(R.string.add_by_username_hint),
-        style = privacyTextStyle(12, 15f),
+        style = screenTextStyle(12, 15f),
         color = Ink3,
         modifier = Modifier.padding(top = 6.dp),
     )
@@ -119,7 +120,7 @@ private fun UsernameField(
       value = input,
       onValueChange = actions.onInput,
       singleLine = true,
-      textStyle = privacyTextStyle(14, 18f).copy(color = Ink),
+      textStyle = screenTextStyle(14, 18f).copy(color = Ink),
       keyboardOptions =
           KeyboardOptions(
               capitalization = KeyboardCapitalization.None,
@@ -144,7 +145,7 @@ private fun UsernameField(
         ) {
           Text(
               stringResource(R.string.add_by_username_prefix),
-              style = privacyTextStyle(14, 18f),
+              style = screenTextStyle(14, 18f),
               color = Ink3,
           )
           Box(Modifier.padding(start = 2.dp).weight(1f)) { inner() }
@@ -182,7 +183,7 @@ private fun LookUpButton(
     } else {
       Text(
           stringResource(label),
-          style = privacyTextStyle(14, 18f, FontWeight.SemiBold),
+          style = screenTextStyle(14, 18f, FontWeight.SemiBold),
           color = if (greyed) Ink3 else Bg,
       )
     }
@@ -211,9 +212,9 @@ private fun LookupMessage(problem: UsernameLookupProblem, modifier: Modifier) {
   ) {
     Text(
         stringResource(title),
-        style = privacyTextStyle(14, 18f, FontWeight.Bold),
+        style = screenTextStyle(14, 18f, FontWeight.Bold),
         color = Ink,
     )
-    Text(stringResource(body), style = privacyTextStyle(13, 16f), color = Ink2)
+    Text(stringResource(body), style = screenTextStyle(13, 16f), color = Ink2)
   }
 }

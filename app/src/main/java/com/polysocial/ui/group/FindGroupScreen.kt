@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared student UI primitives, #475).
 // Contributors: Claude (Opus 5.5, Anthropic) drafted Find a group from #227's Figma frames, #233,
 // and the friend reason from #496's frames, #497.
 // Contributors: OpenAI Codex (shared the group header, event summary and member presentation,
@@ -58,6 +59,8 @@ import com.polysocial.model.user.firstName
 import com.polysocial.ui.common.ErrorState
 import com.polysocial.ui.common.LoadingState
 import com.polysocial.ui.common.OfflineBanner
+import com.polysocial.ui.common.SubpageHeader
+import com.polysocial.ui.common.studentInitials
 import com.polysocial.ui.event.detail.EventDetails
 import com.polysocial.ui.event.detail.timeText
 import com.polysocial.ui.event.style
@@ -164,7 +167,7 @@ fun FindGroupScreen(
     }
   }
   Column(modifier.fillMaxSize().background(Bg).testTag(FindGroupTags.SCREEN)) {
-    GroupHeader(R.string.find_group_title, FindGroupTags.BACK, actions.onBack)
+    SubpageHeader(R.string.find_group_title, FindGroupTags.BACK, actions.onBack)
     Box(Modifier.weight(1f)) {
       when (state) {
         FindGroupUiState.Loading ->
@@ -184,45 +187,6 @@ fun FindGroupScreen(
       SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter))
     }
     if (state is FindGroupUiState.Loaded) StartBar(state, actions.onStart)
-  }
-}
-
-/** Back and the title, as on Edit event. */
-@Composable
-internal fun GroupHeader(title: Int, tag: String, onBack: () -> Unit) {
-  GroupHeader(tag, onBack) {
-    Text(
-        stringResource(title),
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Bold,
-        color = Ink,
-        modifier = Modifier.semantics { heading() },
-    )
-  }
-}
-
-/** The group flow's Back control with screen-specific header content. */
-@Composable
-internal fun GroupHeader(tag: String, onBack: () -> Unit, content: @Composable () -> Unit) {
-  Row(
-      Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 6.dp, end = 20.dp),
-      verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Box(
-        Modifier.size(48.dp)
-            .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onBack)
-            .testTag(tag),
-        contentAlignment = Alignment.Center,
-    ) {
-      Icon(
-          painterResource(R.drawable.ic_back),
-          contentDescription = stringResource(R.string.event_detail_navigate_back),
-          tint = Ink,
-          modifier = Modifier.size(22.dp),
-      )
-    }
-    content()
   }
 }
 
@@ -389,7 +353,7 @@ private fun GroupCard(
 /** A member's initials, or "?" when their profile couldn't be read, in one of Figma's colors. */
 @Composable
 private fun Avatar(member: GroupMember, index: Int) =
-    MemberAvatar(member.profile?.displayName?.let(::initials) ?: "?", index)
+    MemberAvatar(member.profile?.displayName?.let(::studentInitials) ?: "?", index)
 
 /** A round avatar showing [text], in the [index]-th of Figma's avatar colors. */
 @Composable
@@ -593,20 +557,6 @@ private fun StartBar(state: FindGroupUiState.Loaded, onStart: () -> Unit) {
     }
   }
 }
-
-/** "Julia Schmid" → "JS", "Léa" → "L". */
-internal fun initials(name: String): String =
-    name
-        .split(' ')
-        .filter { it.isNotBlank() }
-        .let { words ->
-          when {
-            words.isEmpty() -> "?"
-            words.size == 1 -> words.first().take(1)
-            else -> words.first().take(1) + words.last().take(1)
-          }
-        }
-        .uppercase()
 
 private val FindGroupMessage.text: Int
   get() =

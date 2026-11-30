@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared student UI primitives, #475).
 // Contributors: Claude (Opus 5.5, Anthropic) drew the group card on the event detail from #227's
 // Figma frame "Event detail · in a group", #233.
 // Contributors: OpenAI Codex (shared the group member colors with the roster, #234).
@@ -26,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.polysocial.R
+import com.polysocial.ui.common.studentInitials
 import com.polysocial.ui.event.detail.YourGroup
 import com.polysocial.ui.theme.Bg
 import com.polysocial.ui.theme.Border
@@ -59,7 +61,7 @@ fun YourGroupCard(group: YourGroup, onOpen: () -> Unit, modifier: Modifier = Mod
       Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
         others.forEachIndexed { index, member ->
           MemberAvatar(
-              member.profile?.displayName?.let(::initials) ?: "?",
+              member.profile?.displayName?.let(::studentInitials) ?: "?",
               OTHERS_COLORS[index % OTHERS_COLORS.size],
           )
         }

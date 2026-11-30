@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared student UI primitives, #475).
 // Contributors: Claude (Opus 5.5, Anthropic) (the one-to-one chat screen, from #430's frames,
 // #431; Unsend's menu, confirmation and failure notice, #436).
 package com.polysocial.ui.chat
@@ -30,9 +31,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.polysocial.R
 import com.polysocial.ui.common.ErrorState
 import com.polysocial.ui.common.LoadingState
-import com.polysocial.ui.group.GroupHeader
+import com.polysocial.ui.common.SubpageHeader
+import com.polysocial.ui.common.studentInitials
 import com.polysocial.ui.group.MemberAvatar
-import com.polysocial.ui.group.initials
 import com.polysocial.ui.theme.Bg
 import com.polysocial.ui.theme.Border
 import com.polysocial.ui.theme.Ink
@@ -117,18 +118,18 @@ private fun OneToOneChatHeader(friend: ChatFriend, onBack: () -> Unit) {
       when (friend) {
         is ChatFriend.Named -> friend.name
         ChatFriend.Deleted -> stringResource(R.string.chat_deleted_author)
-        ChatFriend.Unavailable -> stringResource(R.string.group_profile_unavailable)
+        ChatFriend.Unavailable -> stringResource(R.string.student_profile_unavailable)
         ChatFriend.Loading -> null
       }
   Column(Modifier.background(Bg)) {
-    GroupHeader(OneToOneChatTags.BACK, onBack) {
+    SubpageHeader(OneToOneChatTags.BACK, onBack) {
       Row(
           horizontalArrangement = Arrangement.spacedBy(10.dp),
           verticalAlignment = Alignment.CenterVertically,
       ) {
         if (name != null) {
           // "?" for a deleted account, as in Figma.
-          MemberAvatar(if (friend is ChatFriend.Named) initials(name) else "?", 0)
+          MemberAvatar(if (friend is ChatFriend.Named) studentInitials(name) else "?", 0)
           Text(
               name,
               Modifier.semantics { heading() }.testTag(OneToOneChatTags.NAME),

@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared outlined actions, #475).
 // Contributors: OpenAI Codex (map overlays and event preview for #50; reuse shared category
 // styles; optional location notices and straight-line badges and review fixes for #51).
 // Contributors: Claude (the "+" that opens Create Event among the map overlays, #110; an
@@ -8,7 +9,6 @@
 package com.polysocial.ui.map
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,7 +32,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -67,6 +66,7 @@ import com.polysocial.R
 import com.polysocial.model.event.Event
 import com.polysocial.model.event.EventCategory
 import com.polysocial.resources.C
+import com.polysocial.ui.common.OutlinedActionButton
 import com.polysocial.ui.common.StateButton
 import com.polysocial.ui.event.VerifiedPill
 import com.polysocial.ui.event.create.CreateEventButton
@@ -587,12 +587,10 @@ private fun EventPreview(
           Modifier.padding(top = 12.dp).fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        OutlinedButton(
+        OutlinedActionButton(
             onDetails,
             // Associations don't join groups: Details alone takes the whole width.
             Modifier.weight(123.5f).heightIn(min = 48.dp).testTag(MapTags.DETAILS),
-            border = BorderStroke(1.dp, Border),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = Ink),
             contentPadding = PaddingValues(0.dp),
         ) {
           Text(

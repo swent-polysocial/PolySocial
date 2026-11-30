@@ -1,8 +1,8 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared outlined actions, #475).
 // Contributors: Claude (the Events tab's Filters sheet from the Figma "Events · filters" and
 // "Events · filters, pick a date" and "Events · filters, location off" frames, #115).
 package com.polysocial.ui.event.list
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -29,7 +29,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -52,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import com.polysocial.R
 import com.polysocial.model.event.DEFAULT_UPCOMING_WINDOW_DAYS
 import com.polysocial.model.event.EventCategory
+import com.polysocial.ui.common.OutlinedActionButton
 import com.polysocial.ui.event.style
 import com.polysocial.ui.theme.Bg
 import com.polysocial.ui.theme.Border
@@ -376,11 +376,9 @@ private fun Buttons(shownCount: Int, onClear: () -> Unit, onShow: () -> Unit) {
       modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
       horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    OutlinedButton(
+    OutlinedActionButton(
         onClick = onClear,
         shape = shape,
-        border = BorderStroke(1.dp, Border),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = Ink),
         modifier = Modifier.weight(130.5f).height(52.dp).testTag(EventsTags.FILTERS_CLEAR),
     ) {
       Text(

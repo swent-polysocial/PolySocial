@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared outlined actions, #475).
 // Contributors: Figma mockup (verification layout); OpenAI Codex (Compose verification UI and
 // adaptive two-column layout for #31).
 // Contributors: Claude (Opus 5.5, Anthropic) added the deleting state and the Retry after a failed
@@ -38,7 +39,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -64,10 +64,10 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.polysocial.R
+import com.polysocial.ui.common.OutlinedActionButton
 import com.polysocial.ui.theme.AccentSoft
 import com.polysocial.ui.theme.AccentText
 import com.polysocial.ui.theme.Bg
-import com.polysocial.ui.theme.Border
 import com.polysocial.ui.theme.InfoSoft
 import com.polysocial.ui.theme.Ink
 import com.polysocial.ui.theme.Ink2
@@ -274,11 +274,11 @@ private fun VerificationActions(
       )
     }
     Spacer(Modifier.height(12.dp))
-    OutlinedButton(
+    OutlinedActionButton(
         onClick = onResend,
         enabled = state.canResend,
+        colors = ButtonDefaults.outlinedButtonColors(),
         shape = CircleShape,
-        border = androidx.compose.foundation.BorderStroke(1.dp, Border),
         modifier = Modifier.fillMaxWidth().height(52.dp).testTag(VerifyEmailTags.Resend),
     ) {
       if (state.sending || state.preparing) VerificationSpinner(Ink)

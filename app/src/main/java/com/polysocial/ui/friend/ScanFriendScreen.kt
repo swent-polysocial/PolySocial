@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared student UI primitives, #475).
 // Contributors: Claude Opus 5.5 (drafted Scan a friend's code from Figma section 15 and its #359
 // states and the review fixes; moved its card to StudentProfileCard, #368); Konstantinos
 // Perdikeas (directed, reviewed and owns it).
@@ -66,8 +67,8 @@ import com.polysocial.R
 import com.polysocial.resources.C
 import com.polysocial.ui.common.PrimaryButton
 import com.polysocial.ui.common.openAppSettings
+import com.polysocial.ui.common.screenTextStyle
 import com.polysocial.ui.profile.PrivacyHeader
-import com.polysocial.ui.profile.privacyTextStyle
 import com.polysocial.ui.theme.AccentText
 import com.polysocial.ui.theme.Bg
 import com.polysocial.ui.theme.Border
@@ -215,7 +216,7 @@ private fun CameraView(
       Text(
           stringResource(R.string.scan_friend_heading),
           color = Bg,
-          style = privacyTextStyle(20, 25.2f, FontWeight.ExtraBold),
+          style = screenTextStyle(20, 25.2f, FontWeight.ExtraBold),
           modifier = Modifier.semantics { heading() },
       )
       Spacer(Modifier.height(12.dp))
@@ -223,7 +224,7 @@ private fun CameraView(
           stringResource(R.string.scan_friend_hint),
           color = CameraHint,
           textAlign = TextAlign.Center,
-          style = privacyTextStyle(14, 21f),
+          style = screenTextStyle(14, 21f),
           modifier = Modifier.padding(horizontal = 30.dp),
       )
     }
@@ -364,7 +365,7 @@ private fun TorchButton(on: Boolean, onToggle: () -> Unit) {
     Text(
         stringResource(R.string.scan_friend_torch),
         color = CameraHint,
-        style = privacyTextStyle(12, 15.1f),
+        style = screenTextStyle(12, 15.1f),
     )
   }
 }
@@ -512,7 +513,7 @@ private fun Title(@StringRes text: Int, align: TextAlign, modifier: Modifier = M
       stringResource(text),
       color = Ink,
       textAlign = align,
-      style = privacyTextStyle(22, 27.7f, FontWeight.ExtraBold),
+      style = screenTextStyle(22, 27.7f, FontWeight.ExtraBold),
       modifier = modifier.fillMaxWidth().semantics { heading() },
   )
 }
@@ -523,7 +524,7 @@ private fun Body(text: String, align: TextAlign) {
       text,
       color = Ink2,
       textAlign = align,
-      style = privacyTextStyle(14, 18f),
+      style = screenTextStyle(14, 18f),
       modifier = Modifier.fillMaxWidth(),
   )
 }

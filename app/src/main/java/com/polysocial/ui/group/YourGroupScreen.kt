@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared student UI primitives, #475).
 // Contributors: OpenAI Codex (group roster and leave UI, #234); PolySocial Figma #227
 // (design and group_open_place.png).
 // Contributors: OpenAI Codex (connected the roster chat row, #238).
@@ -5,7 +6,6 @@
 // row too, #501); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.group
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -29,7 +29,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -51,11 +50,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.polysocial.R
 import com.polysocial.ui.common.ConfirmationSheet
 import com.polysocial.ui.common.OfflineBanner
+import com.polysocial.ui.common.OutlinedActionButton
 import com.polysocial.ui.common.PrimaryButton
 import com.polysocial.ui.common.SheetIcon
 import com.polysocial.ui.common.SheetSecondaryButton
 import com.polysocial.ui.common.SheetTitle
+import com.polysocial.ui.common.SubpageHeader
 import com.polysocial.ui.common.interestLabel
+import com.polysocial.ui.common.studentInitials
 import com.polysocial.ui.theme.Accent
 import com.polysocial.ui.theme.AccentSoft
 import com.polysocial.ui.theme.AccentText
@@ -93,7 +95,7 @@ internal fun YourGroupRoute(
   val left = state.leave?.stage == LeaveGroupRequest.Stage.LEFT
   LaunchedEffect(left) { if (left) onLeft() }
   Column(Modifier.fillMaxSize().background(Bg).testTag(YourGroupTags.SCREEN)) {
-    GroupHeader(R.string.group_screen_title, YourGroupTags.BACK, onBack)
+    SubpageHeader(R.string.group_screen_title, YourGroupTags.BACK, onBack)
     Column(
         Modifier.weight(1f)
             .verticalScroll(rememberScrollState())
@@ -213,7 +215,7 @@ private fun MemberRow(
   val name = if (isMe) stringResource(R.string.your_group_you) else profile?.displayName
   val details =
       if (profile == null) {
-        stringResource(R.string.group_profile_unavailable)
+        stringResource(R.string.student_profile_unavailable)
       } else {
         val interests = profile.interests.mapNotNull(::interestLabel).map { stringResource(it) }
         listOf(profile.section, profile.year, interests.joinToString(", "))
@@ -247,7 +249,7 @@ private fun MemberRow(
       }
     } else {
       MemberAvatar(
-          if (isMe) name else initials(name),
+          if (isMe) name else studentInitials(name),
           if (isMe) 0 else colorIndex,
           size = 40.dp,
       )
@@ -327,7 +329,7 @@ private fun UnavailableRoster(reason: GroupRoster.Unavailable) {
 
 @Composable
 private fun LeaveButton(enabled: Boolean, onClick: () -> Unit) {
-  OutlinedButton(
+  OutlinedActionButton(
       onClick,
       Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(YourGroupTags.LEAVE),
       enabled = enabled,
@@ -337,7 +339,7 @@ private fun LeaveButton(enabled: Boolean, onClick: () -> Unit) {
               disabledContentColor = Ink3,
               disabledContainerColor = Disabled,
           ),
-      border = if (enabled) BorderStroke(1.dp, Border) else null,
+      outlineWhenDisabled = false,
   ) {
     Icon(painterResource(R.drawable.ic_log_out), contentDescription = null, Modifier.size(18.dp))
     Text(

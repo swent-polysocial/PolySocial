@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared student UI primitives, #475).
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, #431; the missing fallback name,
 // from #520's review; Unsend's menu, confirmation, placeholder and failures, #436).
 package com.polysocial.ui.chat
@@ -137,7 +138,7 @@ class OneToOneChatScreenTest {
 
     compose
         .onNodeWithTag(OneToOneChatTags.NAME)
-        .assertTextEquals(context.getString(R.string.group_profile_unavailable))
+        .assertTextEquals(context.getString(R.string.student_profile_unavailable))
     compose
         .onNodeWithTag(OneToOneChatTags.EMPTY)
         .assertTextEquals(context.getString(R.string.one_to_one_chat_empty))

@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared student UI primitives, #475).
 // Contributors: Claude (Opus 5.5, Anthropic) (the Chats list, from #362's Figma section 16, #364;
 // one-to-one rows and the partly failed note, from #430's Figma section 25, #432; an unsent latest
 // message's placeholder, #436).
@@ -49,9 +50,9 @@ import com.polysocial.ui.common.ErrorState
 import com.polysocial.ui.common.LoadingState
 import com.polysocial.ui.common.OfflineBanner
 import com.polysocial.ui.common.secondaryTextStyle
+import com.polysocial.ui.common.studentInitials
 import com.polysocial.ui.event.style
 import com.polysocial.ui.group.MemberAvatar
-import com.polysocial.ui.group.initials
 import com.polysocial.ui.theme.Border
 import com.polysocial.ui.theme.Disabled
 import com.polysocial.ui.theme.Ink
@@ -211,7 +212,7 @@ private fun OneToOneRowItem(row: OneToOneChatRow, onClick: () -> Unit) {
       when (val friend = row.friend) {
         is ChatListFriend.Named -> friend.name
         ChatListFriend.Deleted -> stringResource(R.string.chat_deleted_author)
-        ChatListFriend.Unavailable -> stringResource(R.string.group_profile_unavailable)
+        ChatListFriend.Unavailable -> stringResource(R.string.student_profile_unavailable)
         ChatListFriend.Loading -> null
       }
   Column(
@@ -226,7 +227,7 @@ private fun OneToOneRowItem(row: OneToOneChatRow, onClick: () -> Unit) {
     ) {
       // "?" for a deleted account, as in Figma.
       MemberAvatar(
-          if (row.friend is ChatListFriend.Named && name != null) initials(name) else "?",
+          if (row.friend is ChatListFriend.Named && name != null) studentInitials(name) else "?",
           0,
           size = 48.dp,
       )

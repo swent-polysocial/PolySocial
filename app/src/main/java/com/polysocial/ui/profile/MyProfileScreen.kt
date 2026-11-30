@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared student UI primitives, #475).
 // Contributors: Claude (Sonnet 5.5, Anthropic) (the signed-in student's own profile and its Edit
 // profile button, #495, from the Figma frames of #494).
 package com.polysocial.ui.profile
@@ -20,7 +21,7 @@ import com.polysocial.R
 import com.polysocial.resources.C
 import com.polysocial.ui.common.ErrorState
 import com.polysocial.ui.common.PrimaryButton
-import com.polysocial.ui.group.GroupHeader
+import com.polysocial.ui.common.SubpageHeader
 import com.polysocial.ui.theme.Bg
 
 /** Navigation boundary for My profile (#495); Back calls [onBack], Edit profile [onEdit]. */
@@ -52,7 +53,7 @@ fun MyProfileScreen(
     onRetry: () -> Unit,
 ) {
   Column(Modifier.fillMaxSize().background(Bg).testTag(C.Tag.my_profile_screen)) {
-    GroupHeader(R.string.my_profile_title, C.Tag.my_profile_back, onBack)
+    SubpageHeader(R.string.my_profile_title, C.Tag.my_profile_back, onBack)
     Box(Modifier.weight(1f)) {
       StudentProfileBody(
           state,

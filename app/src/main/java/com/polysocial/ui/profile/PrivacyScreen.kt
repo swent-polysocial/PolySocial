@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared student UI primitives, #475).
 // Contributors: OpenAI Codex (Profile privacy entry, dated offline notice, Figma UI and contact,
 // #103).
 // Contributors: OpenAI Codex (offline group and chat collection/access notice, #241).
@@ -33,7 +34,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -57,15 +57,13 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.polysocial.R
 import com.polysocial.resources.C
+import com.polysocial.ui.common.screenTextStyle
 import com.polysocial.ui.theme.AccentText
 import com.polysocial.ui.theme.Bg
 import com.polysocial.ui.theme.Border
@@ -166,7 +164,7 @@ fun PrivacyScreen(
       Column(Modifier.padding(horizontal = 20.dp)) {
         Text(
             stringResource(R.string.privacy_summary),
-            style = privacyTextStyle(13, 16.4f, FontWeight.Bold),
+            style = screenTextStyle(13, 16.4f, FontWeight.Bold),
             color = Ink2,
         )
         Spacer(Modifier.height(12.dp))
@@ -216,11 +214,11 @@ fun PrivacyScreen(
           Column(Modifier.weight(1f)) {
             Text(
                 matchingLabel,
-                style = privacyTextStyle(15, 18.9f, FontWeight.SemiBold),
+                style = screenTextStyle(15, 18.9f, FontWeight.SemiBold),
             )
             Text(
                 stringResource(R.string.privacy_matching_unavailable),
-                style = privacyTextStyle(12, 15.1f),
+                style = screenTextStyle(12, 15.1f),
                 color = Ink3,
             )
           }
@@ -308,7 +306,7 @@ fun FullPrivacyNoticeScreen(
           Text(
               stringResource(R.string.privacy_updated),
               color = Ink3,
-              style = privacyTextStyle(12, 16f),
+              style = screenTextStyle(12, 16f),
               modifier = Modifier.testTag(C.Tag.privacy_notice_date),
           )
           NoticeSection(R.string.privacy_notice_draft_title, R.string.privacy_notice_draft_body)
@@ -412,7 +410,7 @@ internal fun PrivacyHeader(
     Spacer(Modifier.width(2.dp))
     Text(
         stringResource(title),
-        style = privacyTextStyle(17, 21.4f, FontWeight.Bold),
+        style = screenTextStyle(17, 21.4f, FontWeight.Bold),
         color = color ?: Color.Unspecified,
         modifier = Modifier.semantics { heading() }.testTag(tag),
     )
@@ -435,9 +433,9 @@ private fun PrivacyDataRow(
     )
     Spacer(Modifier.width(12.dp))
     Column(Modifier.weight(1f)) {
-      Text(stringResource(title), style = privacyTextStyle(14, 17.6f, FontWeight.Bold))
+      Text(stringResource(title), style = screenTextStyle(14, 17.6f, FontWeight.Bold))
       Spacer(Modifier.height(3.dp))
-      Text(stringResource(body), color = Ink2, style = privacyTextStyle(13, 18f))
+      Text(stringResource(body), color = Ink2, style = screenTextStyle(13, 18f))
     }
   }
 }
@@ -479,10 +477,10 @@ internal fun PrivacyActionRow(
         Text(
             stringResource(title),
             color = color,
-            style = privacyTextStyle(15, 18.9f, FontWeight.SemiBold),
+            style = screenTextStyle(15, 18.9f, FontWeight.SemiBold),
         )
         if (subtitle != null)
-            Text(stringResource(subtitle), color = Ink3, style = privacyTextStyle(12, 15.1f))
+            Text(stringResource(subtitle), color = Ink3, style = screenTextStyle(12, 15.1f))
       }
       if (showChevron)
           Image(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(18.dp))
@@ -498,22 +496,7 @@ private fun NoticeSection(
     modifier: Modifier = Modifier,
 ) {
   Spacer(Modifier.height(20.dp))
-  Text(stringResource(title), style = privacyTextStyle(15, 20f, FontWeight.Bold))
+  Text(stringResource(title), style = screenTextStyle(15, 20f, FontWeight.Bold))
   Spacer(Modifier.height(6.dp))
-  Text(stringResource(body), modifier = modifier, color = Ink2, style = privacyTextStyle(14, 21f))
+  Text(stringResource(body), modifier = modifier, color = Ink2, style = screenTextStyle(14, 21f))
 }
-
-// Preserve the Figma sizes and line heights while inheriting the app's font family.
-@Composable
-internal fun privacyTextStyle(
-    size: Int,
-    lineHeight: Float,
-    weight: FontWeight = FontWeight.Normal,
-): TextStyle =
-    MaterialTheme.typography.bodyMedium.copy(
-        fontSize = size.sp,
-        lineHeight = lineHeight.sp,
-        fontWeight = weight,
-        lineHeightStyle =
-            LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
-    )

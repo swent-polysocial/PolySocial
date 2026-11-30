@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared student UI primitives, #475).
 // Contributors: OpenAI Codex (roster, confirmation and connectivity tests, #234; chat route wiring,
 // #238).
 // Contributors: Claude Opus 5.5 (tested opening a member's profile from their row, #368; your own
@@ -86,7 +87,7 @@ class YourGroupScreenTest {
 
     asStudent("missing") { groups.joinGroup(EVENT, group.id) }
     text(R.string.group_unknown_member).assertIsDisplayed()
-    text(R.string.group_profile_unavailable).assertIsDisplayed()
+    text(R.string.student_profile_unavailable).assertIsDisplayed()
     asStudent("another") { groups.joinGroup(EVENT, group.id) }
     compose.onNodeWithText("Members · 4 of 4").assertIsDisplayed()
     asStudent("peer") { groups.leaveGroup(EVENT, group.id) }
@@ -182,7 +183,7 @@ class YourGroupScreenTest {
     text(R.string.group_leave_title).assertDoesNotExist()
     compose.onNodeWithTag(YourGroupTags.OFFLINE).assertIsDisplayed()
     compose.onNodeWithText("Test Peer").assertIsDisplayed()
-    text(R.string.group_profile_unavailable).assertIsDisplayed()
+    text(R.string.student_profile_unavailable).assertIsDisplayed()
     compose.onNodeWithTag(YourGroupTags.LEAVE).assertIsNotEnabled()
   }
 

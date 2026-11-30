@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared student UI primitives, #475).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; #450 under Lucas Pinto Ricardo's supervision and
 // approval).
 package com.polysocial.ui.profile
@@ -28,7 +29,8 @@ import androidx.compose.ui.unit.dp
 import com.polysocial.R
 import com.polysocial.resources.C
 import com.polysocial.ui.common.StateButton
-import com.polysocial.ui.group.initials
+import com.polysocial.ui.common.screenTextStyle
+import com.polysocial.ui.common.studentInitials
 import com.polysocial.ui.theme.Border
 import com.polysocial.ui.theme.InfoSoft
 import com.polysocial.ui.theme.Ink
@@ -94,7 +96,7 @@ private fun FriendsContent(title: String, content: @Composable () -> Unit) {
         title,
         Modifier.testTag(C.Tag.profile_friends_count).semantics { heading() },
         color = Ink,
-        style = privacyTextStyle(16, 20f, FontWeight.Bold),
+        style = screenTextStyle(16, 20f, FontWeight.Bold),
     )
     content()
   }
@@ -106,7 +108,7 @@ private fun FriendsStatus(message: Int) {
       stringResource(message),
       Modifier.testTag(C.Tag.profile_friends_status),
       color = Ink2,
-      style = privacyTextStyle(13, 16f),
+      style = screenTextStyle(13, 16f),
   )
 }
 
@@ -122,15 +124,15 @@ private fun FriendPreview(name: String?) {
         contentAlignment = Alignment.Center,
     ) {
       Text(
-          initials(name.orEmpty()),
+          studentInitials(name.orEmpty()),
           color = Ink,
-          style = privacyTextStyle(12, 15f, FontWeight.Bold),
+          style = screenTextStyle(12, 15f, FontWeight.Bold),
       )
     }
     Text(
-        name ?: stringResource(R.string.group_profile_unavailable),
+        name ?: stringResource(R.string.student_profile_unavailable),
         color = Ink,
-        style = privacyTextStyle(15, 19f, FontWeight.Bold),
+        style = screenTextStyle(15, 19f, FontWeight.Bold),
     )
   }
 }
@@ -156,12 +158,12 @@ private fun PrivateFriendsNote(ownerName: String) {
       Text(
           stringResource(R.string.profile_friends_private_title),
           color = Ink,
-          style = privacyTextStyle(15, 19f, FontWeight.Bold),
+          style = screenTextStyle(15, 19f, FontWeight.Bold),
       )
       Text(
           stringResource(R.string.profile_friends_private_body, ownerName),
           color = Ink2,
-          style = privacyTextStyle(13, 16f),
+          style = screenTextStyle(13, 16f),
       )
     }
   }

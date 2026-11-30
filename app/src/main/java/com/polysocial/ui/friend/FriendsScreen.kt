@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared student UI primitives, #475).
 // Contributors: OpenAI Codex (6.2 Sol, high; request controls, feedback and accessibility, #361).
 // Contributors: OpenAI Codex (6.2 Sol, high; Compose Friends screen from Figma #358, #360,
 // profile-link modifier, and review fixes for fallback copy and confirmation).
@@ -70,10 +71,10 @@ import com.polysocial.ui.common.IconBadge
 import com.polysocial.ui.common.LoadingState
 import com.polysocial.ui.common.OutlinePill
 import com.polysocial.ui.common.PrimaryButton
-import com.polysocial.ui.group.GroupHeader
-import com.polysocial.ui.group.initials
-import com.polysocial.ui.profile.privacyTextStyle
-import com.polysocial.ui.profile.profileDetails
+import com.polysocial.ui.common.SubpageHeader
+import com.polysocial.ui.common.screenTextStyle
+import com.polysocial.ui.common.studentDetails
+import com.polysocial.ui.common.studentInitials
 import com.polysocial.ui.theme.AccentSoft
 import com.polysocial.ui.theme.Bg
 import com.polysocial.ui.theme.Border
@@ -184,10 +185,10 @@ internal fun FriendsScreen(
     top: @Composable (offline: Boolean) -> Unit = {},
 ) {
   Column(Modifier.fillMaxSize().background(Bg).testTag(FriendsTags.SCREEN)) {
-    GroupHeader(FriendsTags.BACK, actions.onBack) {
+    SubpageHeader(FriendsTags.BACK, actions.onBack) {
       Text(
           stringResource(R.string.friends_title),
-          style = privacyTextStyle(17, 21.4f, FontWeight.Bold),
+          style = screenTextStyle(17, 21.4f, FontWeight.Bold),
           modifier = Modifier.padding(start = 2.dp).semantics { heading() },
           color = Ink,
       )
@@ -275,7 +276,7 @@ private fun FriendsList(
         Text(
             stringResource(section.heading),
             color = Ink,
-            style = privacyTextStyle(14, 18f, FontWeight.Bold),
+            style = screenTextStyle(14, 18f, FontWeight.Bold),
             modifier = Modifier.semantics { heading() },
         )
       }
@@ -425,7 +426,7 @@ private fun RequestButton(
     Text(
         label,
         modifier = Modifier.clearAndSetSemantics { contentDescription = description },
-        style = privacyTextStyle(13, 17f, FontWeight.Bold),
+        style = screenTextStyle(13, 17f, FontWeight.Bold),
         color = textColor,
         textAlign = TextAlign.Center,
     )
@@ -445,25 +446,25 @@ private fun FriendIdentity(row: FriendRow, offline: Boolean) {
       contentAlignment = Alignment.Center,
   ) {
     Text(
-        initials(profile?.displayName.orEmpty()),
-        style = privacyTextStyle(13, 16f, FontWeight.Bold),
+        studentInitials(profile?.displayName.orEmpty()),
+        style = screenTextStyle(13, 16f, FontWeight.Bold),
         color = Ink,
     )
   }
   Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
     Text(
-        profile?.displayName ?: stringResource(R.string.group_profile_unavailable),
-        style = privacyTextStyle(15, 19f, FontWeight.Bold),
+        profile?.displayName ?: stringResource(R.string.student_profile_unavailable),
+        style = screenTextStyle(15, 19f, FontWeight.Bold),
         color = Ink,
     )
     val details =
         when {
-          profile != null -> profileDetails(profile.section, profile.year)
+          profile != null -> studentDetails(profile.section, profile.year)
           !offline -> null
           row.section == FriendsSection.FRIENDS -> stringResource(R.string.friends_saved_friendship)
           else -> stringResource(R.string.friends_saved_request)
         }
-    if (details != null) Text(details, style = privacyTextStyle(12, 15f), color = Ink3)
+    if (details != null) Text(details, style = screenTextStyle(12, 15f), color = Ink3)
   }
 }
 
@@ -475,7 +476,7 @@ private fun FriendOptions(
     onMessage: (FriendRow) -> Unit,
 ) {
   var expanded by remember(enabled) { mutableStateOf(false) }
-  val name = row.profile?.displayName ?: stringResource(R.string.group_profile_unavailable)
+  val name = row.profile?.displayName ?: stringResource(R.string.student_profile_unavailable)
   Box {
     IconButton(
         onClick = { expanded = true },
@@ -500,7 +501,7 @@ private fun FriendOptions(
           text = {
             Text(
                 stringResource(R.string.friends_message),
-                style = privacyTextStyle(14, 18f, FontWeight.Bold),
+                style = screenTextStyle(14, 18f, FontWeight.Bold),
                 color = Ink,
             )
           },
@@ -514,7 +515,7 @@ private fun FriendOptions(
           text = {
             Text(
                 stringResource(R.string.friends_remove),
-                style = privacyTextStyle(14, 18f, FontWeight.Bold),
+                style = screenTextStyle(14, 18f, FontWeight.Bold),
                 color = Ink,
             )
           },
@@ -547,14 +548,14 @@ private fun FriendsEmpty(
       IconBadge(icon)
       Text(
           stringResource(title),
-          style = privacyTextStyle(22, 28f, FontWeight.ExtraBold),
+          style = screenTextStyle(22, 28f, FontWeight.ExtraBold),
           color = Ink,
           textAlign = TextAlign.Center,
           modifier = Modifier.semantics { heading() },
       )
       Text(
           stringResource(body),
-          style = privacyTextStyle(14, 18f),
+          style = screenTextStyle(14, 18f),
           color = Ink3,
           textAlign = TextAlign.Center,
       )
@@ -580,12 +581,12 @@ private fun OfflineFriendsBanner() {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
       Text(
           stringResource(R.string.friends_offline),
-          style = privacyTextStyle(13, 17f, FontWeight.Bold),
+          style = screenTextStyle(13, 17f, FontWeight.Bold),
           color = Ink,
       )
       Text(
           stringResource(R.string.friends_offline_saved),
-          style = privacyTextStyle(12, 15f),
+          style = screenTextStyle(12, 15f),
           color = Ink3,
       )
     }
@@ -649,12 +650,12 @@ private fun ActionNotice(
               stringResource(
                   if (canRetry) R.string.friends_try_again else R.string.friends_dismiss
               ),
-              style = privacyTextStyle(13, 17f, FontWeight.Bold),
+              style = screenTextStyle(13, 17f, FontWeight.Bold),
               color = Bg,
           )
         }
       },
   ) {
-    Text(stringResource(message), style = privacyTextStyle(13, 17f))
+    Text(stringResource(message), style = screenTextStyle(13, 17f))
   }
 }

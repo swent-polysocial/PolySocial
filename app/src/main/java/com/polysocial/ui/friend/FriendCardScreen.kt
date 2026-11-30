@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared student UI primitives, #475).
 // Contributors: Claude Opus 5.5 (drafted the scanned student's card from Figma section 15 and its
 // #359 states, in ScanFriendScreen.kt); Claude (Opus 5.5, Anthropic) (moved it here to share it,
 // #452; the lookup's note, #452); Konstantinos Perdikeas (directed, reviewed and owns it).
@@ -25,7 +26,7 @@ import com.polysocial.R
 import com.polysocial.resources.C
 import com.polysocial.ui.common.PrimaryButton
 import com.polysocial.ui.common.StudentProfileCard
-import com.polysocial.ui.profile.privacyTextStyle
+import com.polysocial.ui.common.screenTextStyle
 import com.polysocial.ui.theme.AccentText
 import com.polysocial.ui.theme.Bg
 import com.polysocial.ui.theme.Ink2
@@ -86,7 +87,7 @@ internal fun FriendCardAction(card: FriendCard, addNote: String?, onButton: () -
           note,
           color = if (card.error != null) AccentText else Ink2,
           textAlign = TextAlign.Center,
-          style = privacyTextStyle(13, 16.4f),
+          style = screenTextStyle(13, 16.4f),
           modifier = Modifier.fillMaxWidth().testTag(C.Tag.scan_friend_note),
       )
       Spacer(Modifier.height(18.dp))
