@@ -97,7 +97,7 @@ test("more than a page is read in pages of 500 and deleted in batches of 500", a
   assert.equal(state.commits, 2);
 });
 
-test("a page whose messages are in more than 500 groups reads their parents 500 at a time", async () => {
+test("a page of 500 messages with 1000 events and groups reads them 500 at a time", async () => {
   const messages = numbered("events/e", MAX_BATCH_WRITES).map((event) => `${event}/groups/g/messages/m`);
   const { db, documents } = fakeFirestore(messages);
 
