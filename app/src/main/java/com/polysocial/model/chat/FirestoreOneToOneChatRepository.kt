@@ -189,8 +189,8 @@ class FirestoreOneToOneChatRepository(
       db.collection(USERS_COLLECTION).document(uid).collection(HIDDEN_CHATS_COLLECTION)
 
   /**
-   * Listens to the student's whole `users/{uid}/hiddenChats`, the chats' listener with its results;
-   * a marker that can't be read is left out.
+   * Listens to the student's whole `users/{uid}/hiddenChats` with [listenToChat], like
+   * [observeMyChats]; a marker that can't be read is left out.
    */
   override fun observeHiddenChats(): Flow<HiddenChatsResult> =
       listenToChat(
@@ -211,8 +211,8 @@ class FirestoreOneToOneChatRepository(
       }
 
   /**
-   * Checks the ID, the user and the connection ([NetworkMonitor] first, like sending, so a hide
-   * fails offline instead of being queued), then hides in one transaction tried once (see
+   * Checks the ID and the user, then the connection with [NetworkMonitor], like sending, so a hide
+   * fails offline instead of being queued, then hides in one transaction tried once (see
    * [hideAttempt]).
    *
    * The contract's "for any reason but being offline" is, exactly: an attempt that read the marker
