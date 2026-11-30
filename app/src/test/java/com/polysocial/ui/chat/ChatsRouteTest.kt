@@ -6,8 +6,11 @@ import android.app.Application
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
@@ -18,6 +21,7 @@ import com.polysocial.model.event.EventCategory
 import com.polysocial.model.event.FakeEventRepository
 import com.polysocial.model.event.validEvent
 import com.polysocial.model.friend.FakeFriendRepository
+import com.polysocial.model.friend.friendshipId
 import com.polysocial.model.group.FakeGroupRepository
 import com.polysocial.model.network.FakeNetworkMonitor
 import com.polysocial.model.user.FakePublicProfileRepository
@@ -107,5 +111,59 @@ class ChatsRouteTest {
     composeTestRule.waitForIdle()
 
     composeTestRule.onNodeWithTag(ChatsTags.row("party", "group-1")).assert(hasText("Just you"))
+  }
+
+  // ---- Delete for me (#438) ----
+
+  private val leaChat = checkNotNull(friendshipId("me", "lea"))
+
+  /** Léa's chat, the two friends, with her message at noon. */
+  private fun seedLeasChat() {
+    friends.seedAcceptedFriendship("me", "lea")
+    oneToOne.seedChat(leaChat)
+    oneToOne.seedMessage(leaChat, "p1", "lea", "See you there", NOON)
+  }
+
+  private fun deleteLeasChatFromItsRow() {
+    composeTestRule.onNodeWithTag(ChatsTags.oneToOneRow(leaChat)).performTouchInput { longClick() }
+    composeTestRule.onNodeWithTag(ChatsTags.DELETE_FOR_ME).performClick()
+    composeTestRule.onNodeWithText("Delete this chat for you?").assertExists()
+    composeTestRule.onNodeWithTag(ChatsTags.DELETE_FOR_ME_CONFIRM).performClick()
+    composeTestRule.waitForIdle()
+  }
+
+  @Test
+  fun aOneToOneRow_isDeletedForMe_afterItsConfirmation() {
+    seedLeasChat()
+    show()
+
+    deleteLeasChatFromItsRow()
+
+    composeTestRule.onNodeWithTag(ChatsTags.oneToOneRow(leaChat)).assertDoesNotExist()
+    assertEquals(NOON, oneToOne.hiddenUpToOf(leaChat))
+  }
+
+  @Test
+  fun offline_theRowStays_withTheNotice_andTryAgainDeletesIt() {
+    seedLeasChat()
+    oneToOne.online = false
+    show()
+
+    deleteLeasChatFromItsRow()
+
+    composeTestRule.onNodeWithTag(ChatsTags.DELETE_FOR_ME_NOTICE).assertExists()
+    composeTestRule.onNodeWithText("You’re offline. Couldn’t delete the chat.").assertExists()
+    composeTestRule.onNodeWithTag(ChatsTags.oneToOneRow(leaChat)).assert(hasText("Léa Martin"))
+
+    oneToOne.online = true
+    composeTestRule.onNodeWithTag(ChatsTags.DELETE_FOR_ME_TRY_AGAIN).performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(ChatsTags.DELETE_FOR_ME_NOTICE).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(ChatsTags.oneToOneRow(leaChat)).assertDoesNotExist()
+  }
+
+  private companion object {
+    val NOON: Instant = Instant.parse("2030-01-02T11:00:00Z")
   }
 }
