@@ -5,6 +5,32 @@ import com.polysocial.model.friend.Friendship
 import com.polysocial.model.friend.FriendshipStatus
 import java.time.Instant
 
+/** What [OneToOneChatRepository.observeHiddenChats] emits. */
+sealed interface HiddenChatsResult {
+  /** Nothing has been read yet. Emitted first, unless a newer result already replaced it. */
+  data object Loading : HiddenChatsResult
+
+  /**
+   * The signed-in student's delete-for-me markers: the `hiddenUpTo` of each, by its chat's pair ID;
+   * empty when they have none. A stored marker that can't be read (a missing or wrong-typed
+   * `hiddenUpTo`) is left out, so its chat stays listed. Pass a chat's entry to [isChatHidden].
+   *
+   * @property fromCache true when they come from Firestore's offline cache, for example while the
+   *   device is offline. They may then be out of date.
+   */
+  data class Success(val hiddenUpTo: Map<String, Instant>, val fromCache: Boolean) :
+      HiddenChatsResult
+
+  /** The markers couldn't be read because the server can't be reached. The flow then ends. */
+  data object NetworkError : HiddenChatsResult
+
+  /**
+   * Any other failure, for example nobody signed in, or an association or a deleted account, whose
+   * read the Security Rules deny. The flow then ends.
+   */
+  data object UnexpectedError : HiddenChatsResult
+}
+
 /**
  * The time to delete a one-to-one chat for the signed-in student up to (#365, Architecture Diagram
  * 3.8, "Delete for me"): the `hiddenUpTo` that `OneToOneChatRepository.hideChat` stores, picked

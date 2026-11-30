@@ -156,4 +156,19 @@ interface OneToOneChatRepository {
    * between, so the commit failed, and the rerun finds it unsent and writes nothing.
    */
   suspend fun unsendMessage(pairId: String, messageId: String): UnsendMessageResult
+
+  /**
+   * Observes the signed-in student's delete-for-me markers (#365): the `hiddenUpTo` of each
+   * one-to-one chat they deleted for themselves ([hideChat]), by pair ID. One listener on their own
+   * `users/{uid}/hiddenChats`, which only they can read, so the other student never learns of a
+   * marker. A chat is off their Chats list while [isChatHidden] says so; its marker stays when the
+   * chat comes back, until the next [hideChat] moves it forward.
+   *
+   * The flow emits [HiddenChatsResult.Loading], then on every change, including from the offline
+   * cache and when only [HiddenChatsResult.Success.fromCache] changes. A slow collector gets only
+   * the latest result. It ends after a [HiddenChatsResult.NetworkError] or
+   * [HiddenChatsResult.UnexpectedError], which is always delivered. Cancelling the collection stops
+   * listening. The user is read when collection starts, so a new account needs a new collection.
+   */
+  fun observeHiddenChats(): Flow<HiddenChatsResult>
 }

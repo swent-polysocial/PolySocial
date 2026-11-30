@@ -14,6 +14,7 @@ import com.polysocial.model.event.isReadableEventId
 import com.polysocial.model.friend.isFriendshipIdOf
 import com.polysocial.model.friend.uidsOfFriendshipId
 import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.user.USERS_COLLECTION
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -181,4 +182,30 @@ class FirestoreOneToOneChatRepository(
       val senderId: String,
       val text: String,
   )
+
+  /** The signed-in student [uid]'s delete-for-me markers, `users/{uid}/hiddenChats`. */
+  private fun hiddenChats(uid: String): CollectionReference =
+      db.collection(USERS_COLLECTION).document(uid).collection(HIDDEN_CHATS_COLLECTION)
+
+  /**
+   * Listens to the student's whole `users/{uid}/hiddenChats`, the chats' listener with its results;
+   * a marker that can't be read is left out.
+   */
+  override fun observeHiddenChats(): Flow<HiddenChatsResult> =
+      listenToChat(
+          auth,
+          loading = HiddenChatsResult.Loading,
+          offline = HiddenChatsResult.NetworkError,
+          unexpected = HiddenChatsResult.UnexpectedError,
+          query = ::hiddenChats,
+      ) { snapshot, _ ->
+        HiddenChatsResult.Success(
+            snapshot.documents
+                .mapNotNull { marker ->
+                  hiddenUpToFromFirestore(marker.data)?.let { marker.id to it }
+                }
+                .toMap(),
+            snapshot.metadata.isFromCache,
+        )
+      }
 }
