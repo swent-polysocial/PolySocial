@@ -16,6 +16,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (Edit event's capacity warning tag, #407).
 // Contributors: Claude Opus 5.5 (student profile tags, #368); Konstantinos Perdikeas (directed,
 // reviewed and owns them).
+// Contributors: OpenAI Codex (profile username test tag, #451).
 package com.polysocial.resources
 
 // Like R, but C
@@ -64,6 +65,7 @@ object C {
     const val profile_friends_private = "profile_friends_private"
     const val profile_friend_row = "profile_friend_row"
     const val student_profile_name = "student_profile_name"
+    const val student_profile_username = "student_profile_username"
     const val student_profile_details = "student_profile_details"
     const val student_profile_bio = "student_profile_bio"
     const val student_profile_interest = "student_profile_interest"

@@ -21,6 +21,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the notice's new date and check-in, #473);
 // Konstantinos
 // Perdikeas (directed, reviewed and owns it).
+// Contributors: OpenAI Codex (date of the username privacy notice, #451).
 package com.polysocial.ui.profile
 
 import android.content.Context

@@ -1,6 +1,7 @@
 // Contributors: OpenAI Codex (bio UI and retry coverage, #449).
 // Contributors: OpenAI Codex (UI tests for editing section, year and interests, including the
 // route's offline retry and confirmed save, #235).
+// Contributors: OpenAI Codex (username field errors and offline retry, #451).
 package com.polysocial.ui.profile
 
 import android.app.Application
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -25,7 +27,9 @@ import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.user.FakeUserProfileRepository
 import com.polysocial.model.user.MAX_PROFILE_BIO_LENGTH
+import com.polysocial.model.user.FakeUsernameRepository
 import com.polysocial.model.user.ProfileResult
+import com.polysocial.model.user.SetUsernameResult
 import com.polysocial.model.user.UpdateProfileResult
 import com.polysocial.model.user.UserProfile
 import com.polysocial.ui.theme.PolySocialTheme
@@ -71,6 +75,7 @@ class EditProfileScreenTest {
             onInterest = { calls += "interest:$it" },
             onBio = { calls += "bio:$it" },
             onSave = { calls += "save" },
+            onUsername = { calls += "username:$it" },
         )
       }
     }
@@ -133,7 +138,7 @@ class EditProfileScreenTest {
     val auth = FakeAuthRepository(AuthUser(profile.uid, profile.email, isEmailVerified = true))
     val profiles = FakeUserProfileRepository(ProfileResult.Found(profile))
     profiles.updateProfileResult = UpdateProfileResult.NetworkError
-    val viewModel = EditProfileViewModel(auth, profiles)
+    val viewModel = EditProfileViewModel(auth, profiles, FakeUsernameRepository(profile.uid))
     var closes = 0
     composeTestRule.setContent {
       PolySocialTheme { EditProfileRoute(onBack = { closes++ }, viewModel = viewModel) }
@@ -178,7 +183,7 @@ class EditProfileScreenTest {
   fun bioCounterAndLimitFollowTheDraft() {
     val auth = FakeAuthRepository(AuthUser(profile.uid, profile.email, isEmailVerified = true))
     val profiles = FakeUserProfileRepository(ProfileResult.Found(profile))
-    val viewModel = EditProfileViewModel(auth, profiles)
+    val viewModel = EditProfileViewModel(auth, profiles, FakeUsernameRepository(profile.uid))
     composeTestRule.setContent {
       PolySocialTheme { EditProfileRoute(onBack = {}, viewModel = viewModel) }
     }
@@ -198,6 +203,44 @@ class EditProfileScreenTest {
     val output = File("build/reports/privacy/$name.png")
     output.parentFile?.mkdirs()
     output.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+  }
+
+  @Test
+  fun usernameErrorsStayInline_andAnOfflineClaimCanBeRetried() {
+    val auth = FakeAuthRepository(AuthUser(profile.uid, profile.email, isEmailVerified = true))
+    val names = FakeUsernameRepository(profile.uid)
+    names.names["taken"] = "another_student"
+    val vm =
+        EditProfileViewModel(auth, FakeUserProfileRepository(ProfileResult.Found(profile)), names)
+    var closes = 0
+    composeTestRule.setContent {
+      PolySocialTheme { EditProfileRoute(onBack = { closes++ }, viewModel = vm) }
+    }
+    settleRoute()
+    val input = composeTestRule.onNodeWithTag(EditProfileTags.USERNAME)
+    val problem = composeTestRule.onNodeWithTag(EditProfileTags.USERNAME_ERROR)
+    val save = composeTestRule.onNodeWithTag(EditProfileTags.SAVE)
+    input.performScrollTo().performTextReplacement("@9bad")
+    problem.assertTextContains(string(R.string.edit_profile_username_format))
+    save.assertIsNotEnabled()
+    input.performTextReplacement("ADMIN")
+    problem.assertTextContains(string(R.string.edit_profile_username_reserved))
+    input.performTextReplacement("@TAKEN")
+    save.performScrollTo().performClick()
+    settleRoute()
+    problem.performScrollTo().assertTextContains(string(R.string.edit_profile_username_taken))
+    input.performScrollTo().performTextReplacement("Free_2")
+    names.setFailure = SetUsernameResult.NetworkError
+    save.performScrollTo().performClick()
+    settleRoute()
+    save.assertTextContains(string(R.string.edit_profile_try_again))
+    input.performScrollTo().assertTextContains("free_2")
+    assertEquals(0, closes)
+    names.setFailure = null
+    save.performScrollTo().performClick()
+    settleRoute()
+    assertEquals(profile.uid, names.names["free_2"])
+    assertEquals(1, closes)
   }
 
   private fun settleRoute() {
