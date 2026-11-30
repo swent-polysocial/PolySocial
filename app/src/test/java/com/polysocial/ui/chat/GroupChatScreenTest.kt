@@ -639,6 +639,79 @@ class GroupChatScreenTest {
   }
 
   @Test
+  fun newMessagesWhileUnsending_keepTheConfirmationAndTheNoticeOnMyMessage() {
+    showMessages()
+    askToUnsendMine()
+
+    messages.seedMessage(EVENT, group.id, "later", PEER, "On my way", NOW.plusSeconds(120))
+    settle()
+    compose.onNodeWithText("On my way").assertExists()
+    messages.unsendFailure = UnsendMessageResult.UnexpectedError
+    tap(ChatUnsendTags.CONFIRM)
+    compose.onNodeWithTag(ChatUnsendTags.NOTICE).assertIsDisplayed()
+
+    messages.seedMessage(EVENT, group.id, "latest", PEER, "Here!", NOW.plusSeconds(180))
+    settle()
+    compose.onNodeWithText("Here!").assertExists()
+    messages.unsendFailure = null
+    tap(ChatUnsendTags.TRY_AGAIN)
+
+    assertTrue(stored(MINE).isUnsent)
+    assertFalse(stored("later").isUnsent)
+    assertFalse(stored("latest").isUnsent)
+  }
+
+  @Test
+  fun tryAgainAfterAnUnsendThatFailedAsTheStudentLeft_closesItWithoutCallingAgain() {
+    val finish = CompletableDeferred<Unit>()
+    var calls = 0
+    showMessages(
+        object : MessageRepository by messages {
+          override suspend fun unsendMessage(
+              eventId: String,
+              groupId: String,
+              messageId: String,
+          ): UnsendMessageResult {
+            calls++
+            finish.await()
+            return messages.unsendMessage(eventId, groupId, messageId)
+          }
+        }
+    )
+    askToUnsendMine()
+    tap(ChatUnsendTags.CONFIRM)
+
+    assertTrue(runBlocking { groups.leaveGroup(EVENT, group.id) } is GroupWriteResult.Success)
+    // The rules read the group, so they refuse the unsend under way.
+    messages.setMembers(EVENT, group.id, setOf(PEER))
+    settle()
+    finish.complete(Unit)
+    settle()
+
+    // It ended after leaving, so close() didn't remove it: its notice shows over the note.
+    text(R.string.chat_membership_ended).assertIsDisplayed()
+    compose.onNodeWithTag(ChatUnsendTags.NOTICE).assertIsDisplayed()
+    tap(ChatUnsendTags.TRY_AGAIN)
+
+    assertEquals(1, calls)
+    compose.onNodeWithTag(ChatUnsendTags.NOTICE).assertDoesNotExist()
+    assertFalse(stored(MINE).isUnsent)
+  }
+
+  @Test
+  fun signingOut_closesTheConfirmationWithoutUnsending() {
+    val viewModel = showMessages()
+    askToUnsendMine()
+
+    auth.user = null
+    viewModel.unsend()
+    settle()
+
+    assertFalse(stored(MINE).isUnsent)
+    compose.onNodeWithTag(ChatUnsendTags.CONFIRM).assertDoesNotExist()
+  }
+
+  @Test
   fun anotherAccount_cantConfirmTheUnsend() {
     val viewModel = showMessages()
     askToUnsendMine()
