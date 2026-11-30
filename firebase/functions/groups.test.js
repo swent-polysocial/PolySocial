@@ -13,15 +13,13 @@ const assert = require("node:assert/strict");
 const { deleteGroupsOfDeletedEvent, deleteMessagesOfDeletedGroup } = require("./groups");
 const { MAX_BATCH_WRITES, TRIGGER_REGION } = require("./registrations");
 const { backendError, fakeFirestore, fakeLogger } = require("./testing/fakeFirestore");
+const { numbered } = require("./testing/paths");
 
 /** The deleted event's data, as the trigger gets it: its organizer's UID. */
 const DELETED = { createdBy: "organizer" };
 
 /** The group whose deletion most tests run deleteGroupMessages for. */
 const G1 = { eventId: "e1", groupId: "g1" };
-
-/** `count` paths `${prefix}0`, `${prefix}1`… */
-const numbered = (prefix, count) => Array.from({ length: count }, (_, i) => `${prefix}${i}`);
 
 test("a cancelled event's groups and markers are deleted, its registrations and other events' are kept", async () => {
   const { db, documents } = fakeFirestore([

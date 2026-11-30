@@ -8,6 +8,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { MAX_BATCH_WRITES } = require("../registrations");
 const { backendError, fakeFirestore } = require("../testing/fakeFirestore");
+const { numbered } = require("../testing/paths");
 const { describeFailure, formatSummary, parseArgs, sweepOrphans } = require("./sweepOrphans");
 
 /** What the sweep never deletes: an existing event, its group and chat, and one-to-one chats. */
@@ -42,9 +43,6 @@ const COUNTS = {
   groupMembers: { read: 2, orphans: 1 },
   attendees: { read: 3, orphans: 2 },
 };
-
-/** `count` paths `${prefix}0`, `${prefix}1`… */
-const numbered = (prefix, count) => Array.from({ length: count }, (_, i) => `${prefix}${i}`);
 
 const sorted = (paths) => [...paths].sort();
 
