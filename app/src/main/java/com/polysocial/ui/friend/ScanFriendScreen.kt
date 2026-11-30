@@ -3,86 +3,23 @@
 // states and the review fixes; moved its card to StudentProfileCard, #368); Konstantinos
 // Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (its card moved to the shared FriendCardScreen, #452).
+// Contributors: Claude (Opus 5.5, Anthropic) (its camera, sheets and permission moved to the shared
+// QrScanScreen.kt, #470); Ayoub Fechtane (directed and owns that change).
 package com.polysocial.ui.friend
 
-import android.Manifest
-import android.content.Context
-import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.annotation.StringRes
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.polysocial.R
 import com.polysocial.resources.C
-import com.polysocial.ui.common.PrimaryButton
 import com.polysocial.ui.common.openAppSettings
-import com.polysocial.ui.common.screenTextStyle
-import com.polysocial.ui.profile.PrivacyHeader
-import com.polysocial.ui.theme.AccentText
-import com.polysocial.ui.theme.Bg
-import com.polysocial.ui.theme.Border
-import com.polysocial.ui.theme.Ink
-import com.polysocial.ui.theme.Ink2
-import com.polysocial.ui.theme.WarningSoft
-
-/** Whether the scanner may use the camera. */
-enum class CameraAccess {
-  /** Not granted yet: the system dialog is up, or about to be. */
-  ASKING,
-  GRANTED,
-  DENIED,
-}
 
 /**
  * Navigation boundary for Scan a friend's code (#359): asks for the camera when it opens, never
@@ -97,28 +34,11 @@ fun ScanFriendRoute(
 ) {
   val context = LocalContext.current
   val state by viewModel.uiState.collectAsStateWithLifecycle()
-  var granted by rememberSaveable { mutableStateOf(context.hasCameraPermission()) }
-  var asked by rememberSaveable { mutableStateOf(false) }
-  val request =
-      rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        granted = it
-        asked = true
-      }
-  LaunchedEffect(Unit) { if (!granted && !asked) request.launch(Manifest.permission.CAMERA) }
-  // Back from Settings: the camera may have been allowed there.
-  LifecycleResumeEffect(Unit) {
-    granted = context.hasCameraPermission()
-    onPauseOrDispose {}
-  }
+  val access = rememberCameraAccess()
   BackHandler(onBack = onBack)
   ScanFriendScreen(
       state = state,
-      access =
-          when {
-            granted -> CameraAccess.GRANTED
-            asked -> CameraAccess.DENIED
-            else -> CameraAccess.ASKING
-          },
+      access = access,
       scanner = scanner,
       onClose = onBack,
       onCode = viewModel::onCodeScanned,
@@ -128,10 +48,6 @@ fun ScanFriendRoute(
       onCameraError = viewModel::onCameraError,
   )
 }
-
-private fun Context.hasCameraPermission() =
-    ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
-        PackageManager.PERMISSION_GRANTED
 
 /**
  * Scan a friend's code, as in Figma section 15 (#336) and its #359 states: the camera, "Camera
@@ -151,389 +67,86 @@ fun ScanFriendScreen(
     onCameraError: () -> Unit,
 ) {
   Box(Modifier.fillMaxSize().testTag(C.Tag.scan_friend_screen)) {
-    when {
-      state is ScanFriendUiState.Card -> FriendCardScreen(state.toFriendCard(), onClose, onButton)
-      access == CameraAccess.DENIED -> CameraOff(onClose, onOpenSettings)
-      else ->
-          CameraView(
-              state,
-              access == CameraAccess.GRANTED,
-              scanner,
-              onClose,
-              onCode,
-              onCameraError,
-          )
-    }
-    if (state is ScanFriendUiState.Problem && access != CameraAccess.DENIED) {
-      ProblemSheet(state.problem, onScanAgain, onClose)
-    }
-  }
-}
-
-/** Figma "Scan a friend's code · Camera": the dark scanner with its frame and torch. */
-@Composable
-private fun CameraView(
-    state: ScanFriendUiState,
-    granted: Boolean,
-    scanner: QrScanner,
-    onClose: () -> Unit,
-    onCode: (String) -> Unit,
-    onCameraError: () -> Unit,
-) {
-  var torchOn by rememberSaveable { mutableStateOf(false) }
-  // A camera that failed to start is left out, so Try again starts a new one.
-  val cameraFailed = state == ScanFriendUiState.Problem(ScanProblem.CAMERA_FAILED)
-  Column(
-      Modifier.fillMaxSize().background(Ink),
-      horizontalAlignment = Alignment.CenterHorizontally,
-  ) {
-    ScanHeader(R.string.scan_friend_title, onClose, dark = true)
-    // Scrolls in a short window (landscape), so the torch below always stays on screen.
-    Column(
-        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-      Spacer(Modifier.height(128.dp))
-      Box(Modifier.size(240.dp), contentAlignment = Alignment.Center) {
-        if (granted && !cameraFailed) {
-          scanner.Camera(
-              scanning = state == ScanFriendUiState.Scanning,
-              torchOn = torchOn,
-              onCode = onCode,
-              onError = onCameraError,
-              modifier =
-                  Modifier.fillMaxSize()
-                      .clip(RoundedCornerShape(24.dp))
-                      .testTag(C.Tag.scan_friend_camera),
-          )
-        } else {
-          Box(Modifier.fillMaxSize().background(CameraSurface, RoundedCornerShape(24.dp)))
-        }
-        ViewfinderCorners()
-        if (state == ScanFriendUiState.Loading) LoadingOverlay()
-      }
-      Spacer(Modifier.height(27.dp))
-      Text(
-          stringResource(R.string.scan_friend_heading),
-          color = Bg,
-          style = screenTextStyle(20, 25.2f, FontWeight.ExtraBold),
-          modifier = Modifier.semantics { heading() },
-      )
-      Spacer(Modifier.height(12.dp))
-      Text(
-          stringResource(R.string.scan_friend_hint),
-          color = CameraHint,
-          textAlign = TextAlign.Center,
-          style = screenTextStyle(14, 21f),
-          modifier = Modifier.padding(horizontal = 30.dp),
+    if (state is ScanFriendUiState.Card) {
+      FriendCardScreen(state.toFriendCard(), onClose, onButton)
+    } else {
+      val problem = (state as? ScanFriendUiState.Problem)?.problem
+      QrScanContent(
+          texts = FriendScanTexts,
+          tags = FriendScanTags,
+          access = access,
+          scanner = scanner,
+          scanning = state == ScanFriendUiState.Scanning,
+          loading = state == ScanFriendUiState.Loading,
+          cameraFailed = problem == ScanProblem.CAMERA_FAILED,
+          sheet = problem?.sheet,
+          onClose = onClose,
+          onCode = onCode,
+          onCameraError = onCameraError,
+          onSheetAction = onScanAgain,
+          onOpenSettings = onOpenSettings,
       )
     }
-    Spacer(Modifier.height(16.dp))
-    TorchButton(torchOn) { torchOn = !torchOn }
-    Spacer(Modifier.height(31.dp))
   }
 }
 
-/** The frame's four white corners and Figma's red scan line, drawn over the camera. */
-@Composable
-private fun BoxScope.ViewfinderCorners() {
-  Canvas(Modifier.matchParentSize()) {
-    val stroke = 3.dp.toPx()
-    val arm = 46.dp.toPx()
-    val radius = 24.dp.toPx()
-    val inset = -stroke / 2
-    val right = size.width - inset
-    val bottom = size.height - inset
-    for ((corner, start, sweep) in
-        listOf(
-            Triple(Offset(inset, inset), 180f, 90f),
-            Triple(Offset(right - radius * 2, inset), 270f, 90f),
-            Triple(Offset(inset, bottom - radius * 2), 90f, 90f),
-            Triple(Offset(right - radius * 2, bottom - radius * 2), 0f, 90f),
-        )) {
-      drawArc(
-          Bg,
-          start,
-          sweep,
-          useCenter = false,
-          topLeft = corner,
-          size = androidx.compose.ui.geometry.Size(radius * 2, radius * 2),
-          style = Stroke(stroke, cap = StrokeCap.Round),
-      )
-    }
-    val armEnd = arm - radius
-    drawLine(
-        Bg,
-        Offset(inset + radius, inset),
-        Offset(inset + radius + armEnd, inset),
-        stroke,
-        StrokeCap.Round,
+private val FriendScanTexts =
+    QrScanTexts(
+        title = R.string.scan_friend_title,
+        heading = R.string.scan_friend_heading,
+        hint = R.string.scan_friend_hint,
+        loading = R.string.scan_friend_loading,
+        cameraOffBody = R.string.scan_friend_camera_off_body,
+        back = R.string.scan_friend_back_to_my_code,
     )
-    drawLine(
-        Bg,
-        Offset(right - radius, inset),
-        Offset(right - radius - armEnd, inset),
-        stroke,
-        StrokeCap.Round,
-    )
-    drawLine(
-        Bg,
-        Offset(inset + radius, bottom),
-        Offset(inset + radius + armEnd, bottom),
-        stroke,
-        StrokeCap.Round,
-    )
-    drawLine(
-        Bg,
-        Offset(right - radius, bottom),
-        Offset(right - radius - armEnd, bottom),
-        stroke,
-        StrokeCap.Round,
-    )
-    drawLine(
-        Bg,
-        Offset(inset, inset + radius),
-        Offset(inset, inset + radius + armEnd),
-        stroke,
-        StrokeCap.Round,
-    )
-    drawLine(
-        Bg,
-        Offset(right, inset + radius),
-        Offset(right, inset + radius + armEnd),
-        stroke,
-        StrokeCap.Round,
-    )
-    drawLine(
-        Bg,
-        Offset(inset, bottom - radius),
-        Offset(inset, bottom - radius - armEnd),
-        stroke,
-        StrokeCap.Round,
-    )
-    drawLine(
-        Bg,
-        Offset(right, bottom - radius),
-        Offset(right, bottom - radius - armEnd),
-        stroke,
-        StrokeCap.Round,
-    )
-    val lineY = size.height / 2
-    drawLine(
-        ScanLine,
-        Offset(20.dp.toPx(), lineY),
-        Offset(size.width - 20.dp.toPx(), lineY),
-        2.dp.toPx(),
-    )
-  }
-}
 
-@Composable
-private fun BoxScope.LoadingOverlay() {
-  val description = stringResource(R.string.scan_friend_loading)
-  Box(
-      Modifier.matchParentSize()
-          .background(Ink.copy(alpha = 0.6f), RoundedCornerShape(24.dp))
-          .testTag(C.Tag.scan_friend_loading)
-          .semantics { contentDescription = description },
-      contentAlignment = Alignment.Center,
-  ) {
-    CircularProgressIndicator(color = Bg, strokeWidth = 3.dp)
-  }
-}
-
-/** Figma's round Torch button under its label. */
-@Composable
-private fun TorchButton(on: Boolean, onToggle: () -> Unit) {
-  Column(horizontalAlignment = Alignment.CenterHorizontally) {
-    Box(
-        Modifier.size(56.dp)
-            .clip(CircleShape)
-            .background(if (on) Bg else CameraSurface)
-            .clickable(role = Role.Switch, onClick = onToggle)
-            .testTag(C.Tag.scan_friend_torch),
-        contentAlignment = Alignment.Center,
-    ) {
-      Icon(
-          painterResource(R.drawable.ic_torch),
-          contentDescription = stringResource(R.string.scan_friend_torch),
-          tint = if (on) Ink else Bg,
-          modifier = Modifier.size(22.dp),
-      )
-    }
-    Spacer(Modifier.height(10.dp))
-    Text(
-        stringResource(R.string.scan_friend_torch),
-        color = CameraHint,
-        style = screenTextStyle(12, 15.1f),
+/** Scan a friend's code's test tags, also its card's header (FriendCardScreen). */
+internal val FriendScanTags =
+    QrScanTags(
+        title = C.Tag.scan_friend_screen + "_title",
+        close = C.Tag.scan_friend_close,
+        camera = C.Tag.scan_friend_camera,
+        loading = C.Tag.scan_friend_loading,
+        torch = C.Tag.scan_friend_torch,
+        cameraOff = C.Tag.scan_friend_camera_off,
+        openSettings = C.Tag.scan_friend_open_settings,
+        sheet = C.Tag.scan_friend_problem,
+        sheetTitle = C.Tag.scan_friend_problem_title,
+        sheetAction = C.Tag.scan_friend_scan_again,
+        back = C.Tag.scan_friend_back_to_my_code,
     )
-  }
-}
 
-/** The title row: Close and the title, white on the camera, ink on white screens. */
-/** The header of Scan a friend's code's pages, also the shared card's (FriendCardScreen). */
-@Composable
-internal fun ScanHeader(@StringRes title: Int, onClose: () -> Unit, dark: Boolean) {
-  PrivacyHeader(
-      title,
-      C.Tag.scan_friend_screen + "_title",
-      onClose,
-      icon = R.drawable.ic_close,
-      iconDescription = R.string.scan_friend_close,
-      backTag = C.Tag.scan_friend_close,
-      color = if (dark) Bg else Ink,
-  )
-}
-
-/** Figma "Scan a friend's code · Camera denied": why scanning can't start, and the way out. */
-@Composable
-private fun CameraOff(onClose: () -> Unit, onOpenSettings: () -> Unit) {
-  Column(Modifier.fillMaxSize().background(Bg).testTag(C.Tag.scan_friend_camera_off)) {
-    ScanHeader(R.string.scan_friend_title, onClose, dark = false)
-    Column(
-        Modifier.weight(1f)
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-      Spacer(Modifier.height(150.dp))
-      Box(
-          Modifier.size(64.dp).background(WarningSoft, CircleShape),
-          contentAlignment = Alignment.Center,
-      ) {
-        androidx.compose.foundation.Image(
-            painterResource(R.drawable.ic_camera),
-            null,
-            Modifier.size(28.dp),
-        )
-      }
-      Spacer(Modifier.height(20.dp))
-      Title(R.string.scan_friend_camera_off_title, TextAlign.Center)
-      Spacer(Modifier.height(12.dp))
-      Body(stringResource(R.string.scan_friend_camera_off_body), TextAlign.Center)
-    }
-    Actions(
-        primary = R.string.scan_friend_open_settings,
-        primaryTag = C.Tag.scan_friend_open_settings,
-        onPrimary = onOpenSettings,
-        onBack = onClose,
-    )
-  }
-}
-
-/** Figma's sheet over the paused camera when a scan opens no card (#336 and #359's states). */
-@Composable
-private fun BoxScope.ProblemSheet(
-    problem: ScanProblem,
-    onScanAgain: () -> Unit,
-    onBack: () -> Unit,
-) {
-  Box(Modifier.matchParentSize().background(Ink.copy(alpha = 0.6f)))
-  Column(
-      Modifier.align(Alignment.BottomCenter)
-          .fillMaxWidth()
-          .background(Bg, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-          .testTag(C.Tag.scan_friend_problem),
-  ) {
-    Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp)) {
-      Box(Modifier.size(width = 36.dp, height = 4.dp).background(Border, RoundedCornerShape(2.dp)))
-      Spacer(Modifier.height(13.dp))
-      Icon(painterResource(R.drawable.ic_alert), null, Modifier.size(20.dp), tint = AccentText)
-      Spacer(Modifier.height(13.dp))
-      Title(problem.title, TextAlign.Start, Modifier.testTag(C.Tag.scan_friend_problem_title))
-      Spacer(Modifier.height(13.dp))
-      Body(stringResource(problem.body), TextAlign.Start)
-    }
-    Actions(
-        if (problem == ScanProblem.CAMERA_FAILED) R.string.scan_friend_try_again
-        else R.string.scan_friend_scan_again,
-        C.Tag.scan_friend_scan_again,
-        onScanAgain,
-        onBack,
-        top = 20.dp,
-    )
-  }
-}
-
-private val ScanProblem.title: Int
+private val ScanProblem.sheet: QrScanSheet
   get() =
       when (this) {
-        ScanProblem.INVALID_CODE -> R.string.scan_friend_invalid_title
-        ScanProblem.OWN_CODE -> R.string.scan_friend_own_title
-        ScanProblem.NOT_FOUND -> R.string.scan_friend_not_found_title
-        ScanProblem.COULD_NOT_LOAD -> R.string.scan_friend_not_loaded_title
-        ScanProblem.CAMERA_FAILED -> R.string.scan_friend_camera_failed_title
+        ScanProblem.INVALID_CODE ->
+            QrScanSheet(
+                R.string.scan_friend_invalid_title,
+                R.string.scan_friend_invalid_body,
+                R.string.scan_friend_scan_again,
+            )
+        ScanProblem.OWN_CODE ->
+            QrScanSheet(
+                R.string.scan_friend_own_title,
+                R.string.scan_friend_own_body,
+                R.string.scan_friend_scan_again,
+            )
+        ScanProblem.NOT_FOUND ->
+            QrScanSheet(
+                R.string.scan_friend_not_found_title,
+                R.string.scan_friend_not_found_body,
+                R.string.scan_friend_scan_again,
+            )
+        ScanProblem.COULD_NOT_LOAD ->
+            QrScanSheet(
+                R.string.scan_friend_not_loaded_title,
+                R.string.scan_friend_not_loaded_body,
+                R.string.scan_friend_scan_again,
+            )
+        ScanProblem.CAMERA_FAILED ->
+            QrScanSheet(
+                R.string.scan_friend_camera_failed_title,
+                R.string.scan_friend_camera_failed_body,
+                R.string.scan_friend_try_again,
+            )
       }
-
-private val ScanProblem.body: Int
-  get() =
-      when (this) {
-        ScanProblem.INVALID_CODE -> R.string.scan_friend_invalid_body
-        ScanProblem.OWN_CODE -> R.string.scan_friend_own_body
-        ScanProblem.NOT_FOUND -> R.string.scan_friend_not_found_body
-        ScanProblem.COULD_NOT_LOAD -> R.string.scan_friend_not_loaded_body
-        ScanProblem.CAMERA_FAILED -> R.string.scan_friend_camera_failed_body
-      }
-
-/** Figma's two stacked buttons: a dark primary one, then "Back to my code" outlined. */
-@Composable
-private fun Actions(
-    @StringRes primary: Int,
-    primaryTag: String,
-    onPrimary: () -> Unit,
-    onBack: () -> Unit,
-    top: androidx.compose.ui.unit.Dp = 0.dp,
-) {
-  Column(Modifier.padding(start = 20.dp, end = 20.dp, top = top, bottom = 28.dp)) {
-    PrimaryButton(stringResource(primary), enabled = true, tag = primaryTag, onClick = onPrimary)
-    Spacer(Modifier.height(10.dp))
-    Box(
-        Modifier.fillMaxWidth()
-            .height(52.dp)
-            .clip(RoundedCornerShape(26.dp))
-            .border(BorderStroke(1.dp, Border), RoundedCornerShape(26.dp))
-            .background(Bg)
-            .clickable(role = Role.Button, onClick = onBack)
-            .testTag(C.Tag.scan_friend_back_to_my_code),
-        contentAlignment = Alignment.Center,
-    ) {
-      Text(
-          stringResource(R.string.scan_friend_back_to_my_code),
-          style = MaterialTheme.typography.titleSmall,
-          color = Ink,
-      )
-    }
-  }
-}
-
-@Composable
-private fun Title(@StringRes text: Int, align: TextAlign, modifier: Modifier = Modifier) {
-  Text(
-      stringResource(text),
-      color = Ink,
-      textAlign = align,
-      style = screenTextStyle(22, 27.7f, FontWeight.ExtraBold),
-      modifier = modifier.fillMaxWidth().semantics { heading() },
-  )
-}
-
-@Composable
-private fun Body(text: String, align: TextAlign) {
-  Text(
-      text,
-      color = Ink2,
-      textAlign = align,
-      style = screenTextStyle(14, 18f),
-      modifier = Modifier.fillMaxWidth(),
-  )
-}
-
-/** Figma's camera surfaces: the empty preview and the torch's circle. */
-private val CameraSurface = Color(0xFF2A2A31)
-
-/** Figma's hint and Torch label on the camera. */
-private val CameraHint = Color(0xFFC9C9D1)
-
-/** Figma's red scan line. */
-private val ScanLine = Color(0xFFFF6B72)

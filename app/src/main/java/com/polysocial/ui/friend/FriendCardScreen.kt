@@ -4,6 +4,7 @@
 // #452; the lookup's note, #452); Konstantinos Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (the friend action on a student's profile, #478);
 // Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (its header takes the shared scanner's tags, #470).
 package com.polysocial.ui.friend
 
 import androidx.compose.foundation.background
@@ -46,7 +47,7 @@ internal fun FriendCardScreen(
     addNote: String? = null,
 ) {
   Column(Modifier.fillMaxSize().background(Bg).testTag(C.Tag.scan_friend_card)) {
-    ScanHeader(R.string.scan_friend_profile_title, onClose, dark = false)
+    ScanHeader(R.string.scan_friend_profile_title, FriendScanTags, onClose, dark = false)
     Column(
         Modifier.weight(1f)
             .fillMaxWidth()
