@@ -1,8 +1,9 @@
+<!-- Contributors: OpenAI Codex (GPT-6.2 Sol, high, updated the current design link for #545). -->
 <!-- Contributors: OpenAI Codex (recorded the team Figma asset exports and shared-vector reuse for #103). -->
 
 # Privacy screen assets
 
-The team owns the design in [First proposal revamped](https://www.figma.com/design/7Gt7tmy1ikpNyNBh1P6QdY/App-Mockup?node-id=124-468).
+The team owns the [Privacy & data design on M3](https://www.figma.com/design/7Gt7tmy1ikpNyNBh1P6QdY/App-Mockup?node-id=1930-9937).
 
 The screen reuses the team's existing Figma vectors for Back, check, chevron, info, pin and shield (`ic_back`, `ic_check`, `ic_chevron_right`, `ic_info`, `ic_pin`, `ic_shield`). Their original contributor headers remain unchanged. The privacy UI supplies its text/icon color, so the shared info and pin vectors keep the notice's appearance.
 
