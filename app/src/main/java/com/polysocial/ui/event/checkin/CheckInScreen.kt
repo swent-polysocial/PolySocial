@@ -1,6 +1,8 @@
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared student UI primitives, #475).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; implemented Figma Section 20 for #469 under Lucas
 // Pinto Ricardo’s supervision and approval).
+// Contributors: Claude (Opus 5.5, Anthropic) (Scan entrance QR opens the scanner, #470); Ayoub
+// Fechtane (directed and owns it).
 package com.polysocial.ui.event.checkin
 
 import androidx.annotation.DrawableRes
@@ -101,6 +103,7 @@ internal fun CheckInScreen(
     state: CheckInState,
     onBack: () -> Unit,
     onCheck: () -> Unit,
+    onScanQr: () -> Unit,
     onSettings: () -> Boolean,
     onOpenGroup: (() -> Unit)?,
     modifier: Modifier = Modifier,
@@ -119,7 +122,6 @@ internal fun CheckInScreen(
       }.takeUnless { showingWindow }
   val snackbar = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
-  val qrUnavailable = stringResource(R.string.check_in_qr_unavailable)
   val settingsUnavailable = stringResource(R.string.check_in_settings_unavailable)
   fun showMessage(message: String) {
     snackbar.currentSnackbarData?.dismiss()
@@ -153,7 +155,7 @@ internal fun CheckInScreen(
             showingWindow,
             onBack,
             onCheck,
-            onQr = { showMessage(qrUnavailable) },
+            onQr = onScanQr,
             onSettings = { if (!onSettings()) showMessage(settingsUnavailable) },
             onOpenGroup = onOpenGroup,
         )
