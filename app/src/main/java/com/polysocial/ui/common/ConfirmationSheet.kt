@@ -181,10 +181,10 @@ fun SheetSecondaryButton(
 }
 
 /**
- * The Friends design's confirmation sheet (Remove friend, #360; Unsend, #436): a centered handle,
- * [icon]'s badge, [title], [body], a red [confirm] button and an outlined [keep] pill. Confirming
- * slides the sheet away, then calls [onConfirm]; Keep, Back, a swipe or the scrim slide it away and
- * call [onKeep].
+ * The Friends design's confirmation sheet (Remove friend, #360; Unsend, #436, in both chats; Delete
+ * for me, #438): a centered handle, [icon]'s badge, [title], [body], a red [confirm] button and an
+ * outlined [keep] pill. Confirming slides the sheet away, then calls [onConfirm]; Keep, Back, a
+ * swipe or the scrim slide it away and call [onKeep].
  */
 @Composable
 fun CenteredConfirmationSheet(
