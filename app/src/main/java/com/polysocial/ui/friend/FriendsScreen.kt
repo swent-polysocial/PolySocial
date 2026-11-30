@@ -36,9 +36,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Snackbar
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,13 +49,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -69,6 +64,7 @@ import com.polysocial.ui.common.CenteredConfirmationSheet
 import com.polysocial.ui.common.ErrorState
 import com.polysocial.ui.common.IconBadge
 import com.polysocial.ui.common.LoadingState
+import com.polysocial.ui.common.NoticeSnackbar
 import com.polysocial.ui.common.OutlinePill
 import com.polysocial.ui.common.PrimaryButton
 import com.polysocial.ui.common.SubpageHeader
@@ -629,33 +625,13 @@ private fun ActionNotice(
             else R.string.friends_friendship_changed
       }
   val canRetry = notice != FriendsNotice.FRIENDSHIP_CHANGED
-  Snackbar(
-      modifier =
-          Modifier.testTag(FriendsTags.NOTICE).semantics {
-            liveRegion = LiveRegionMode.Polite
-            dismiss {
-              actions.onDismissNotice()
-              true
-            }
-          },
-      shape = RoundedCornerShape(12.dp),
-      containerColor = Ink,
-      contentColor = Bg,
-      action = {
-        TextButton(
-            onClick = if (canRetry) actions.onRetryAction else actions.onDismissNotice,
-            modifier = Modifier.testTag(FriendsTags.NOTICE_ACTION),
-        ) {
-          Text(
-              stringResource(
-                  if (canRetry) R.string.friends_try_again else R.string.friends_dismiss
-              ),
-              style = screenTextStyle(13, 17f, FontWeight.Bold),
-              color = Bg,
-          )
-        }
-      },
-  ) {
-    Text(stringResource(message), style = screenTextStyle(13, 17f))
-  }
+  NoticeSnackbar(
+      message = stringResource(message),
+      action =
+          stringResource(if (canRetry) R.string.friends_try_again else R.string.friends_dismiss),
+      onAction = if (canRetry) actions.onRetryAction else actions.onDismissNotice,
+      onDismiss = actions.onDismissNotice,
+      tag = FriendsTags.NOTICE,
+      actionTag = FriendsTags.NOTICE_ACTION,
+  )
 }
