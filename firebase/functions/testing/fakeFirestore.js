@@ -39,7 +39,8 @@ function backendError(code) {
  * or several documents with `getAll`, at most 500) whose deletes and updates apply together at
  * commit. A collection group's every document is read with `select()` (references only) in pages
  * of `limit` (at most 500), each after the `startAfter` document, in Firestore's order, never the
- * same page twice in a row (#512).
+ * same page twice in a row (#512). A transaction run with `{ readOnly: true }` refuses writes,
+ * as the Admin SDK does, and `readOnly` lists, for each transaction, whether it was one (#512).
  * `commits` counts the commits that wrote something; `failCommit` makes the next one throw;
  * `onCommit` runs after each commit, and `onTransaction` before each transaction's reads, to write
  * in between.
@@ -51,6 +52,7 @@ function fakeFirestore(paths, counts = {}, fields = {}) {
     failCommit: null,
     onCommit: null,
     onTransaction: null,
+    readOnly: [],
     counts: new Map(Object.entries(counts)),
     fields: new Map(Object.entries(fields)),
   };
@@ -135,8 +137,13 @@ function fakeFirestore(paths, counts = {}, fields = {}) {
         commit: () => commit(deletes),
       };
     },
-    async runTransaction(update) {
+    async runTransaction(update, options = {}) {
       if (state.onTransaction) state.onTransaction(documents);
+      const readOnly = options.readOnly === true;
+      state.readOnly.push(readOnly);
+      const refuseIfReadOnly = () => {
+        if (readOnly) throw new Error("Firestore read-only transactions cannot execute writes.");
+      };
       const deletes = [];
       const updates = [];
       const result = await update({
@@ -146,8 +153,14 @@ function fakeFirestore(paths, counts = {}, fields = {}) {
           assert.ok(targets.length <= MAX_BATCH_WRITES, "a read holds at most 500 documents");
           return targets.map((target) => snapshot(target.path));
         },
-        delete: (ref) => deletes.push(ref.path),
-        update: (ref, data) => updates.push([ref.path, data]),
+        delete: (ref) => {
+          refuseIfReadOnly();
+          deletes.push(ref.path);
+        },
+        update: (ref, data) => {
+          refuseIfReadOnly();
+          updates.push([ref.path, data]);
+        },
       });
       await commit(deletes, updates);
       return result;

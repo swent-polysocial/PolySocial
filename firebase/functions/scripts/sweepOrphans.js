@@ -94,7 +94,9 @@ async function sweepCollectionGroup(db, { collectionId, parentsOf }, apply) {
 /**
  * One transaction: reads the parents of the page's [documents], MAX_BATCH_WRITES at a time, and
  * with `apply` deletes each document one of whose parents is missing (at most a page, so at most
- * MAX_BATCH_WRITES deletes). Returns how many such documents there are.
+ * MAX_BATCH_WRITES deletes). Returns how many such documents there are. Without `apply` it is a
+ * read-only transaction, which can't write and takes no locks, so a dry run never holds up a
+ * student's write to a live event or group.
  */
 function sweepPage(db, documents, parentsOf, apply) {
   const children = documents
@@ -112,7 +114,7 @@ function sweepPage(db, documents, parentsOf, apply) {
     const orphans = children.filter((child) => child.parents.some((path) => missing.has(path)));
     if (apply) for (const orphan of orphans) transaction.delete(orphan.ref);
     return orphans.length;
-  });
+  }, apply ? undefined : { readOnly: true });
 }
 
 /** What the sweep prints: the counts of [sweepOrphans] in [project], and nothing else. */
