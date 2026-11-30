@@ -84,7 +84,9 @@ fun hideChatUpTo(latestMessage: Message, friendship: Friendship?): Instant {
  * neither does. Whether a chat without a message is listed at all is the caller's rule, not this
  * one's (a one-to-one chat is listed only once it has a message).
  *
- * A group chat (#441) calls it without a friendship: only its latest message brings it back.
+ * A group chat (#441) calls it with a null [friendship]: only its latest message brings it back. A
+ * one-to-one chat always passes its pair's friendship, read with the row, so a chat back after
+ * becoming friends again isn't kept off the list.
  *
  * @param hiddenUpTo the `hiddenUpTo` of the student's marker on the chat, or null without one.
  * @param latestMessage the chat's latest message, or null while it has none.
@@ -93,7 +95,7 @@ fun hideChatUpTo(latestMessage: Message, friendship: Friendship?): Instant {
 fun isChatHidden(
     hiddenUpTo: Instant?,
     latestMessage: Message?,
-    friendship: Friendship? = null,
+    friendship: Friendship?,
 ): Boolean {
   if (hiddenUpTo == null) return false
   val messageAt = latestMessage?.createdAt
