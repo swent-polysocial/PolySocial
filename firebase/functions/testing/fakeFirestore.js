@@ -11,6 +11,19 @@
 const assert = require("node:assert/strict");
 const { MAX_BATCH_WRITES } = require("../registrations");
 
+/**
+ * Firestore's order of two document paths: segment by segment, so `events/a/x/1` comes before
+ * `events/a-b/x/1` (a plain string order would put `-` before `/`).
+ */
+function comparePaths(a, b) {
+  const left = a.split("/");
+  const right = b.split("/");
+  for (let i = 0; i < Math.min(left.length, right.length); i++) {
+    if (left[i] !== right[i]) return left[i] < right[i] ? -1 : 1;
+  }
+  return left.length - right.length;
+}
+
 /** An error as the Admin SDK reports it, with a gRPC status code. */
 function backendError(code) {
   return Object.assign(new Error("raw backend failure for event-1 and student-1"), { code });
@@ -23,7 +36,10 @@ function backendError(code) {
  * field read in `fields` (by path, such as `{ createdBy: "organizer" }`). It answers a
  * collection's documents (its direct children only) and the collection-group queries on the
  * attendees' and the check-ins' `uid` (#472), with `limit`, and runs batches and transactions (reading a document, a query,
- * or several documents with `getAll`) whose deletes and updates apply together at commit.
+ * or several documents with `getAll`, at most 500) whose deletes and updates apply together at
+ * commit. A collection group's every document is read with `select()` (references only) in pages
+ * of `limit` (at most 500), each after the `startAfter` document, in Firestore's order, never the
+ * same page twice in a row (#512).
  * `commits` counts the commits that wrote something; `failCommit` makes the next one throw;
  * `onCommit` runs after each commit, and `onTransaction` before each transaction's reads, to write
  * in between.
@@ -60,6 +76,25 @@ function fakeFirestore(paths, counts = {}, fields = {}) {
       return { empty: docs.length === 0, size: docs.length, docs };
     },
   });
+  // Every document of the collection group `group`, after the document `after`, `max` at most.
+  // Reading the same page twice in a row means the cursor didn't move: the reader would loop.
+  let lastPage = null;
+  const scan = (group, max = Infinity, after = null) => ({
+    limit: (n) => scan(group, n, after),
+    startAfter: (document) => scan(group, max, document.ref.path),
+    async get() {
+      assert.ok(max <= MAX_BATCH_WRITES, "a page holds at most 500 documents");
+      assert.notDeepEqual([group, after], lastPage, "the same page is read twice in a row");
+      lastPage = [group, after];
+      const paths = [...documents]
+        .filter((path) => path.split("/").at(-2) === group)
+        .filter((path) => after === null || comparePaths(path, after) > 0)
+        .sort(comparePaths)
+        .slice(0, max);
+      const docs = paths.map((path) => ({ ref: docRef(path) }));
+      return { empty: docs.length === 0, size: docs.length, docs };
+    },
+  });
   const collectionRef = (path) => ({
     ...query((child) => child.startsWith(`${path}/`) && depth(child) === depth(path) + 1),
     doc: (id) => docRef(`${path}/${id}`),
@@ -88,6 +123,10 @@ function fakeFirestore(paths, counts = {}, fields = {}) {
         assert.deepEqual([field, op], ["uid", "=="]);
         return query((path) => path.split("/")[2] === group && uidOf(path) === value);
       },
+      select: (...fields) => {
+        assert.deepEqual(fields, [], "only the documents' references are read");
+        return scan(group);
+      },
     }),
     batch() {
       const deletes = [];
@@ -103,7 +142,10 @@ function fakeFirestore(paths, counts = {}, fields = {}) {
       const result = await update({
         // A query has limit() and is read with get(); a document reference is read by its path.
         get: async (target) => (target.limit ? target.get() : snapshot(target.path)),
-        getAll: async (...targets) => targets.map((target) => snapshot(target.path)),
+        getAll: async (...targets) => {
+          assert.ok(targets.length <= MAX_BATCH_WRITES, "a read holds at most 500 documents");
+          return targets.map((target) => snapshot(target.path));
+        },
         delete: (ref) => deletes.push(ref.path),
         update: (ref, data) => updates.push([ref.path, data]),
       });
