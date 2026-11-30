@@ -7,6 +7,9 @@ import com.google.firebase.firestore.Source
 import com.polysocial.model.chat.CHATS_COLLECTION
 import com.polysocial.model.chat.DELETED_MESSAGE_SENDER
 import com.polysocial.model.chat.FirestoreOneToOneChatRepository
+import com.polysocial.model.chat.HIDDEN_CHATS_COLLECTION
+import com.polysocial.model.chat.HiddenChatsResult
+import com.polysocial.model.chat.HideChatResult
 import com.polysocial.model.chat.LatestMessageResult
 import com.polysocial.model.chat.MESSAGES_COLLECTION
 import com.polysocial.model.chat.Message
@@ -16,9 +19,11 @@ import com.polysocial.model.chat.OneToOneChat
 import com.polysocial.model.chat.OneToOneChatRepository
 import com.polysocial.model.chat.SendMessageResult
 import com.polysocial.model.chat.UnsendMessageResult
+import com.polysocial.model.chat.isChatHidden
 import com.polysocial.model.chat.isUnsent
 import com.polysocial.model.friend.FRIENDSHIPS_COLLECTION
 import com.polysocial.model.friend.friendshipId
+import com.polysocial.model.user.USERS_COLLECTION
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -36,9 +41,10 @@ import org.junit.runner.RunWith
 
 /**
  * Tests [FirestoreOneToOneChatRepository] against the Firestore and Auth emulators, so the chat
- * rules (#428) and the server's ordering run on the real Firestore. The student signs in on
- * [FirebaseEmulator]'s app and their friend on one of [StudentApps], so both are signed in at once;
- * friendships and other students' data are seeded as an admin would, bypassing the rules.
+ * rules (#428), the delete-for-me markers' rules (#437) and the server's ordering run on the real
+ * Firestore. The student signs in on [FirebaseEmulator]'s app and their friend on one of
+ * [StudentApps], so both are signed in at once; friendships and other students' data are seeded as
+ * an admin would, bypassing the rules.
  */
 @EmulatorTest
 @RunWith(AndroidJUnit4::class)
@@ -106,6 +112,27 @@ class FirestoreOneToOneChatRepositoryEmulatorTest {
           .document(pairId)
           .get(Source.SERVER)
           .await()["uids"]
+
+  /** The student's delete-for-me markers, as the server first reports them through [repository]. */
+  private suspend fun hiddenChats(repository: OneToOneChatRepository = mine) =
+      repository.observeHiddenChats().firstFromServer()
+
+  /** Whether [uid]'s marker on the chat [pairId] is stored, read as an admin. */
+  private suspend fun markerStored(uid: String, pairId: String): Boolean =
+      emulator.existsAsAdmin("$USERS_COLLECTION/$uid/$HIDDEN_CHATS_COLLECTION", pairId)
+
+  /**
+   * Stores the chat of [uid] and [otherUid] with the rules off, as a first message would create it.
+   */
+  private suspend fun seedChatWith(uid: String, otherUid: String): String {
+    val pairId = checkNotNull(friendshipId(uid, otherUid))
+    emulator.createAsAdmin(
+        CHATS_COLLECTION,
+        pairId,
+        mapOf("uids" to listOf(uid, otherUid).sorted()),
+    )
+    return pairId
+  }
 
   @Test
   fun twoFriends_startTheChatWithItsFirstMessage_andBothReadIt() = runBlocking {
@@ -308,6 +335,111 @@ class FirestoreOneToOneChatRepositoryEmulatorTest {
   }
 
   @Test
+  fun deletingAChatForMe_storesMyMarker_onlyForward_andChangesNothingForMyFriend() = runBlocking {
+    val pair = signInPair()
+    befriend(pair)
+    assertEquals(SendMessageResult.Sent, timed { mine.sendMessage(pair.id, "Coffee at 4?") })
+    assertEquals(SendMessageResult.Sent, timed { theirs.sendMessage(pair.id, "Sure!") })
+    val seen = checkNotNull((latest(pair.id) as LatestMessageResult.Success).message).createdAt
+    // Listing all of users/{uid}/hiddenChats passes the rules, with no marker too.
+    assertEquals(HiddenChatsResult.Success(emptyMap(), fromCache = false), hiddenChats())
+
+    // The transaction reads the missing marker, then sets it up to the latest message's time.
+    assertEquals(HideChatResult.Hidden, timed { mine.hideChat(pair.id, seen) })
+    assertEquals(HiddenChatsResult.Success(mapOf(pair.id to seen), false), hiddenChats())
+    // A row older than the marker (another device's), or the same time again, keeps it.
+    assertEquals(HideChatResult.Hidden, timed { mine.hideChat(pair.id, seen.minusSeconds(60)) })
+    assertEquals(HideChatResult.Hidden, timed { mine.hideChat(pair.id, seen) })
+    assertEquals(HiddenChatsResult.Success(mapOf(pair.id to seen), false), hiddenChats())
+
+    // The friend sees no change: no marker of theirs, the chat still listed, and they still send.
+    assertEquals(HiddenChatsResult.Success(emptyMap(), false), hiddenChats(theirs))
+    assertEquals(
+        MyOneToOneChatsResult.Success(listOf(OneToOneChat(pair.id, pair.me)), false),
+        myChats(theirs),
+    )
+    assertEquals(SendMessageResult.Sent, timed { theirs.sendMessage(pair.id, "Still there?") })
+    val newer = checkNotNull((latest(pair.id) as LatestMessageResult.Success).message)
+    // The new message alone brings the chat back. The friendship is left out: seedFriendship
+    // accepts it at a fixed time, not the server's.
+    assertFalse(isChatHidden(seen, newer, friendship = null))
+    // Deleting it again moves the marker forward, to the new message's server time.
+    assertEquals(HideChatResult.Hidden, timed { mine.hideChat(pair.id, newer.createdAt) })
+    assertEquals(HiddenChatsResult.Success(mapOf(pair.id to newer.createdAt), false), hiddenChats())
+  }
+
+  @Test
+  fun aHideTheRulesRefuse_isUnexpected_writesNothing_andTheNextValidOneIsStored() = runBlocking {
+    val me = emulator.signInVerifiedUser(STUDENT_EMAIL).uid
+    val pairId = checkNotNull(friendshipId(me, OTHER_UID))
+
+    // The student's own pair ID, but no chat there: the rules refuse the attempt and its rerun.
+    assertEquals(HideChatResult.UnexpectedError, timed { mine.hideChat(pairId, SEEN) })
+    assertFalse(markerStored(me, pairId))
+    // Once the chat exists (read-only: no friendship), a time later than the server's is refused.
+    seedChatWith(me, OTHER_UID)
+    assertEquals(HideChatResult.UnexpectedError, timed { mine.hideChat(pairId, FUTURE) })
+    assertFalse(markerStored(me, pairId))
+    // Another pair's chat: the repository refuses its ID before Firestore, so the rules aren't
+    // reached here; the rules tests (firestore.rules.test.js) cover that write.
+    val others = seedChatWith(OTHER_UID, THIRD_UID)
+    assertEquals(HideChatResult.UnexpectedError, timed { mine.hideChat(others, SEEN) })
+    assertFalse(markerStored(me, others))
+
+    assertEquals(HideChatResult.Hidden, timed { mine.hideChat(pairId, SEEN) })
+    assertEquals(HiddenChatsResult.Success(mapOf(pairId to SEEN), false), hiddenChats())
+  }
+
+  @Test
+  fun underADeletionMarker_myMarkersCantBeReadOrMoved() = runBlocking {
+    val me = emulator.signInVerifiedUser(STUDENT_EMAIL).uid
+    val pairId = seedChatWith(me, OTHER_UID)
+    assertEquals(HideChatResult.Hidden, timed { mine.hideChat(pairId, SEEN) })
+
+    // deleteAccount writes this marker first, and the account's ID token stays valid for up to an
+    // hour (#241): the read of the marker is refused, so the hide isn't run again.
+    emulator.createAsAdmin("deletedAccounts", me, emptyMap())
+
+    assertEquals(HideChatResult.UnexpectedError, timed { mine.hideChat(pairId, LATER) })
+    assertEquals(HiddenChatsResult.UnexpectedError, hiddenChats())
+
+    // Once the deletion marker is lifted, the student's marker reads as it was: the refused hide
+    // wrote nothing.
+    emulator.deleteAsAdmin("deletedAccounts", me)
+    assertEquals(HiddenChatsResult.Success(mapOf(pairId to SEEN), false), hiddenChats())
+  }
+
+  @Test
+  fun myTwoDevicesDeletingAChatAtOnce_bothSucceed_andTheLaterTimeIsKept() = runBlocking {
+    val me = emulator.signInVerifiedUser(STUDENT_EMAIL).uid
+    // The second app, signed in as the same student: their other device.
+    friendApp.auth.signInWithEmailAndPassword(STUDENT_EMAIL, FirebaseEmulator.TEST_PASSWORD).await()
+    val otherDevice = theirs
+    val pairId = seedChatWith(me, OTHER_UID)
+
+    // Each round, both devices hide at once from rows of different times, the later one on either
+    // device. This checks the outcome (both Hidden, the later time kept) whether or not the two
+    // transactions overlapped on this run: the unit tests pin the rerun after a refused commit
+    // (FirestoreOneToOneChatRepositoryHiddenChatsTest), and the rules tests the refusal itself.
+    for ((mineUpTo, otherUpTo) in
+        listOf(SEEN to LATER, LATER.plusSeconds(60) to LATER.plusSeconds(30))) {
+      val results = timed {
+        listOf(
+                async { mine.hideChat(pairId, mineUpTo) },
+                async { otherDevice.hideChat(pairId, otherUpTo) },
+            )
+            .awaitAll()
+      }
+
+      assertEquals(listOf(HideChatResult.Hidden, HideChatResult.Hidden), results)
+      assertEquals(
+          HiddenChatsResult.Success(mapOf(pairId to maxOf(mineUpTo, otherUpTo)), false),
+          hiddenChats(),
+      )
+    }
+  }
+
+  @Test
   fun theFirstMessage_offline_isANetworkError_andStartsNoChat() = runBlocking {
     val pair = signInPair()
     befriend(pair)
@@ -334,5 +466,12 @@ class FirestoreOneToOneChatRepositoryEmulatorTest {
     const val DRAFT = "draft-1"
     const val TIMEOUT_MS = 15_000L
     const val OFFLINE_TIMEOUT_MS = 30_000L
+    const val OTHER_UID = "fictional-other-student"
+    const val THIRD_UID = "fictional-third-student"
+    /** Marker times before the server's time, which the rules require. */
+    val SEEN: Instant = Instant.parse("2026-09-01T10:00:00Z")
+    val LATER: Instant = Instant.parse("2026-09-01T11:00:00Z")
+    /** Later than the server's time: the rules refuse it. */
+    val FUTURE: Instant = Instant.parse("2099-01-01T00:00:00Z")
   }
 }
