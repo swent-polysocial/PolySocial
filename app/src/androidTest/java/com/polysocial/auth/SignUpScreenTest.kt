@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; onboarding saved state in tests, #303).
 // Contributors: OpenAI Codex (inject Profile placeholder in unrelated shell tests, #109).
 // Contributors: OpenAI Codex (Google dependency injection for #107).
 // Contributors: OpenAI Codex (GPT-6.1 Sol, medium; tested tagged validation, backend errors and
@@ -20,6 +21,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -137,7 +139,7 @@ class SignUpScreenTest {
             associations = FakeAssociationRepository(),
             sessions = FakeSessionGuard(),
         )
-    profileSetupViewModel = ProfileSetupViewModel(repository, profiles)
+    profileSetupViewModel = ProfileSetupViewModel(repository, profiles, SavedStateHandle())
     coEvery { repository.signUp(any(), any(), any()) } returns SignUpResult.Success(user)
   }
 

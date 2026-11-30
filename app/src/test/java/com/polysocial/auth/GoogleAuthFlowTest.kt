@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; onboarding saved state in tests, #303).
 // Contributors: OpenAI Codex (offline Google navigation, generic failure recovery and layout tests
 // for #107, including progress placement and pending-attempt state restoration).
 // Contributors: Claude (Opus 5.5, Anthropic) passed a fake session guard to app start, #198;
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.polysocial.model.account.FakeAccountDeletionRepository
 import com.polysocial.model.association.FakeAssociationRepository
@@ -50,7 +52,7 @@ class GoogleAuthFlowTest {
   private val welcome = WelcomeViewModel(auth)
   private val login = LoginViewModel(auth)
   private val signUp = SignUpViewModel(auth, EmptyAssociationSignupStore)
-  private val profile = ProfileSetupViewModel(auth, profiles)
+  private val profile = ProfileSetupViewModel(auth, profiles, SavedStateHandle())
   private val verification =
       VerifyEmailViewModel(
           auth,

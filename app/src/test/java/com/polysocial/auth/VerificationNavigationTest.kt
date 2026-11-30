@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; onboarding saved state in tests, #303).
 // Contributors: OpenAI Codex (cold-start, recreation and verification Back sign-out regression
 // tests for #31).
 // Contributors: OpenAI Codex (preserved offline ViewModel injection after PR #168 rebase).
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.polysocial.model.account.AccountDeletionResult
@@ -71,7 +73,11 @@ class VerificationNavigationTest {
       )
   private val welcome = com.polysocial.ui.auth.WelcomeViewModel(repository)
   private val profile =
-      com.polysocial.ui.profile.ProfileSetupViewModel(repository, FakeUserProfileRepository())
+      com.polysocial.ui.profile.ProfileSetupViewModel(
+          repository,
+          FakeUserProfileRepository(),
+          SavedStateHandle(),
+      )
   private val models = mutableListOf<VerifyEmailViewModel>()
   private val deletion = FakeAccountDeletionRepository()
   private val network = FakeNetworkMonitor()
@@ -95,7 +101,8 @@ class VerificationNavigationTest {
 
   private fun launch(): StateRestorationTester {
     // Built outside the composition, like the app's: it outlives its screen.
-    val profileStep = ProfileSetupViewModel(repository, FakeUserProfileRepository())
+    val profileStep =
+        ProfileSetupViewModel(repository, FakeUserProfileRepository(), SavedStateHandle())
     return StateRestorationTester(compose).apply {
       setContent {
         PolySocialTheme {

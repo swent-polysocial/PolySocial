@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; onboarding saved state in tests, #303).
 // Contributors: OpenAI Codex (retained the shared logout fixture on rebase, #140).
 // Contributors: OpenAI Codex (distinguish verified association routing after stack rebase, #140).
 // Contributors: OpenAI Codex (preserve association entry and offline retry, #125).
@@ -26,6 +27,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.polysocial.model.account.FakeAccountDeletionRepository
@@ -138,7 +140,7 @@ class PendingAssociationFlowTest {
         )
     val signUp = SignUpViewModel(auth, EmptyAssociationSignupStore)
     val login = LoginViewModel(auth)
-    val profileStep = ProfileSetupViewModel(auth, profiles)
+    val profileStep = ProfileSetupViewModel(auth, profiles, SavedStateHandle())
     val welcome = WelcomeViewModel(auth)
     // One activity-scoped logout ViewModel, shared by the start error and the pending app.
     val logout =

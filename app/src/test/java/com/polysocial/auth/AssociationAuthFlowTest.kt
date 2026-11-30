@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; onboarding saved state in tests, #303).
 // Contributors: OpenAI Codex (verified association routing regression after stack rebase, #140).
 // Contributors: OpenAI Codex (association onboarding, recreation, session-boundary and validation
 // UI tests and redundant draft-test cleanup, #125).
@@ -15,6 +16,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.polysocial.model.account.FakeAccountDeletionRepository
@@ -63,7 +65,7 @@ class AssociationAuthFlowTest {
   private val signup = SignUpViewModel(auth, signupStore)
   private val login = LoginViewModel(auth)
   private val welcome = WelcomeViewModel(auth)
-  private val profileSetup = ProfileSetupViewModel(auth, profiles)
+  private val profileSetup = ProfileSetupViewModel(auth, profiles, SavedStateHandle())
   private val verification =
       VerifyEmailViewModel(
           auth,

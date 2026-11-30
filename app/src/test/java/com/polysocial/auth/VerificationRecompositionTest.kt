@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; onboarding saved state in tests, #303).
 // Contributors: OpenAI Codex (replacement-session callback and lifecycle-observer regression
 // test for verification navigation, #31).
 // Contributors: OpenAI Codex (preserved per-session injection after PR #168 rebase).
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -90,7 +92,11 @@ class VerificationRecompositionTest {
                 FakeNetworkMonitor(),
             ),
             com.polysocial.ui.auth.WelcomeViewModel(auth),
-            com.polysocial.ui.profile.ProfileSetupViewModel(auth, FakeUserProfileRepository()),
+            com.polysocial.ui.profile.ProfileSetupViewModel(
+                auth,
+                FakeUserProfileRepository(),
+                SavedStateHandle(),
+            ),
         )
         .also {
           models.addAll(
