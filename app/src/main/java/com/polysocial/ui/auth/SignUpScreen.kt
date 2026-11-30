@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; preserved restored onboarding on entry, #303).
 // Contributors: Claude Opus 5.5 (threaded a reminder notification's pending event ID to the
 // signed-in app, #123's second PR review).
 // Contributors: OpenAI Codex (reconciled the shared logout callback on rebase, #125).
@@ -334,10 +335,7 @@ fun AuthFlow(
             StartDestination.PendingAssociation -> AuthDestination.PendingAssociation
             StartDestination.Error -> AuthDestination.Error
           }
-      // A step left half-done (or already saved) before must not come back: open it fresh.
-      if (target == AuthDestination.ProfileSetup && destination != AuthDestination.ProfileSetup) {
-        profileSetupViewModel.reset()
-      }
+      if (target == AuthDestination.ProfileSetup) profileSetupViewModel.open()
       destination = target
       backStack = emptyList()
       if (startDestination in setOf(StartDestination.Main, StartDestination.ProfileSetup)) {

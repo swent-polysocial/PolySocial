@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; onboarding saved state in tests, #303).
 // Contributors: OpenAI Codex (inject Google entry state after #107 rebase).
 // Contributors: OpenAI Codex (offline device recovery navigation and synthetic visual checks,
 // #164); Claude (the profile step's ViewModel, #74).
@@ -14,6 +15,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.lifecycle.SavedStateHandle
 import androidx.test.platform.app.InstrumentationRegistry
 import com.polysocial.model.account.FakeAccountDeletionRepository
 import com.polysocial.model.association.FakeAssociationRepository
@@ -56,7 +58,7 @@ class PasswordRecoveryScreenTest {
             associations = FakeAssociationRepository(),
             sessions = FakeSessionGuard(),
         )
-    val profileStep = ProfileSetupViewModel(auth, profiles)
+    val profileStep = ProfileSetupViewModel(auth, profiles, SavedStateHandle())
     val signup = SignUpViewModel(auth, EmptyAssociationSignupStore)
     val login = LoginViewModel(auth)
     val recovery = PasswordRecoveryViewModel(auth)

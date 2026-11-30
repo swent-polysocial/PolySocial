@@ -1,11 +1,14 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; saved onboarding drafts, #303).
 // Contributors: Claude (profile step state for #34; unverified accounts refused after review;
 // reset on sign-out, #74; generic save error, #142; the full name's limit, test-first, #143; the
 // interests step, test-first, #230).
 package com.polysocial.ui.profile
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.polysocial.model.auth.AuthRepository
+import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.user.CreateProfileResult
 import com.polysocial.model.user.INTERESTS
 import com.polysocial.model.user.UserProfile
@@ -92,7 +95,8 @@ data class ProfileSetupUiState(
 /**
  * Holds the profile step that follows email verification: its details screen, then its interests
  * screen (#230), which creates the user's profile through [UserProfileRepository] when Finish is
- * tapped. The name and the verified email come from the signed-in account.
+ * tapped. An unfinished draft is restored only for its account. Email comes from the current
+ * account, and a restored draft always starts in the editing state.
  */
 @HiltViewModel
 class ProfileSetupViewModel
@@ -100,8 +104,10 @@ class ProfileSetupViewModel
 constructor(
     private val auth: AuthRepository,
     private val profiles: UserProfileRepository,
+    private val savedState: SavedStateHandle,
 ) : ViewModel() {
-  private val _uiState = MutableStateFlow(stateForCurrentAccount())
+  private var ownerUid = auth.currentUser()?.uid
+  private val _uiState = MutableStateFlow(restoreDraft(auth.currentUser()))
   val uiState: StateFlow<ProfileSetupUiState> = _uiState.asStateFlow()
 
   /** The running save, cancelled by [reset]. */
@@ -109,12 +115,19 @@ constructor(
 
   /**
    * Starts the step again for the account signed in now (an empty form when nobody is), with no
-   * save running. The app calls it when the step opens and when the user signs out, since this
-   * ViewModel outlives the step: no name or email of a previous account stays in it.
+   * save running. Sign-out clears the draft as this ViewModel outlives the step.
    */
   fun reset() {
     save?.cancel()
-    _uiState.value = stateForCurrentAccount()
+    clearDraft()
+    val user = auth.currentUser()
+    ownerUid = user?.uid
+    _uiState.value = accountDefaults(user)
+  }
+
+  /** Retains a restored draft while opening the step and discards it if the account changed. */
+  fun open() {
+    if (auth.currentUser()?.uid != ownerUid) reset()
   }
 
   fun onDisplayNameChange(displayName: String) = edit { it.copy(displayName = displayName) }
@@ -134,20 +147,18 @@ constructor(
   }
 
   /** Opens the interests screen once the details are complete. Nothing is saved yet. */
-  fun onContinue() = _uiState.update {
-    if (it.page == ProfileSetupPage.Details && it.canContinue)
-        it.copy(page = ProfileSetupPage.Interests, status = ProfileSetupStatus.Editing)
-    else it
+  fun onContinue() {
+    val state = _uiState.value
+    if (state.page == ProfileSetupPage.Details && state.canContinue) {
+      edit { it.copy(page = ProfileSetupPage.Interests) }
+    }
   }
 
   /**
    * Back from the interests screen to the details, keeping everything chosen and clearing a save
    * error. Ignored while saving or saved, so the save's result is never dropped.
    */
-  fun onBackToDetails() = _uiState.update {
-    if (it.locked) it
-    else it.copy(page = ProfileSetupPage.Details, status = ProfileSetupStatus.Editing)
-  }
+  fun onBackToDetails() = edit { it.copy(page = ProfileSetupPage.Details) }
 
   /**
    * Creates the profile once, with the chosen interests. Does nothing unless the interests screen
@@ -185,16 +196,62 @@ constructor(
             CreateProfileResult.UnexpectedError -> ProfileSetupStatus.CouldNotSaveGeneric
           }
       _uiState.update { it.copy(status = status) }
+      if (status == ProfileSetupStatus.Saved) clearDraft()
     }
   }
 
-  private fun stateForCurrentAccount(): ProfileSetupUiState =
-      auth.currentUser().let {
-        ProfileSetupUiState(displayName = it?.displayName.orEmpty(), email = it?.email.orEmpty())
-      }
+  private fun accountDefaults(user: AuthUser?) =
+      ProfileSetupUiState(displayName = user?.displayName.orEmpty(), email = user?.email.orEmpty())
+
+  private fun restoreDraft(user: AuthUser?): ProfileSetupUiState {
+    val defaults = accountDefaults(user)
+    if (user == null || savedState.get<String>(DRAFT_UID) != user.uid) {
+      clearDraft()
+      return defaults
+    }
+    return defaults.copy(
+        displayName = savedState[DRAFT_NAME] ?: defaults.displayName,
+        section = savedState[DRAFT_SECTION],
+        year = savedState[DRAFT_YEAR],
+        interests = savedState.get<ArrayList<String>>(DRAFT_INTERESTS).orEmpty().toSet(),
+        page =
+            if (savedState.get<String>(DRAFT_PAGE) == ProfileSetupPage.Interests.name)
+                ProfileSetupPage.Interests
+            else ProfileSetupPage.Details,
+    )
+  }
+
+  private fun persistDraft(state: ProfileSetupUiState) {
+    val uid = ownerUid ?: return
+    savedState[DRAFT_UID] = uid
+    savedState[DRAFT_NAME] = state.displayName
+    savedState[DRAFT_SECTION] = state.section
+    savedState[DRAFT_YEAR] = state.year
+    savedState[DRAFT_INTERESTS] = ArrayList(state.interests)
+    savedState[DRAFT_PAGE] = state.page.name
+  }
+
+  private fun clearDraft() {
+    listOf(DRAFT_UID, DRAFT_NAME, DRAFT_SECTION, DRAFT_YEAR, DRAFT_INTERESTS, DRAFT_PAGE).forEach {
+      savedState.remove<Any>(it)
+    }
+  }
 
   /** Applies a form change; after a failed save, editing clears the error message. */
-  private fun edit(change: (ProfileSetupUiState) -> ProfileSetupUiState) = _uiState.update {
-    if (it.locked) it else change(it).copy(status = ProfileSetupStatus.Editing)
+  private fun edit(change: (ProfileSetupUiState) -> ProfileSetupUiState) {
+    val current = _uiState.value
+    if (current.locked) return
+    val edited = change(current).copy(status = ProfileSetupStatus.Editing)
+    _uiState.value = edited
+    persistDraft(edited)
+  }
+
+  private companion object {
+    const val DRAFT_UID = "profileSetup.uid"
+    const val DRAFT_NAME = "profileSetup.name"
+    const val DRAFT_SECTION = "profileSetup.section"
+    const val DRAFT_YEAR = "profileSetup.year"
+    const val DRAFT_INTERESTS = "profileSetup.interests"
+    const val DRAFT_PAGE = "profileSetup.page"
   }
 }

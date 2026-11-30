@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; onboarding saved state in tests, #303).
 // Contributors: OpenAI Codex (offline Google auth device tests, generic failure recovery and
 // synthetic screenshots for #107).
 // Contributors: Claude (Opus 5.5, Anthropic) passed a fake session guard to app start, #198;
@@ -14,6 +15,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.lifecycle.SavedStateHandle
 import androidx.test.platform.app.InstrumentationRegistry
 import com.polysocial.model.account.FakeAccountDeletionRepository
 import com.polysocial.model.association.FakeAssociationRepository
@@ -83,7 +85,7 @@ class GoogleSignInScreenTest {
     val signup = SignUpViewModel(auth, EmptyAssociationSignupStore)
     val login = LoginViewModel(auth)
     val welcome = WelcomeViewModel(auth)
-    val profile = ProfileSetupViewModel(auth, profiles)
+    val profile = ProfileSetupViewModel(auth, profiles, SavedStateHandle())
     val verification =
         com.polysocial.ui.auth.VerifyEmailViewModel(
             auth,

@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; onboarding saved state in tests, #303).
 // Contributors: OpenAI Codex (bound the organization repository on rebase, #140).
 // Contributors: OpenAI Codex (inject Google entry state after #107 rebase).
 // Contributors: OpenAI Codex (session loss during router replacement and Profile placeholder in
@@ -30,6 +31,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.AnnotatedString
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.polysocial.R
@@ -70,7 +72,7 @@ class AuthFlowTest {
   private val profiles = FakeUserProfileRepository()
   private val signUp = SignUpViewModel(auth, EmptyAssociationSignupStore)
   private val login = LoginViewModel(auth)
-  private val profileSetup = ProfileSetupViewModel(auth, profiles)
+  private val profileSetup = ProfileSetupViewModel(auth, profiles, SavedStateHandle())
   private val welcome = com.polysocial.ui.auth.WelcomeViewModel(auth)
 
   /** Who was signed in at each cache clear: a clear after the sign-out would record null. */
@@ -115,7 +117,7 @@ class AuthFlowTest {
 
   private lateinit var start: AppStartViewModel
 
-  private fun launch() {
+  private fun launch(profileDraft: SavedStateHandle = SavedStateHandle()) {
     start =
         AppStartViewModel(
             auth,
@@ -134,7 +136,7 @@ class AuthFlowTest {
             )
             .also { verificationModels.add(it) }
     // Like the app's, the step's ViewModel is created with the flow and outlives its screen.
-    val profileStep = ProfileSetupViewModel(auth, profiles)
+    val profileStep = ProfileSetupViewModel(auth, profiles, profileDraft)
     // The real Events tab needs Hilt; these tests only check that the shell opens.
     restoration.setContent {
       PolySocialTheme {
@@ -155,6 +157,35 @@ class AuthFlowTest {
         }
       }
     }
+  }
+
+  @Test
+  fun aColdStartReopensTheRestoredInterestsPage() {
+    auth.user = user
+    profiles.getProfileResult = ProfileResult.NotFound
+    val draft = SavedStateHandle()
+    val interest = INTERESTS.first()
+    ProfileSetupViewModel(auth, profiles, draft).apply {
+      onDisplayNameChange("Edited Test Student")
+      onSectionChange("IN")
+      onYearChange("BA3")
+      onContinue()
+      onInterestToggle(interest)
+    }
+    val restored = SavedStateHandle(draft.keys().associateWith { draft.get<Any>(it) })
+
+    launch(restored)
+
+    compose.onNodeWithTag(ProfileSetupTestTags.INTERESTS).assertIsDisplayed()
+    compose.onNodeWithTag(ProfileSetupTestTags.interest(interest)).assertIsOn()
+    compose.onNodeWithTag(ProfileSetupTestTags.BACK).performClick()
+    compose.onNodeWithTag(ProfileSetupTestTags.FULL_NAME).assertTextContains("Edited Test Student")
+    compose
+        .onNodeWithTag(ProfileSetupTestTags.SECTION)
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "IN"))
+    compose
+        .onNodeWithTag(ProfileSetupTestTags.YEAR)
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "BA3"))
   }
 
   @Test
@@ -278,7 +309,7 @@ class AuthFlowTest {
     }
     compose.onNodeWithTag("logout").assertIsDisplayed()
     val replacementVerification = verificationModel()
-    val replacementProfile = ProfileSetupViewModel(auth, profiles)
+    val replacementProfile = ProfileSetupViewModel(auth, profiles, SavedStateHandle())
     compose.runOnIdle {
       replacementVerification.enter()
       replacementProfile.onDisplayNameChange("Previous Student")

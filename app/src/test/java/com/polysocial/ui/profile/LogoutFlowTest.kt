@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; onboarding saved state in tests, #303).
 // Contributors: OpenAI Codex (inject Google entry state after #107 rebase).
 // Contributors: OpenAI Codex (fake-backed logout navigation and account-switch regression tests,
 // verification injection after rebase, #109).
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.AnnotatedString
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -93,7 +95,7 @@ class LogoutFlowTest {
             associations = FakeAssociationRepository(),
             sessions = FakeSessionGuard(),
         )
-    val profileSetup = ProfileSetupViewModel(auth, profiles)
+    val profileSetup = ProfileSetupViewModel(auth, profiles, SavedStateHandle())
     restoration.setContent {
       PolySocialTheme {
         AuthFlow(

@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; onboarding saved state in tests, #303).
 // Contributors: OpenAI Codex (verification UI, Back sign-out and session/navigation regression
 // tests for #31; verified app-shell resume and orientation-specific review captures;
 // synchronized Continue checks with startup work and semantic actions for PR #99's CI failures;
@@ -34,6 +35,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.polysocial.R
@@ -118,7 +120,7 @@ class VerifyEmailScreenTest {
   private val profiles = mockk<UserProfileRepository>()
   private val welcome by lazy { com.polysocial.ui.auth.WelcomeViewModel(repository) }
   private val profile by lazy {
-    com.polysocial.ui.profile.ProfileSetupViewModel(repository, profiles)
+    com.polysocial.ui.profile.ProfileSetupViewModel(repository, profiles, SavedStateHandle())
   }
 
   @After

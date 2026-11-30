@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; onboarding saved state in tests, #303).
 // Contributors: Claude Opus 5.5 (wrote these tests; large font scale, layout at the default font
 // size, one save report after rotation, picker accessibility); Claude Opus 5.5 (testing agent:
 // double tap, blocked Continue, existing profile, error retry and picker menu behaviour); Claude
@@ -53,6 +54,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -106,7 +108,7 @@ class ProfileSetupScreenTest {
   private fun shows(text: String) = hasAnyDescendant(hasText(text))
 
   private fun setScreen() {
-    val viewModel = ProfileSetupViewModel(auth, profiles)
+    val viewModel = ProfileSetupViewModel(auth, profiles, SavedStateHandle())
     composeTestRule.setContent {
       PolySocialTheme {
         ProfileSetupScreen(
@@ -755,7 +757,7 @@ class ProfileSetupScreenTest {
 
   @Test
   fun profileSaved_isReportedOnceEvenAfterRotation() {
-    val viewModel = ProfileSetupViewModel(auth, profiles)
+    val viewModel = ProfileSetupViewModel(auth, profiles, SavedStateHandle())
     val restoration = StateRestorationTester(composeTestRule)
     restoration.setContent {
       PolySocialTheme {

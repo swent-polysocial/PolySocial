@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; onboarding saved state in tests, #303).
 // Contributors: OpenAI Codex (profile reset and account isolation regression for #107).
 // Contributors: Claude Opus 5.5 (wrote these tests; unverified account refused); Claude Opus 5.5
 // (testing agent: the lock after saving, no signed-in user); Claude (reset, #74; offline vs generic
@@ -6,6 +7,7 @@
 // Claude (testing agent: Continue on the interests step, Finish with incomplete details, #230).
 package com.polysocial.ui.profile
 
+import androidx.lifecycle.SavedStateHandle
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.user.AccountType
@@ -35,7 +37,8 @@ class ProfileSetupViewModelTest {
   private val auth = FakeAuthRepository(user)
   private val profiles = FakeUserProfileRepository()
 
-  private fun viewModel() = ProfileSetupViewModel(auth, profiles)
+  private fun viewModel(handle: SavedStateHandle = SavedStateHandle()) =
+      ProfileSetupViewModel(auth, profiles, handle)
 
   private fun ProfileSetupViewModel.fill(section: String = "IN", year: String = "BA3") {
     onSectionChange(section)
@@ -473,6 +476,74 @@ class ProfileSetupViewModelTest {
 
     // The late result must not mark the fresh step as saved.
     assertEquals(ProfileSetupStatus.Editing, viewModel.status())
+  }
+
+  @Test
+  fun recreatedDraftRestoresChoicesAndPageWithoutRestartingTheSave() {
+    profiles.createGate = CompletableDeferred()
+    val handle = SavedStateHandle()
+    val before = viewModel(handle)
+    before.onDisplayNameChange("Edited Student")
+    before.fill()
+    before.onContinue()
+    before.onInterestToggle(INTERESTS.first())
+    before.onFinish()
+    mainDispatcherRule.dispatcher.scheduler.runCurrent()
+    val saving = before.uiState.value
+    assertEquals(ProfileSetupStatus.Saving, saving.status)
+    auth.user = user.copy(email = "current@epfl.ch")
+
+    val restored = viewModel(SavedStateHandle(handle.keys().associateWith { handle.get<Any>(it) }))
+    restored.open()
+
+    assertEquals(
+        saving.copy(email = "current@epfl.ch", status = ProfileSetupStatus.Editing),
+        restored.uiState.value,
+    )
+    assertTrue(restored.uiState.value.canFinish)
+    before.reset()
+  }
+
+  @Test
+  fun returningToDetailsPersistsThePageAndEvenAnEmptyEditedName() {
+    val handle = SavedStateHandle()
+    val before = viewModel(handle)
+    before.fill()
+    before.onContinue()
+    before.onInterestToggle(INTERESTS.first())
+    before.onBackToDetails()
+    before.onDisplayNameChange("")
+
+    val restored = viewModel(handle)
+
+    assertEquals(before.uiState.value, restored.uiState.value)
+    assertEquals("", restored.uiState.value.displayName)
+    assertEquals(ProfileSetupPage.Details, restored.uiState.value.page)
+    assertFalse(restored.uiState.value.canContinue)
+  }
+
+  @Test
+  fun aDraftCannotFollowAnAccountChangeOrSignOut() {
+    val handle = SavedStateHandle()
+    val before = viewModel(handle)
+    before.fill()
+    before.onDisplayNameChange("First student's draft")
+    before.onContinue()
+    before.onInterestToggle(INTERESTS.first())
+
+    val other = AuthUser("u2", "other@epfl.ch", true, "Other Student")
+    auth.user = other
+    val otherDefaults = ProfileSetupUiState(displayName = "Other Student", email = other.email)
+    assertEquals(otherDefaults, viewModel(handle).uiState.value)
+    before.open()
+    assertEquals(otherDefaults, before.uiState.value)
+    before.fill()
+    before.onDisplayNameChange("Second student's draft")
+
+    auth.logOut()
+    before.reset()
+    auth.user = other
+    assertEquals(otherDefaults, viewModel(handle).uiState.value)
   }
 
   // ---- The interests step (#230) ----
