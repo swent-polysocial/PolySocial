@@ -78,16 +78,21 @@ service firebase.storage {
       }
 
       // 2 reads: the photo's document, then the caller's profile. Only while the document is the
-      // caller's, still uploading, with this uploadId. Uploading again (Retry) overwrites.
+      // caller's, still uploading, with this uploadId, and the adding window is open: it closes 7
+      // days after the check-in window, and expiresAt is that window's end + 30 days, so this needs
+      // no read of the event. Uploading again (Retry) overwrites. Whether the uploader is still in
+      // the circle would need a third read: files written after leaving it never become `ready`
+      // (the Firestore update checks the circle) and are deleted with their document.
       function isOwnUpload() {
         let data = photo().data;
         return data.uploaderId == request.auth.uid
             && data.status == 'uploading'
-            && data.uploadId == uploadId;
+            && data.uploadId == uploadId
+            && request.time < data.expiresAt - duration.value(23, 'd');
       }
 
-      // Read by path only: no listing, and never through download URLs, which would keep working
-      // after the reader leaves the circle.
+      // Read by path only, no listing. The app never asks for download URLs, which would keep
+      // working after the reader leaves the circle; rules can't stop a reader from fetching one.
       allow get: if hasVerifiedEmail() && (isActiveOrganizer() || isCheckedInStudent());
 
       allow create, update: if hasVerifiedEmail()

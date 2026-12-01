@@ -53,14 +53,20 @@ function event(organizer, overrides = {}) {
   };
 }
 
-/** A photo document of [uid] with [status]. */
-function photo(uid, status = "uploading", uploadId = UPLOAD_ID) {
+const DAY = 86_400_000;
+
+/**
+ * A photo document of [uid] with [status], whose expiresAt (the check-in window's end + 30 days)
+ * is [expiresInMs] from now: by default 30 days, so the adding window (its end + 7 days, or
+ * expiresAt - 23 days) is open.
+ */
+function photo(uid, status = "uploading", uploadId = UPLOAD_ID, expiresInMs = 30 * DAY) {
   return {
     uploaderId: uid,
     uploadId,
-    createdAt: Timestamp.fromMillis(1_790_000_000_000),
+    createdAt: Timestamp.fromMillis(Date.now() - 60_000),
     status,
-    expiresAt: Timestamp.fromMillis(1_800_000_000_000),
+    expiresAt: Timestamp.fromMillis(Date.now() + expiresInMs),
   };
 }
 
@@ -253,6 +259,15 @@ test("a verified association organizer writes its own photo's files", async () =
 test("files go only under the photo document's own uploadId", async () => {
   await assertFails(upload(storageAs("u1"),
     filePath("live", "u1_0", "full.jpg", OTHER_UPLOAD_ID)));
+});
+
+test("files are written only until the adding window closes, 23 days before expiresAt", async () => {
+  await seedFirestore({
+    "events/live/photos/u1_1": photo("u1", "uploading", UPLOAD_ID, 23 * DAY + 120_000),
+    "events/live/photos/u1_2": photo("u1", "uploading", UPLOAD_ID, 23 * DAY - 120_000),
+  });
+  await assertSucceeds(upload(storageAs("u1"), filePath("live", "u1_1")));
+  await assertFails(upload(storageAs("u1"), filePath("live", "u1_2")));
 });
 
 test("a ready photo's files can't be written again", async () => {
