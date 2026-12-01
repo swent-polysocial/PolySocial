@@ -34,8 +34,11 @@ private const val CHECKIN = "checkin"
  */
 private val QR_ID = Regex("[A-Za-z0-9_-]{1,$MAX_QR_ID_LENGTH}")
 
-/** Firestore reserves document IDs of this form, so no code may carry one. */
-private val RESERVED_ID = Regex("__.*__")
+/**
+ * Firestore reserves document IDs of this form, so no code may carry one. Shared, so that the other
+ * document IDs the app builds are checked against the same pattern.
+ */
+internal val RESERVED_ID = Regex("__.*__")
 
 /**
  * Whether [text] is an ID a code may carry. `friendshipId` checks both UIDs with it too, since a
