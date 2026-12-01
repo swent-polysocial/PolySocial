@@ -6627,30 +6627,45 @@ function myMarkers(db, uid) {
   return collection(db, `users/${uid}/hiddenChats`);
 }
 
+/** Stores a marker at [millis] as the document [path], of either kind, with the rules off. */
+async function seedMarkerAt(path, millis) {
+  await env.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), path), upTo(millis));
+  });
+}
+
 /** Stores [uid]'s marker of chats/[pairId] at [millis], with the rules off. */
 async function seedMarker(uid, pairId, millis) {
-  await env.withSecurityRulesDisabled(async (context) => {
-    await setDoc(doc(context.firestore(), markerPath(uid, pairId)), upTo(millis));
-  });
+  await seedMarkerAt(markerPath(uid, pairId), millis);
+}
+
+/** The stored hiddenUpTo of the marker at [path], of either kind, in milliseconds, rules off. */
+async function storedUpToMillisAt(path) {
+  return (await storedAt(path)).hiddenUpTo.toMillis();
 }
 
 /** The stored hiddenUpTo of [uid]'s marker of chats/[pairId], in milliseconds, rules off. */
 async function storedUpToMillis(uid, pairId) {
-  return (await storedAt(markerPath(uid, pairId))).hiddenUpTo.toMillis();
+  return storedUpToMillisAt(markerPath(uid, pairId));
+}
+
+/** Deletes chats/[pairId] for [uid] up to the Timestamp [hiddenUpTo], as hideAt does. */
+function hideAs(db, uid, pairId, hiddenUpTo, meanwhile = async () => {}) {
+  return hideAt(db, markerPath(uid, pairId), hiddenUpTo, meanwhile);
 }
 
 /**
- * Deletes chats/[pairId] for [uid] up to the Timestamp [hiddenUpTo] the way the repository does
- * (Architecture Diagram 3.8): one transaction, tried once, that reads the stored marker and sets
- * it, unless it already holds that time or a later one (a second device with an older row).
- * [meanwhile] runs between the read and the commit (the student's other device acting). Returns
- * "hidden" or "kept".
+ * Deletes a chat for its marker's owner up to the Timestamp [hiddenUpTo], with the marker at
+ * [path], of either kind, the way the repository does (Architecture Diagram 3.8): one transaction,
+ * tried once, that reads the stored marker and sets it, unless it already holds that time or a
+ * later one (a second device with an older row). [meanwhile] runs between the read and the commit
+ * (the student's other device acting). Returns "hidden" or "kept".
  */
-function hideAs(db, uid, pairId, hiddenUpTo, meanwhile = async () => {}) {
+function hideAt(db, path, hiddenUpTo, meanwhile = async () => {}) {
   return runTransaction(
     db,
     async (transaction) => {
-      const marker = doc(db, markerPath(uid, pairId));
+      const marker = doc(db, path);
       const stored = (await transaction.get(marker)).get("hiddenUpTo");
       await meanwhile();
       // Timestamps compare in time order through their valueOf().
@@ -6664,7 +6679,12 @@ function hideAs(db, uid, pairId, hiddenUpTo, meanwhile = async () => {}) {
 
 /** The createdAt of the latest message of chats/[pairId], as [db]'s Chats tab reads it. */
 async function latestCreatedAt(db, pairId) {
-  return (await assertSucceeds(getDocs(chatLatest(db, pairId)))).docs[0].get("createdAt");
+  return latestCreatedAtOf(chatLatest(db, pairId));
+}
+
+/** The createdAt of the message the latest-message query [latest] returns, either kind of chat. */
+async function latestCreatedAtOf(latest) {
+  return (await assertSucceeds(getDocs(latest))).docs[0].get("createdAt");
 }
 
 // -- deleting a chat for oneself --
@@ -6736,42 +6756,55 @@ test("a read-only chat and one whose other account was deleted can be deleted fo
   expectIds(idsOf(await assertSucceeds(getDocs(myMarkers(db, "u1")))), ["u1~u2", "u1~u3", "u1~u4"]);
 });
 
-test("a marker holds exactly hiddenUpTo, a timestamp no later than the server's time", async () => {
-  await seedChat("u1~u2");
-  const marker = doc(studentDb("u1"), markerPath("u1", "u1~u2"));
-  const refused = [
-    // The server's time, so that on the overwrite below only the extra field refuses it.
-    ["another field too", { hiddenUpTo: serverTimestamp(), pairId: "u1~u2" }],
-    ["another field instead", { hiddenAt: Timestamp.fromMillis(SEEN_MILLIS) }],
-    ["no field", {}],
-    ["a future time", { hiddenUpTo: FAR_FUTURE }],
-    ["a string", { hiddenUpTo: "2026-09-21T10:21:00Z" }],
-    ["a number", { hiddenUpTo: SEEN_MILLIS }],
-    ["null", { hiddenUpTo: null }],
-  ];
-  for (const [name, data] of refused) {
+/**
+ * Marker contents refused on a create and on an overwrite, for both kinds of marker, each as its
+ * name and its data: anything but exactly hiddenUpTo, a timestamp no later than the server's time.
+ */
+const REFUSED_MARKER_DATA = [
+  // The server's time, so that on an overwrite only the extra field refuses it.
+  ["another field too", { hiddenUpTo: serverTimestamp(), extra: true }],
+  ["another field instead", { hiddenAt: Timestamp.fromMillis(SEEN_MILLIS) }],
+  ["no field", {}],
+  ["a future time", { hiddenUpTo: FAR_FUTURE }],
+  ["a string", { hiddenUpTo: "2026-09-21T10:21:00Z" }],
+  ["a number", { hiddenUpTo: SEEN_MILLIS }],
+  ["null", { hiddenUpTo: null }],
+];
+
+/**
+ * Checks that [uid]'s marker at [path], of either kind, which they may otherwise create, holds
+ * exactly hiddenUpTo, a timestamp no later than the server's time: REFUSED_MARKER_DATA is refused
+ * on a create and on an overwrite, and the server's time itself passes.
+ */
+async function expectExactlyHiddenUpTo(uid, path) {
+  const marker = doc(studentDb(uid), path);
+  for (const [name, data] of REFUSED_MARKER_DATA) {
     await assertFails(setDoc(marker, data)).catch((error) => {
       throw new Error(`Creating a marker with ${name} was allowed: ${error.message}`);
     });
   }
-  await expectMissing(markerPath("u1", "u1~u2"));
+  await expectMissing(path);
   // The server's time itself is no later than the server's time.
   await assertSucceeds(setDoc(marker, { hiddenUpTo: serverTimestamp() }));
-  const stored = await storedUpToMillis("u1", "u1~u2");
-  for (const [name, data] of refused) {
+  const stored = await storedUpToMillisAt(path);
+  for (const [name, data] of REFUSED_MARKER_DATA) {
     await assertFails(setDoc(marker, data)).catch((error) => {
       throw new Error(`Overwriting a marker with ${name} was allowed: ${error.message}`);
     });
   }
-  await assertFails(updateDoc(marker, { pairId: "u1~u2" }));
-  assert.equal(await storedUpToMillis("u1", "u1~u2"), stored);
-  assert.deepEqual(Object.keys(await storedAt(markerPath("u1", "u1~u2"))), ["hiddenUpTo"]);
-});
+  await assertFails(updateDoc(marker, { extra: true }));
+  assert.equal(await storedUpToMillisAt(path), stored);
+  assert.deepEqual(Object.keys(await storedAt(path)), ["hiddenUpTo"]);
+}
 
-test("a marker only moves forward: an earlier time, even 1970, is refused; the same time again passes", async () => {
-  await seedChat("u1~u2");
-  await seedMarker("u1", "u1~u2", SEEN_MILLIS);
-  const marker = doc(studentDb("u1"), markerPath("u1", "u1~u2"));
+/**
+ * Checks that [uid]'s marker at [path], of either kind, which they may otherwise write, only moves
+ * forward: from SEEN_MILLIS, an earlier time, even 1970, is refused by update and set; the same
+ * time again and a later one pass.
+ */
+async function expectOnlyForward(uid, path) {
+  await seedMarkerAt(path, SEEN_MILLIS);
+  const marker = doc(studentDb(uid), path);
   for (const [name, millis] of [["a millisecond earlier", SEEN_MILLIS - 1], ["the epoch", 0]]) {
     await assertFails(updateDoc(marker, upTo(millis))).catch((error) => {
       throw new Error(`Updating to ${name} was allowed: ${error.message}`);
@@ -6780,28 +6813,47 @@ test("a marker only moves forward: an earlier time, even 1970, is refused; the s
       throw new Error(`Setting ${name} was allowed: ${error.message}`);
     });
   }
-  assert.equal(await storedUpToMillis("u1", "u1~u2"), SEEN_MILLIS);
+  assert.equal(await storedUpToMillisAt(path), SEEN_MILLIS);
   await assertSucceeds(setDoc(marker, upTo(SEEN_MILLIS)));
   await assertSucceeds(updateDoc(marker, upTo(LATER_MILLIS)));
-  assert.equal(await storedUpToMillis("u1", "u1~u2"), LATER_MILLIS);
+  assert.equal(await storedUpToMillisAt(path), LATER_MILLIS);
+}
+
+/**
+ * Checks that [uid]'s hide transaction (hideAt) at [path], of either kind, writes nothing for a
+ * second device with an older row, and that one racing their other device is refused, then writes
+ * nothing when run again, as the repository's one rerun does.
+ */
+async function expectOlderRowsWriteNothing(uid, path) {
+  const db = studentDb(uid);
+  const seen = Timestamp.fromMillis(SEEN_MILLIS);
+  const later = Timestamp.fromMillis(LATER_MILLIS);
+  assert.equal(await assertSucceeds(hideAt(db, path, seen)), "hidden");
+  // Another device moves the marker forward between this transaction's read and its commit: the
+  // forward-only rule refuses the commit, and the repository's one rerun reads the newer time.
+  const otherDevice = () => setDoc(doc(studentDb(uid), path), upTo(LATER_MILLIS));
+  await assertFails(hideAt(db, path, Timestamp.fromMillis(SEEN_MILLIS + 1), otherDevice));
+  assert.equal(await storedUpToMillisAt(path), LATER_MILLIS);
+  assert.equal(await assertSucceeds(hideAt(db, path, Timestamp.fromMillis(SEEN_MILLIS + 1))), "kept");
+  // A row older than the stored time, and the same time again, write nothing either.
+  assert.equal(await assertSucceeds(hideAt(db, path, seen)), "kept");
+  assert.equal(await assertSucceeds(hideAt(db, path, later)), "kept");
+  assert.equal(await storedUpToMillisAt(path), LATER_MILLIS);
+}
+
+test("a marker holds exactly hiddenUpTo, a timestamp no later than the server's time", async () => {
+  await seedChat("u1~u2");
+  await expectExactlyHiddenUpTo("u1", markerPath("u1", "u1~u2"));
+});
+
+test("a marker only moves forward: an earlier time, even 1970, is refused; the same time again passes", async () => {
+  await seedChat("u1~u2");
+  await expectOnlyForward("u1", markerPath("u1", "u1~u2"));
 });
 
 test("a second device with an older row writes nothing; one that raced the other device is refused, then writes nothing", async () => {
   await seedChat("u1~u2");
-  const db = studentDb("u1");
-  const seen = Timestamp.fromMillis(SEEN_MILLIS);
-  const later = Timestamp.fromMillis(LATER_MILLIS);
-  assert.equal(await assertSucceeds(hideAs(db, "u1", "u1~u2", seen)), "hidden");
-  // Another device moves the marker forward between this transaction's read and its commit: the
-  // forward-only rule refuses the commit, and the repository's one rerun reads the newer time.
-  const otherDevice = () => setDoc(doc(studentDb("u1"), markerPath("u1", "u1~u2")), upTo(LATER_MILLIS));
-  await assertFails(hideAs(db, "u1", "u1~u2", Timestamp.fromMillis(SEEN_MILLIS + 1), otherDevice));
-  assert.equal(await storedUpToMillis("u1", "u1~u2"), LATER_MILLIS);
-  assert.equal(await assertSucceeds(hideAs(db, "u1", "u1~u2", Timestamp.fromMillis(SEEN_MILLIS + 1))), "kept");
-  // A row older than the stored time, and the same time again, write nothing either.
-  assert.equal(await assertSucceeds(hideAs(db, "u1", "u1~u2", seen)), "kept");
-  assert.equal(await assertSucceeds(hideAs(db, "u1", "u1~u2", later)), "kept");
-  assert.equal(await storedUpToMillis("u1", "u1~u2"), LATER_MILLIS);
+  await expectOlderRowsWriteNothing("u1", markerPath("u1", "u1~u2"));
 });
 
 // -- which chat a marker names --
@@ -6907,9 +6959,11 @@ test("under a deletion marker, a student reads, creates and moves none of their 
   assert.deepEqual(idsOf(await assertSucceeds(getDocs(myMarkers(other, "u2")))), ["u1~u2"]);
 });
 
-// Every account that isn't an active student, named in a chat and a friendship stored without the
-// rules: no marker, not even of its own chat (Architecture Diagram 3.8, Denied 15 and 16).
-for (const [name, uid, db, seed] of [
+/**
+ * Every account that isn't an active student, each as its name, its UID, its Firestore and what to
+ * seed for it: no marker of either kind is theirs (Architecture Diagram 3.8, Denied 15 and 16).
+ */
+const NOT_ACTIVE_STUDENTS = [
   ["an unverified association", "club", () => associationDb("club"), async () => {}],
   ["a verified association", "verifiedClub", () => associationDb("verifiedClub"), async () => {}],
   ["an unverified @epfl.ch association", "epflClub", () => epflAssociationDb("epflClub"),
@@ -6923,7 +6977,11 @@ for (const [name, uid, db, seed] of [
   ["a verified non-EPFL account with a student's profile", "u1",
     () => firestoreAs("student@gmail.com", true, "u1"), async () => {}],
   ["a signed-out user", "u1", () => env.unauthenticatedContext().firestore(), async () => {}],
-]) {
+];
+
+// Each of them named in a chat and a friendship stored without the rules: no marker, not even of
+// its own chat.
+for (const [name, uid, db, seed] of NOT_ACTIVE_STUDENTS) {
   test(`${name} reads and writes no delete-for-me marker, not even of its own chat`, async () => {
     await seed();
     const pairId = pairOf(uid, "u2");
