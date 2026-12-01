@@ -6,7 +6,6 @@ import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
-import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.google.firebase.firestore.QuerySnapshot
@@ -60,12 +59,6 @@ class FirestoreOneToOneChatRepositoryHiddenChatsTest {
   // observeHiddenChats
 
   private val listeners = MockedChatListeners()
-
-  private fun markerDocument(id: String, data: Map<String, Any?>?) =
-      mockk<DocumentSnapshot>().also {
-        every { it.id } returns id
-        every { it.data } returns data
-      }
 
   @Test
   fun observeHiddenChats_listsTheStudentsReadableMarkers_byPairId() = runTest {
@@ -183,24 +176,18 @@ class FirestoreOneToOneChatRepositoryHiddenChatsTest {
   private val attempts = transactions.attempts
   private val writes = transactions.writes
   private val commitFailures = transactions.commitFailures
+  private val markerReads = MockedMarkerReads(transaction, marker)
 
   /** The marker's stored hiddenUpTo when each attempt reads it, null for none. */
-  private val storedMarkers = ArrayDeque<Instant?>()
+  private val storedMarkers = markerReads.stored
 
   /** Every attempt's read, in order. */
-  private val reads = mutableListOf<DocumentReference>()
+  private val reads = markerReads.reads
 
   @Before
   fun stubMarker() {
     every { hiddenChats.document(PAIR) } returns marker
-    every { transaction.get(marker) } answers
-        {
-          reads += marker
-          val stored = storedMarkers.removeFirstOrNull()
-          mockk<DocumentSnapshot>().also {
-            every { it.data } returns stored?.let { at -> mapOf(HIDDEN_UP_TO to at.toTimestamp()) }
-          }
-        }
+    markerReads.stub()
     transactions.stub()
   }
 

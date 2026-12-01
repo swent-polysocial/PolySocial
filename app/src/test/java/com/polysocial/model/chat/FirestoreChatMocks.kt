@@ -22,8 +22,10 @@ import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.SnapshotMetadata
 import com.google.firebase.firestore.Transaction
 import com.google.firebase.firestore.TransactionOptions
+import com.polysocial.model.event.toTimestamp
 import io.mockk.every
 import io.mockk.mockk
+import java.time.Instant
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
@@ -164,6 +166,42 @@ class MockedChatTransactions(
             while (writes.size > written) writes.removeAt(writes.lastIndex)
             afterFailedCommit()
             Tasks.forException(failure)
+          }
+        }
+  }
+}
+
+/**
+ * A delete-for-me marker [id] holding [data] (null without data), as a marker listener reads it.
+ */
+fun markerDocument(id: String, data: Map<String, Any?>?): DocumentSnapshot =
+    mockk<DocumentSnapshot>().also {
+      every { it.id } returns id
+      every { it.data } returns data
+    }
+
+/**
+ * The reads of the delete-for-me marker [marker] by hide transactions on [transaction], once [stub]
+ * is called: each read answers the next `hiddenUpTo` of [stored], null for no marker (also once
+ * [stored] is empty), and is recorded in [reads].
+ */
+class MockedMarkerReads(
+    private val transaction: Transaction,
+    private val marker: DocumentReference,
+) {
+  /** The marker's stored `hiddenUpTo` when each read happens, in order; null for none. */
+  val stored = ArrayDeque<Instant?>()
+
+  /** Every read of the marker, in order. */
+  val reads = mutableListOf<DocumentReference>()
+
+  fun stub() {
+    every { transaction.get(marker) } answers
+        {
+          reads += marker
+          val upTo = stored.removeFirstOrNull()
+          mockk<DocumentSnapshot>().also {
+            every { it.data } returns upTo?.let { at -> mapOf(HIDDEN_UP_TO to at.toTimestamp()) }
           }
         }
   }
