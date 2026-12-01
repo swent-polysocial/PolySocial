@@ -7,15 +7,19 @@ import com.polysocial.model.friend.FriendshipStatus
 import com.polysocial.model.qr.RESERVED_ID
 import java.time.Instant
 
-/** What [OneToOneChatRepository.observeHiddenChats] emits. */
+/**
+ * What [OneToOneChatRepository.observeHiddenChats] and [MessageRepository.observeHiddenGroupChats]
+ * emit.
+ */
 sealed interface HiddenChatsResult {
   /** Nothing has been read yet. Emitted first, unless a newer result already replaced it. */
   data object Loading : HiddenChatsResult
 
   /**
-   * The signed-in student's delete-for-me markers: the `hiddenUpTo` of each, by its chat's pair ID;
-   * empty when they have none. A stored marker that can't be read (a missing or wrong-typed
-   * `hiddenUpTo`) is left out, so its chat stays listed. Pass a chat's entry to [isChatHidden].
+   * The signed-in student's delete-for-me markers of one kind: the `hiddenUpTo` of each, by its
+   * chat's ID (a one-to-one chat's pair ID, or a group chat's [hiddenGroupChatId]); empty when they
+   * have none. A stored marker that can't be read (a missing or wrong-typed `hiddenUpTo`) is left
+   * out, so its chat stays listed. Pass a chat's entry to [isChatHidden].
    *
    * @property fromCache true when they come from Firestore's offline cache, for example while the
    *   device is offline. They may then be out of date.
@@ -33,11 +37,12 @@ sealed interface HiddenChatsResult {
   data object UnexpectedError : HiddenChatsResult
 }
 
-/** Outcome of [OneToOneChatRepository.hideChat]. */
+/** Outcome of [OneToOneChatRepository.hideChat] and [MessageRepository.hideGroupChat]. */
 sealed interface HideChatResult {
   /**
    * The student's marker on the chat now holds the time given, or already held it or a later one.
-   * The chat leaves their list when [OneToOneChatRepository.observeHiddenChats] sees the marker.
+   * The chat leaves their list when the markers' listener sees the marker
+   * ([OneToOneChatRepository.observeHiddenChats], [MessageRepository.observeHiddenGroupChats]).
    */
   data object Hidden : HideChatResult
 
@@ -48,9 +53,10 @@ sealed interface HideChatResult {
   data object NetworkError : HideChatResult
 
   /**
-   * Any other failure, for example nobody signed in, an ID that isn't the student's pair ID, or a
-   * write the Security Rules deny: a chat that doesn't exist, a time later than the server's, or an
-   * association or a deleted account. Nothing was written.
+   * Any other failure, for example nobody signed in, an ID that isn't the student's pair ID or IDs
+   * that give no group chat marker ID ([hiddenGroupChatId]), or a write the Security Rules deny: a
+   * chat that doesn't exist, a group that doesn't list the student, a time later than the server's,
+   * or an association or a deleted account. Nothing was written.
    */
   data object UnexpectedError : HideChatResult
 }

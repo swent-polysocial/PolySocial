@@ -19,7 +19,11 @@ import kotlinx.coroutines.flow.map
  * in the same order as `FirestoreMessageRepository`: the text, the IDs, the signed-in user, then
  * [online], then [sendFailure], then membership. [unsendMessage] checks the IDs and the user, then
  * [online], then [unsendFailure], then membership (the rules refuse a non-member's read), then the
- * stored message.
+ * stored message. [hideGroupChat] checks that the IDs give a marker ID and the user, then [online],
+ * then [hideFailure], then the stored marker (one already that far is [HideChatResult.Hidden]
+ * without a write), then membership, as the Security Rules check the write; unlike them, it doesn't
+ * check the time against the server's. Each student's markers are their own, as the rules let them
+ * read only theirs.
  *
  * Like the Security Rules, only a group's members (see [setMembers] and [membersOf]) read, send
  * and unsend their own messages: anyone else's [observeMessages] ends with
@@ -174,6 +178,82 @@ class FakeMessageRepository(var currentUid: String? = "test-student") : MessageR
     // A non-member's read of the message is refused, so nothing past it is checked.
     if (!isMember(key, uid)) return UnsendMessageResult.UnexpectedError
     return messages.unsendAs(key, uid, messageId) { true }
+  }
+
+  /**
+   * When set, [observeHiddenGroupChats] emits Loading, then this failure and ends, like a failed
+   * listener, while the message flows still read; [readFailure] fails it too.
+   */
+  var hiddenGroupChatsReadFailure: ReadFailure? = null
+
+  /**
+   * When set, hiding a group chat returns this result instead of writing, like a failed
+   * transaction.
+   */
+  var hideFailure: HideChatResult? = null
+
+  /** Each student's delete-for-me markers on group chats, by [hiddenGroupChatId]. */
+  private val hiddenGroupChats = FakeHiddenChatStore()
+
+  /**
+   * Stores the marker of the student [uid] on the chat of the group [groupId] of [eventId] directly
+   * with [upTo], replacing a stored one, like their other device's write. The IDs must give a
+   * marker ID ([hiddenGroupChatId]).
+   */
+  fun seedHiddenGroupChat(
+      eventId: String,
+      groupId: String,
+      upTo: Instant,
+      uid: String = checkNotNull(currentUid),
+  ) {
+    hiddenGroupChats.store(uid, checkNotNull(hiddenGroupChatId(eventId, groupId)), upTo)
+  }
+
+  /**
+   * The `hiddenUpTo` of the student [uid]'s marker on the chat of the group [groupId] of [eventId],
+   * or null without one.
+   */
+  fun hiddenGroupChatUpToOf(
+      eventId: String,
+      groupId: String,
+      uid: String = checkNotNull(currentUid),
+  ): Instant? = hiddenGroupChatId(eventId, groupId)?.let { hiddenGroupChats.hiddenUpToOf(uid, it) }
+
+  /** Only the signed-in student's markers, as the Security Rules let them read only their own. */
+  override fun observeHiddenGroupChats(): Flow<HiddenChatsResult> = flow {
+    emit(HiddenChatsResult.Loading)
+    val failure = hiddenGroupChatsReadFailure ?: readFailure
+    val uid = currentUid
+    when {
+      failure != null ->
+          emit(
+              if (failure == ReadFailure.NETWORK) HiddenChatsResult.NetworkError
+              else HiddenChatsResult.UnexpectedError
+          )
+      uid == null -> emit(HiddenChatsResult.UnexpectedError)
+      else ->
+          emitAll(
+              hiddenGroupChats
+                  .observe(uid)
+                  .map { HiddenChatsResult.Success(it, readFromCache) }
+                  .distinctUntilChanged()
+          )
+    }
+  }
+
+  override suspend fun hideGroupChat(
+      eventId: String,
+      groupId: String,
+      upTo: Instant,
+  ): HideChatResult {
+    val chatId = hiddenGroupChatId(eventId, groupId) ?: return HideChatResult.UnexpectedError
+    val uid = currentUid ?: return HideChatResult.UnexpectedError
+    if (!online) return HideChatResult.NetworkError
+    hideFailure?.let {
+      return it
+    }
+    // The rules accept the write only for a group that lists the student, read before the write.
+    return hiddenGroupChats.hide(uid, chatId, upTo) { isMember(GroupKey(eventId, groupId), uid) }
   }
 
   private fun isMember(key: GroupKey, uid: String?) =

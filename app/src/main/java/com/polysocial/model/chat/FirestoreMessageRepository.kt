@@ -16,6 +16,8 @@ import com.polysocial.model.event.EVENTS_COLLECTION
 import com.polysocial.model.event.isReadableEventId
 import com.polysocial.model.group.GROUPS_COLLECTION
 import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.user.USERS_COLLECTION
+import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -30,6 +32,10 @@ import kotlinx.coroutines.tasks.await
  * message fails offline instead of being queued. With an explicit ID, the transaction reads the
  * document before writing. It creates a missing message or checks that a stored message matches the
  * draft.
+ *
+ * The student's delete-for-me markers on group chats are in `users/{uid}/hiddenGroupChats` (see
+ * [HIDDEN_GROUP_CHATS_COLLECTION]), read and written with the one-to-one markers' listener and hide
+ * transaction ([listenToHiddenChats], [hideChatWithMarker]).
  */
 class FirestoreMessageRepository(
     private val database: () -> FirebaseFirestore,
@@ -148,5 +154,32 @@ class FirestoreMessageRepository(
     val uid = auth.currentUser()?.uid ?: return UnsendMessageResult.UnexpectedError
     if (!network.isOnline()) return UnsendMessageResult.NetworkError
     return unsendChatMessage(db, uid) { messages(eventId, groupId).document(messageId) }
+  }
+
+  /** The signed-in student [uid]'s group chat markers, `users/{uid}/hiddenGroupChats`. */
+  private fun hiddenGroupChats(uid: String): CollectionReference =
+      db.collection(USERS_COLLECTION).document(uid).collection(HIDDEN_GROUP_CHATS_COLLECTION)
+
+  /**
+   * Listens to the student's whole `users/{uid}/hiddenGroupChats` with [listenToHiddenChats], the
+   * one-to-one markers' listener; a marker that can't be read is left out.
+   */
+  override fun observeHiddenGroupChats(): Flow<HiddenChatsResult> =
+      listenToHiddenChats(auth, ::hiddenGroupChats)
+
+  /**
+   * Builds the marker ID with [hiddenGroupChatId], then checks the user and the connection, as
+   * [unsendMessage] does, then hides with [hideChatWithMarker], shared with one-to-one chats: one
+   * transaction tried once, run once more after a failure following its read.
+   */
+  override suspend fun hideGroupChat(
+      eventId: String,
+      groupId: String,
+      upTo: Instant,
+  ): HideChatResult {
+    val chatId = hiddenGroupChatId(eventId, groupId) ?: return HideChatResult.UnexpectedError
+    val uid = auth.currentUser()?.uid ?: return HideChatResult.UnexpectedError
+    if (!network.isOnline()) return HideChatResult.NetworkError
+    return hideChatWithMarker(db, upTo) { hiddenGroupChats(uid).document(chatId) }
   }
 }

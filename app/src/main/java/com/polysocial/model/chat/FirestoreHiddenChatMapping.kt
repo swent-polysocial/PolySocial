@@ -11,6 +11,14 @@ import java.time.Instant
  */
 const val HIDDEN_CHATS_COLLECTION = "hiddenChats"
 
+/**
+ * A student's delete-for-me markers on their group chats (#441):
+ * `users/{uid}/hiddenGroupChats/{eventId}~{groupId}`, one per group chat they deleted for
+ * themselves, under its [hiddenGroupChatId]: a collection of its own, so its IDs never meet the
+ * one-to-one markers'.
+ */
+const val HIDDEN_GROUP_CHATS_COLLECTION = "hiddenGroupChats"
+
 /** A delete-for-me marker's only field: the time its chat is hidden up to. */
 const val HIDDEN_UP_TO = "hiddenUpTo"
 
