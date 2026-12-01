@@ -1,0 +1,101 @@
+// Contributors: Claude (Opus 5.5, Anthropic) (the album's Storage rules, written test-first, #423,
+// from #421's sketch); Konstantinos Perdikeas (directed, reviewed and owns it).
+rules_version = '2';
+
+// Cloud Storage holds only the album's photos for now (#423, designed in #421, Architecture
+// Diagram 3.12); anything else is denied. Storage rules may read at most 2 Firestore documents
+// per request, so the photo's Firestore document (events/{eventId}/photos/{photoId}, see
+// firebase/firestore/firestore.rules) decides who adds a photo, and these rules only check that
+// a matching one exists to write, and whether the caller is in the circle now to read.
+service firebase.storage {
+  match /b/{bucket}/o {
+    function hasVerifiedEmail() {
+      return request.auth != null
+          && request.auth.token.email_verified == true;
+    }
+
+    function isEpflEmail() {
+      return request.auth.token.email.matches('[^@]+@epfl[.]ch');
+    }
+
+    // The caller's users/{uid}, or null once their account is deleted: deleteAccount deletes it
+    // after the deletion marker and every check-in (#425).
+    function profile() {
+      return firestore.get(/databases/(default)/documents/users/$(request.auth.uid));
+    }
+
+    // A student (an @epfl.ch email on a profile that isn't an association's) or an association a
+    // PolySocial admin still has verified, with an existing profile, as AGENTS.md's
+    // "Authentication" requires.
+    function isActiveAccount() {
+      let user = profile();
+      return user != null
+          && (user.data.get('accountType', 'student') == 'association'
+              ? user.data.get('isAssociationVerified', false) == true
+              : isEpflEmail());
+    }
+
+    // A photo's two files, under the folder of the upload that wrote them: a slot used again
+    // gets a new uploadId, so cleaning up an old photo never deletes its replacement's files.
+    match /albums/{eventId}/{photoId}/{uploadId}/{file} {
+      function event() {
+        return firestore.get(/databases/(default)/documents/events/$(eventId)).data;
+      }
+
+      function isOrganizer() {
+        return request.auth.uid in event().get('organizerIds', []);
+      }
+
+      // 2 reads: the event, then the organizer's own profile.
+      function isActiveOrganizer() {
+        return isOrganizer() && isActiveAccount();
+      }
+
+      // 2 reads: the event, then the student's check-in. A check-in exists only for a registered
+      // student, and deleteAccount deletes them all before the profile (#425). The event must
+      // still be readable by its privacy, so a student removed from a private event is refused;
+      // sections aren't checked, so a student whose section changed after checking in keeps the
+      // album they were at (accepted in #421). Never an organizer, so no third read.
+      function isCheckedInStudent() {
+        return !isOrganizer()
+            && isEpflEmail()
+            && (event().isPrivate == false || request.auth.uid in event().allowedUids)
+            && firestore.exists(
+                /databases/(default)/documents/events/$(eventId)/checkIns/$(request.auth.uid));
+      }
+
+      // The photo's Firestore document, which its uploader writes first.
+      function photo() {
+        return firestore.get(/databases/(default)/documents/events/$(eventId)/photos/$(photoId));
+      }
+
+      // JPEG only, at most 1 MB for the full photo and 100 KB for its thumbnail; the app resizes
+      // and re-encodes them, which drops every EXIF field, location included.
+      function isValidFile() {
+        return request.resource.contentType == 'image/jpeg'
+            && ((file == 'full.jpg' && request.resource.size <= 1024 * 1024)
+                || (file == 'thumb.jpg' && request.resource.size <= 100 * 1024));
+      }
+
+      // 2 reads: the photo's document, then the caller's profile. Only while the document is the
+      // caller's, still uploading, with this uploadId. Uploading again (Retry) overwrites.
+      function isOwnUpload() {
+        let data = photo().data;
+        return data.uploaderId == request.auth.uid
+            && data.status == 'uploading'
+            && data.uploadId == uploadId;
+      }
+
+      // Read by path only: no listing, and never through download URLs, which would keep working
+      // after the reader leaves the circle.
+      allow get: if hasVerifiedEmail() && (isActiveOrganizer() || isCheckedInStudent());
+
+      allow create, update: if hasVerifiedEmail()
+          && isValidFile()
+          && isOwnUpload()
+          && isActiveAccount();
+
+      // No client deletes a file: deletePhotoFiles (#425) deletes them with their document.
+    }
+  }
+}
