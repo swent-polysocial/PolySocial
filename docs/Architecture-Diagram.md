@@ -1,3 +1,4 @@
+<!-- Contributors: Claude (Opus 5.5, Anthropic) (drafted the event album model, #421); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (group chat unsend's screen noted as built, #440). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (group chat unsend noted as built, #439). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (one-to-one unsend's screens noted as built, #436). -->
@@ -323,7 +324,7 @@ flowchart TB
 
 - **Check-in (#22, decided in #374, [3.10](#310-check-in-at-the-venue-product-backlog-decided-in-374)).** A one-off precise location check against the venue during the event window, at the student's tap, with a rotating entrance QR code as the indoor fallback. The album's upload rule (#421) can build on it.
 - **Find my group (#20).** Locations are shared **only with the group and only during the event** (README). Each member's position lives in `events/{eventId}/groups/{groupId}/locations/{uid}`. It is written only during the event window, readable only by group members, and deleted when the event ends. There is no location history.
-- **Album.** Photos are compressed and resized on the device, then stored in Cloud Storage. A Firestore document holds each photo's metadata. Storage Security Rules enforce size and type limits and check-in membership. Thumbnails are cached.
+- **Album (decided in #421, [3.12](#312-event-album-product-backlog-decided-in-421)).** The people who were there (checked-in students and the organizers) see and add photos, up to 7 days after the check-in window; the phone resizes them and removes their EXIF data; a Firestore document per photo decides access, and its two files in Cloud Storage follow it; deleted 30 days after the event.
 - **Reminders (#21, #36).** WorkManager schedules them when the student registers, so they fire offline and survive reboots. The notification permission (Android 13+) is requested at that moment.
 - **QR codes (#17, #22).** Scanned with CameraX + ML Kit barcode scanning. Payloads are typed strings, `polysocial://checkin/{eventId}/{token}` and `polysocial://friend/{uid}`, validated by a pure parser. **The parser is built (#337):** `parseQrPayload` and `friendQrPayload` in `model/qr/QrPayload.kt`. It is strict: the scheme and host are exact lowercase, each ID is 1 to 128 of `[A-Za-z0-9_-]` and not one of Firestore's reserved `__…__` IDs, and anything else (a web link, another app's code, a damaged scan) is `Invalid`. **Showing a code is built (#339):** ZXing `core` encodes the payload (`encodeQrCode`, `model/qr/QrCode.kt`) and Profile's "My friend code" draws it, offline too. **Scanning one is built (#359):** CameraX with bundled ML Kit behind the `QrScanner` interface (`ui/friend`), so tests use a fake; the camera permission is asked when the scanner opens.
 
@@ -878,6 +879,89 @@ match /checkInCode/{codeId} {
 | Report sheet in the chats | frames, reports | 3 h |
 | Rate limits: emulator prototype (rate limits, blocks, a failed friendship deletion, a friend accept racing a block, two creates sharing one advance, the same message ID in two chats, repeated friend requests to the same student after a decline, a request sent, cancelled and sent again the same day (it must not reuse the earlier advance), and the measured read count per write and per batch), then the rules, the repositories of messages, friend requests and reports, and the `deleteAccount` step for `rateLimits/{uid}` | #237, #357 | 6 h |
 
+### 3.12 Event album (Product Backlog, decided in #421)
+
+```mermaid
+flowchart TB
+  classDef pb fill:#dbe4ff,stroke:#364fc7,color:#000
+  classDef ext fill:#fff3bf,stroke:#e67700,color:#000
+  classDef s1 fill:#d3f9d8,stroke:#2b8a3e,color:#000
+
+  albumUi["Album<br/>grid · full screen · Add photos<br/>#422, #426, #388"]:::pb --> albumVM["<b>Album ViewModel</b><br/>photos · slots left · upload progress"]:::pb
+  albumVM --> picker["Android photo picker<br/>no permission"]:::ext
+  albumVM --> prep["<b>preparePhoto</b><br/>decode, resize, JPEG, no EXIF<br/>full 1600 px · thumbnail 400 px"]:::pb
+  albumVM --> repo["<b>PhotoRepository</b><br/>observePhotos · upload · delete<br/>#424"]:::pb
+  albumVM --> cache["<b>PhotoCache</b><br/>app cache folder<br/>cleared with SessionCache (#198)"]:::pb
+  repo --> fs[("Firestore<br/>events/{eventId}/photos/{photoId}")]:::ext
+  repo --> st[("Cloud Storage, europe-west6<br/>albums/{eventId}/{photoId}/full.jpg · thumb.jpg")]:::ext
+  ttl["Firestore TTL policy<br/>on expiresAt"]:::pb -. "30 days after the event" .-> fs
+  fn["<b>deletePhotoFiles</b><br/>trigger on a deleted photo document<br/>#425"]:::pb -. "deletes both files" .-> st
+  fs -. "any delete" .-> fn
+```
+
+- **The constraint that shapes it.** Storage Security Rules may read at most **2** Firestore documents per request ([Firebase](https://firebase.blog/posts/2022/09/announcing-cross-service-security-rules)), too few to check registration, check-in, the window, the deletion marker and a limit there. So the **Firestore rules decide who may add a photo**, once, on its document, and the **Storage rules only check that a matching document exists**.
+- **Who sees the album and adds to it: the people who were there.** Students who **checked in** (their `checkIns/{uid}` exists, #374), plus the event's **organizers**, who don't register or check in (`isEventOrganizer()`, so a verified association organizing the event too, from an "Album" row on manage event, #426: part of managing its own events, nothing more). Registered students who didn't check in, the group alone, and anyone who can read the event were considered and left out: the first shows photos to people who never came, the second is no event album (4 people), the third shows a public event's photos to every EPFL student (#395).
+- **When adding is open.** From the student's check-in (an organizer: from the check-in window's opening) until **7 days after the check-in window ends** (`checkInWindowEnd()` from #374: `endTime`, or 3 h after the start without one), so photos can be sorted at home. The rules compute it from the event.
+- **How a student adds photos.** Android's photo picker (`PickMultipleVisualMedia`, images only, at most the slots left): no permission, no new dependency. No camera button for now: the manifest already declares `CAMERA` for the QR scanner, so Android refuses to open even the system camera app until the permission is granted, which would need a permission flow and a `FileProvider`. It can come later without changing data or rules.
+- **Where a photo lives.** A Firestore document `events/{eventId}/photos/{photoId}` with exactly `uploaderId`, `createdAt` (server time), `status` (`uploading` or `ready`) and `expiresAt`, and two files, `albums/{eventId}/{photoId}/full.jpg` and `thumb.jpg`. The file path follows from the two IDs, so no `storagePath` field a modified client could point elsewhere.
+- **The order of writes.** (1) The document, `status: uploading`, where the rules check everything; (2) the thumbnail, then the full photo, where the Storage rules check the document is the caller's and still `uploading`; (3) `status: ready`. A half-done upload leaves a document only its uploader sees, with **Retry, which reuses the same photo ID** (#388). Files first was refused: a failure would leave a file nothing tracks, so nothing would ever delete it. **Honest-client limit, accepted:** the rules can't see whether the files exist when `ready` is set, so a modified app could show the others a placeholder; nothing more.
+- **At most 10 photos per student per event, without a counter.** A photo's ID is one of `<uid>_0` … `<uid>_9`, which the create rule requires; Firestore rules can't count documents. Deleting a photo frees its slot. No per-event limit: the total is bounded by those who checked in × 10 (#372's counter pattern could add one at one more write per upload).
+- **The photo itself.** Decoded with `ImageDecoder` (API 28+, our minSdk; it applies the EXIF orientation), resized and re-encoded with `Bitmap.compress` as **JPEG**: the full photo at most 1600 px on its longest side (quality about 80, usually 200–450 KB), the thumbnail 400 px. Re-encoding writes **no EXIF**, so the location, the camera and the time it was taken never leave the phone. The Storage rules accept only `image/jpeg`, at most **1 MB** for `full.jpg` and **100 KB** for `thumb.jpg`, like the profile photo (#366). The content type is the client's claim, so the app decodes what it downloads defensively: a file that doesn't decode shows a placeholder, never a crash.
+- **Reading, through the rules.** The app reads the files with the Storage SDK, never download URLs: a download URL works for anyone who has it, for good, also after someone loses access. The Storage read rule uses its 2 reads: `firestore.exists` of the caller's `checkIns/{uid}` (which already proves a registered, active student), else the event's `organizerIds`. Accepted because the budget is spent: a deleted organizer's still-valid token (up to an hour) and an association whose verification was revoked (#386) can still **read** their event's photos.
+- **Caching, without Coil.** Coil loads URLs, so it would need a custom fetcher for rules-protected files, and it is a new dependency. A small `PhotoCache` behind an interface keeps thumbnails and opened photos in the app's cache folder; `SessionCache.clear` (#198) also deletes it, so logout, account deletion and an account switch clear it with the Firestore cache, and each listing removes the files of photos that are gone. The profile photo (#366) can reuse it.
+- **Offline.** The cached photos and thumbnails show; adding and deleting are refused with Try again, never queued, like registering.
+- **Kept 30 days after the event, like the check-ins.** `expiresAt` is `checkInWindowEnd()` + 30 days, computed by the create rule, and a **Firestore TTL policy** deletes the document: the check-ins decide who may see the album and expire then, so a photo kept longer would have nobody left to see it. The app hides a document whose `expiresAt` has passed, since TTL can take about a day.
+- **Deleting always goes through the document.** The uploader deletes their own document (not refused for having left the circle); `deleteAccount` deletes the student's documents (collection-group query `photos where uploaderId == <UID>`, after the marker, #425); deleting the event deletes its `photos` with the registrations (#425, with #382's written-back guard); the TTL policy deletes expired ones (TTL deletes fire triggers, [Firestore](https://firebase.google.com/docs/firestore/ttl)). In every case the trigger **`deletePhotoFiles`** (`onDocumentDeleted` on `events/{eventId}/photos/{photoId}`, with retries) deletes both files; a missing file is not an error. No client deletes a file. A **bucket lifecycle rule** deleting anything under `albums/` older than 60 days catches a rare orphan (an upload finishing just after its document was deleted); an event over about a month long would lose photos early, which is accepted.
+- **Later, without a rule rewrite (#376).** A report on a photo reuses #376's path-based ID (`events~{eventId}~photos~{photoId}`). The create rule's exact field list means only the console can ever set a future `hidden` field, which the app would filter; the Storage rules can't also check it (their 2 reads are spent), so removing a photo for good is an admin deleting its document, and the trigger deletes the files. #376's `rateLimits/{uid}` can join the create rule, a single write of its own; the 10 slots already cap uploads.
+- **The bucket.** The default bucket in **`europe-west6` (Zurich)**, so photos stay in Switzerland (no transfer abroad to explain in the privacy notice), like `deleteAccount`. About $0.025 per GB-month ([pricing](https://cloud.google.com/storage/pricing)); Google's free tier exists only in US regions ([Firebase](https://firebase.google.com/docs/storage/faqs-storage-changes-announced-sept-2024)). Expected well under 1 CHF a month (30 events × 20 photos × about 0.5 MB is 0.3 GB, and cached thumbnails keep downloads small), inside the budget alert. **Its location can never change.** A person creates it in the Firebase console (#423), never an agent; the first deploy of rules using `firestore.get` asks to let Storage read Firestore.
+- **CI.** `firebase.json` gets `storage` (the rules file and the emulator, port 9199) and the rules tests run with `--only firestore,storage`, in CI too: a `.github/workflows/` change the team approves in #421's review. Until it lands, Storage rules PRs say they were tested only locally.
+- **Consequences.** Memories (#394) can show only the last 30 days; keeping photos longer means keeping check-ins longer too (#374's rules and the privacy notice), an open question. #395 can't use album photos, which only the people who were there may see. The privacy notice (#388) says what a photo stores (the picture without location data, its thumbnail, the uploader's account identifier and the time), who sees it, that it is deleted 30 days after the event or earlier with the photo, the account or the event, and that photos are cached on the device.
+- **Rules sketch** (for #423, which runs each condition against the emulator with an allowed and a denied case; not yet run). `hasVerifiedEmail()`, `isDeletedAccount()`, `isEventOrganizer()` and `checkInWindowEnd()` are the rules file's existing helpers (the last two from #467); the Storage file defines its own `hasVerifiedEmail()`.
+
+```
+// Firestore, in match /events/{eventId}
+match /photos/{photoId} {
+  function checkedIn() {
+    return exists(/databases/$(database)/documents/events/$(eventId)/checkIns/$(request.auth.uid));
+  }
+  function inCircle() { return checkedIn() || isEventOrganizer(); }
+  allow get, list: if hasVerifiedEmail() && !isDeletedAccount(request.auth.uid) && inCircle();
+  allow create: if hasVerifiedEmail() && !isDeletedAccount(request.auth.uid) && inCircle()
+      && photoId.matches(request.auth.uid + '_[0-9]')
+      && request.time >= get(event()).data.startTime - duration.value(30, 'm')
+      && request.time < checkInWindowEnd() + duration.value(7, 'd')
+      && request.resource.data.keys().hasOnly(['uploaderId', 'createdAt', 'status', 'expiresAt'])
+      && request.resource.data.uploaderId == request.auth.uid
+      && request.resource.data.createdAt == request.time
+      && request.resource.data.status == 'uploading'
+      && request.resource.data.expiresAt == checkInWindowEnd() + duration.value(30, 'd');
+  allow update: if hasVerifiedEmail() && resource.data.uploaderId == request.auth.uid
+      && resource.data.status == 'uploading' && request.resource.data.status == 'ready'
+      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
+  allow delete: if hasVerifiedEmail() && resource.data.uploaderId == request.auth.uid;
+}
+
+// Storage (firebase/storage/storage.rules)
+match /b/{bucket}/o {
+  match /albums/{eventId}/{photoId}/{file} {
+    function photo() {
+      return firestore.get(/databases/(default)/documents/events/$(eventId)/photos/$(photoId)).data;
+    }
+    allow read: if hasVerifiedEmail()
+        && (firestore.exists(/databases/(default)/documents/events/$(eventId)/checkIns/$(request.auth.uid))
+            || request.auth.uid in firestore.get(/databases/(default)/documents/events/$(eventId)).data.organizerIds);
+    // photo() twice reads one document: cached within the request.
+    allow create, update: if hasVerifiedEmail() && file in ['full.jpg', 'thumb.jpg']
+        && request.resource.contentType == 'image/jpeg'
+        && request.resource.size < (file == 'full.jpg' ? 1024 * 1024 : 100 * 1024)
+        && photo().uploaderId == request.auth.uid && photo().status == 'uploading';
+    // No client delete: deletePhotoFiles deletes the files with their document.
+  }
+}
+```
+
+- **Tasks** (created in Sprint 6, updated to match): #422 the album in Figma (2 h), #423 Cloud Storage and the rules (4 h), #424 the repository, preparation and cache (5 h), #425 deletion with the account and the event, and `deletePhotoFiles` (3 h), #426 the album screens (4 h), #388 adding photos and the privacy notice (4 h).
+
 ## 4. Key flows
 
 Each flow shows who calls whom, top to bottom. "App" is the screen together with its ViewModel.
@@ -1036,7 +1120,7 @@ flowchart LR
   events["events/{eventId}"]:::s1
   reg["events/{eventId}/attendees/{uid}<br/>#121"]:::s1
   reminders["Device reminder state<br/>WorkManager, #123"]:::s1
-  photos["photos"]:::pb
+  photos["events/{eventId}/photos/{photoId}<br/>album, #421"]:::pb
   groups["events/{eventId}/groups/{groupId}<br/>#232"]:::pb
   marker["events/{eventId}/groupMembers/{uid}<br/>one group per event, #232"]:::pb
   sub["messages #237 · locations"]:::pb
@@ -1048,7 +1132,7 @@ flowchart LR
   directMsgs["chats/{pairId}/messages<br/>#365"]:::pb
   hidden["users/{uid}/hiddenChats/{pairId}<br/>delete for me, #365"]:::pb
   hiddenGroup["users/{uid}/hiddenGroupChats/{eventId}~{groupId}<br/>delete for me, #365"]:::pb
-  storage[("Cloud Storage<br/>photo files")]:::ext
+  storage[("Cloud Storage<br/>albums/{eventId}/{photoId}/… · profilePhotos")]:::ext
   names["usernames/{name}<br/>get only, #366"]:::pb
   friendList["publicProfiles/{uid}/friends/{friendUid}<br/>kept by a trigger, #366"]:::pb
 
@@ -1057,7 +1141,8 @@ flowchart LR
   events --> reg
   reg -. opt-in .-> reminders
   events --> photos
-  photos -.-> storage
+  photos -. "two files each" .-> storage
+  checkins -. "opens the album" .-> photos
   events --> groups
   events --> marker
   reg -. "required" .-> checkins
@@ -1109,7 +1194,8 @@ flowchart LR
 | `reports/{reporterUid}~{messagePath}` | `reporterUid`, `reportedUid`, `chatPath`, `messageId`, `reason` (`spam`, `harassment`, `inappropriate`, `other`), `text` (the one reported message, 1–1000), server-set `createdAt`. Read only in the console; deleted by the admin, and with either account | 🟦 PB, proposed in #376 |
 | `users/{blockerUid}/blocks/{blockedUid}` | `blockedUid`, server-set `createdAt`. Private to the blocker; deleted on unblock and with the blocker's account | 🟦 PB, proposed in #376 |
 | `rateLimits/{uid}` | `lastMessageAt`, `lastMessagePath`, `friendRequestDay`, `friendRequestCount`, `lastFriendRequestAt`, `lastFriendRequestPath`, `reportDay`, `reportCount`, `lastReportAt`, `lastReportPath`, each updated in the batch of the write it limits. Deleted with the account by `deleteAccount` | 🟦 PB, proposed in #376 |
-| `events/{id}/photos/{photoId}` | `storagePath`, `uploaderId`, `createdAt`. The file itself is in Cloud Storage. | 🟦 album |
+| `events/{id}/photos/{photoId}` | exactly `uploaderId`, server `createdAt`, `status` (`uploading`, then `ready`) and `expiresAt` (check-in window end + 30 days, TTL). `{photoId}` is `<uploaderId>_0` … `_9` (10 per student per event). No `storagePath`: the files follow from the IDs ([3.12](#312-event-album-product-backlog-decided-in-421)) | 🟦 decided in #421 |
+| Storage `albums/{eventId}/{photoId}/full.jpg`, `thumb.jpg` | JPEG without EXIF, at most 1600 px and 1 MB, thumbnail 400 px and 100 KB; deleted with their document by `deletePhotoFiles` | 🟦 decided in #421 |
 
 **Profiles are split, Instagram-style.** `users/{uid}` is private to its owner. `publicProfiles/{uid}` is what other students see. Section, year and interests are always visible because matching needs them. A student's bio is visible to verified students at either visibility setting. Visibility controls who can see the friends list and its count once those ship (#447, #450).
 
@@ -1145,7 +1231,8 @@ Rules live in `firebase/firestore/firestore.rules` and are tested against the Fi
 | Storage `profilePhotos/{uid}.jpg` | a verified EPFL student, not an association (`firestore.get` of the caller's profile) | the owner only, an active student (`publicProfiles/{uid}` exists and no `deletedAccounts/{uid}` marker, `firestore.exists`), `image/jpeg`, at most 500 KB | the owner replaces or deletes it; `deleteAccount` deletes it | #366 | 🟦 decided |
 | `events/{eventId}/checkIns/{uid}` | the student, and the members of their group for the event (their two `groupMembers` markers name the same group); `get` only, no list; not under a deletion marker. No organizer or association | the student, own UID, not under a deletion marker, **registered** (`attendees/{uid}` exists) and able to read the event (#467 review: a student removed from a private event keeps their registration, #295, but can't check in), within the window (30 min before the start to `endTime`, or start + 3 h), server `checkedInAt`, `expiresAt` = window end + 30 days; `method` `location`, or `qr` with the current or previous entrance token refreshed less than 2 min ago | no update; the student deletes their own (also when cancelling the registration); `deleteAccount`, `deleteEventRegistrations` and the TTL policy delete the rest | #374 | 🟩 S7 #467 (`location`, own delete); `qr` 🟦 #468, cleanup 🟦 #472 |
 | `events/{eventId}/checkInCode/current` | the event's organizers (`canWriteEvents()` and in `organizerIds`, so a verified association organizer too) | organizers, within the window: a 22-character `[A-Za-z0-9_-]` `token`, server `rotatedAt`, `expiresAt` = window end + 30 days | update: organizers, within the window, with `previousToken` = the stored `token`; delete: organizers; deleted with the event and by the TTL policy | #374 | 🟦 decided |
-| Storage `events/{id}/album/**` | event group members | checked-in members, size and type limits | uploader | album | 🟦 PB |
+| `events/{eventId}/photos/{photoId}` | students who checked in (`checkIns/{uid}` exists) and the event's organizers (`isEventOrganizer()`, a verified association organizer too), not under a deletion marker; `get` and `list` | the same circle, from 30 min before the start to the check-in window's end + 7 days; `{photoId}` = own UID + `_0`…`_9`; exact fields, `uploaderId` own UID, server `createdAt`, `status` `uploading`, `expiresAt` = window end + 30 days | update: the uploader, `status` `uploading` → `ready` only; delete: the uploader; `deleteAccount`, the event's deletion and the TTL policy delete the rest | #421 | 🟦 decided |
+| Storage `albums/{eventId}/{photoId}/{full,thumb}.jpg` | the same circle, in 2 cross-service reads: `firestore.exists` of the caller's check-in, else the event's `organizerIds` | the uploader of a document still `uploading` (one `firestore.get`), `image/jpeg`, under 1 MB (`full.jpg`) or 100 KB (`thumb.jpg`) | no client delete: `deletePhotoFiles` deletes both files when the document is deleted; a 60-day lifecycle rule catches orphans | #421 | 🟦 decided |
 
 **Event capacity rule** (decision 21, #372; built by #373, so the rules file now holds it). The sketch below replaced the `allow create` and `allow update` of `match /events/{eventId}` and the `allow create` and `allow delete` of its `match /attendees/{uid}`; nothing else in the rules changed. It keeps #370's co-organizer checks: the creator is a new event's only organizer, and `keepsValidOrganizers()` checks an organizer's change to `organizerIds`. The two documents are tied in both directions: the event accepts a counter change only with the caller's own registration (`exists` / `existsAfter`), and a registration is accepted only with the counter change (`getAfter`), as groups tie `memberUids` to the `groupMembers` marker (#232). A student therefore changes the counter only by their own one place, and no client can skip or fake the count. The rule checks the capacity itself, against the counter as it is stored when the write commits, so the app's write doesn't have to read the event first: it sends `FieldValue.increment(±1)` (decision 21, "The app's transactions").
 
@@ -1306,6 +1393,7 @@ Decided by the team on 2026-10-03, with 13 and 14 revised on 2026-10-04 after re
 | 23 | Profile visibility and usernames | Private by default (nLPD art. 7). Name, section, year, interests and the optional username, bio (1–150) and photo are always visible, as on Instagram; only the friends list and its count are public only (on a private profile, the student's friends see them). Another student's friends come from `publicProfiles/{uid}/friends`, kept by the `syncFriendLists` trigger, because a list rule can't check a UID in a query; a private student shows in a public friend's list. The trigger sets both entries from the friendship as it is now, so events out of order can't restore a removed friend; a backfill covers friendships accepted before it. Usernames are unique, lowercase `usernames/{name}` documents starting with a letter, get only, never listed, tied to the profile both ways so no write keeps two, released at once on account deletion. Rejected: hiding the photo and bio on private profiles, per-field choices, the app writing the friends list in #357's transactions, a friend count only, and looking students up by email (#366) |
 | 24 | Check-in | A registered student checks in at their tap during the window (30 min before the start to `endTime`, or start + 3 h without one): one precise location fix within 150 m of the venue with accuracy of 100 m or better, compared on the device, or the entrance QR, whose token an organizer's screen rotates every 60 s and the rules accept for 2 min. `events/{eventId}/checkIns/{uid}` stores no coordinates, only the time and method; the student and their group see it; a TTL policy deletes it 30 days after the event. Not automatic: that would need background location, which `AGENTS.md` forbids |
 | 25 | Reporting and blocking | **Proposed in #376, not decided.** A report stores the one message it names (and the two UIDs) in `reports/{reporterUid}~{messagePath}`, read only by admins in the console; a block is a private `users/{uid}/blocks/{blockedUid}` that removes the friendship, refuses friend requests both ways, ends one-to-one sending and hides the student's messages in group chats on the blocker's device, without telling the blocked student; rate limits go through a `rateLimits/{uid}` document written in each limited batch. See section 3.11 |
+| 26 | Event album | The people who were there (students who checked in, and the event's organizers, a verified association included) see an event's album and add up to 10 photos each, until 7 days after the check-in window. Picked with Android's photo picker (no camera button yet), resized to JPEG without EXIF on the phone. A Firestore document per photo (`events/{eventId}/photos/{photoId}`, written first, `uploading` then `ready`) is where the rules decide; Storage's rules (2 Firestore reads at most) only check it. Read through the SDK and the rules, never download URLs, cached in an app folder cleared with the session. Deleted 30 days after the event by a TTL policy, or earlier with the photo, the account or the event; files follow their document through `deletePhotoFiles`. Bucket in `europe-west6`. ([3.12](#312-event-album-product-backlog-decided-in-421), #421) |
 
 **Sprint 2 decisions:** sign-in is email/password and Google only, not Microsoft, which would need EPFL's admin to whitelist the app, while Google goes through EPFL's SSO (#106, #107, PR #197 review); events store the picked place's name as an optional `locationName` of at most 100 characters (rules #102, app #151; blank for older events); Nominatim remains the approved explicit-search geocoder; one shared detail screen replaces the Map placeholder, using each entry tab's event-ID route; co-organizers wait for Public profiles; associations move to Sprint 3; unbuilt actions show a Snackbar. Sources: #103, #106, #111, #112 and the Sprint Planning record #141.
 
@@ -1327,6 +1415,7 @@ Decided by the team on 2026-10-03, with 13 and 14 revised on 2026-10-04 after re
 | the student's check-ins (#374; built, #472, the `delete-check-ins` step) | deleted by the collection-group query `checkIns where uid == <UID>` right after the registrations, in batches of 500 until none is left; the rules refuse a new one under the marker, so the one sweep is final. An event's entrance code belongs to the event, not to the student, so it is kept with the event | function (Admin SDK) |
 | `usernames/{name}` (#366) | deleted in the profile's transaction, so the name is free at once (built, #448) | function (Admin SDK) |
 | Storage `profilePhotos/{uid}.jpg` (#366) | deleted; a missing file is not an error | function (Admin SDK) |
+| album photos the UID uploaded: `events/*/photos/*` and their files (#421, built by #425) | documents deleted by the collection-group query `photos where uploaderId == <UID>` after the marker (which refuses new ones); `deletePhotoFiles` deletes each document's two files; a missing file is not an error | function (Admin SDK) |
 | `chats/*/messages` the UID sent (#365) | `senderId` replaced by an empty string, text and time kept, so the other student's conversation stays with a "Deleted account" author: #241's step (the collection-group query on `messages.senderId`, with the same index) already covers one-to-one chats (since #429 it queries again when a message it rewrites was deleted meanwhile, `NOT_FOUND`). A message the student unsent keeps its empty text. In a chat nobody is left in, the next row's step deletes them first | function (Admin SDK) |
 | `chats/*` containing the UID (#365; built, #429, the `leave-chats` step) | from the marker on, the rules refuse the deleted account's token every read and send. **After** the friendships are deleted (no chat can be created for the UID any more), a query on `uids array-contains` finds its chats and a transaction per chat decides. While the other student still has an account, the UID is taken out of `uids`: they keep the chat, read-only, shown as "Deleted account". When nobody else is left (no other UID, or one under a deletion marker), `uids` is left unchanged, the messages are deleted, then the chat, so Retry's query still finds a deletion that was interrupted. The document ID keeps the UID (opaque, like `createdBy` on an event). Idempotent. Runs right after the friendships step, before the messages step | function (Admin SDK) |
 | `users/{uid}/hiddenChats/*` and `users/{uid}/hiddenGroupChats/*`, the student's delete-for-me markers (#365) | deleted in the same step, after the chats, in batches of 500 until none is left. Deleting `users/{uid}` in step 1 doesn't delete them (a subcollection outlives its parent document), and from the marker on the rules refuse the deleted account's token every marker read, create and update (it can still delete a group marker of its own once out of the group, so that leaving keeps working; that removes data), so Retry's query finds only what is left. Other students' markers are theirs and stay. Built by #429, for both collections | function (Admin SDK) |
@@ -1464,6 +1553,7 @@ Known limits:
 - **Offline.** Registering and cancelling already refuse offline (#121) and still do. "Event full" comes from the cached event and can be out of date until the connection returns. The other way round, a registration refused as `Full` while the event shown still has a place shows "Event full" at once, without a Snackbar, until the event's own read delivers a different version, which then decides alone (#407).
 
 **Open questions** (add new ones here and in `CONTEXT.md`), with an owner where one is agreed:
+- **Album retention and Memories (#421, #394):** album photos are deleted 30 days after the event, with the check-ins that decide who sees them, so Memories would show only the last 30 days. Keeping them longer means keeping check-ins longer too (#374's rules and the privacy notice): the PO decides before #394 is planned.
 - **"I'm going" in the rules (owner: Ayoub, #244):** whether joining a group also requires an `attendees` document in the rules, or only in the app.
 - **Groups of an ended event (#295):** starting or joining a group doesn't check that the event hasn't ended, unlike registering; accepted for now, as #233's screen doesn't offer Find a group on past events. A rule for it would deny after the reads, so it needs its own result first (see `write`'s KDoc in `FirestoreGroupRepository`).
 - **Association co-organizers (owner: Sprint 5 PO, at Sprint 5 Planning):** see decision 17.
@@ -1512,6 +1602,7 @@ Every Scrum Board item mapped to the components it touches.
 | Public profiles and profile visibility | Groups & Matchmaking | Privacy & data visibility switch, Edit profile (bio, photo, username), a student's profile with their friends, `syncFriendLists`, `usernames/{name}`, Storage `profilePhotos` | 🟦 decided in #366 |
 | #17 Meeting people by QR | Groups & Matchmaking | QrScanner and Scan a friend's code (built, #359), QR payload parsing (built, #337), My friend code (built, #339), FriendRepository (built, #357) | 🟦 S5 #336, #337, #339 |
 | #22 Automatic check-in | Event Creation & Management | Check in screen, Entrance QR screen, `checkInWindow` and `isAtVenue` (domain), `CheckInRepository`, `events/{e}/checkIns` and `checkInCode`, LocationService (one-off precise read), QrScanner, Your group arrivals, TTL policy | 🟦 decided in #374; tasks #466–#473 |
+| Event album | Photos & Memories | Album screens, `PhotoRepository`, photo preparation (resize, JPEG, no EXIF), `PhotoCache`, `events/{e}/photos`, Storage `albums/` and its rules, `deletePhotoFiles`, TTL policy | 🟦 decided in #421; tasks #422–#426, #388 |
 | #20 Find my group | — | group venue map, `events/{e}/groups/{g}/locations` | 🟦 |
 | #21 Event notification | — | `ReminderScheduler`, pure reminder time, WorkManager, local notifications | 🟩 S2 #120, #123 |
 | #103 Privacy notice | Profile | Privacy & data, full dated notice, unavailable actions | 🟩 S2 |
