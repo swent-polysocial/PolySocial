@@ -1,4 +1,4 @@
-// Contributors: OpenAI Codex (GPT-6.2 Sol, high; association observation test fake, #386).
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; association observation fake and terminal errors, #386).
 // Contributors: Claude (test fake for association profiles, #126).
 package com.polysocial.model.association
 
@@ -6,6 +6,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.transformWhile
 
 /**
  * In-memory [AssociationRepository] for tests of the screens built on it (#125, #127, #128, #134).
@@ -16,16 +17,26 @@ import kotlinx.coroutines.flow.flow
 class FakeAssociationRepository(
     getAssociationResult: AssociationResult = AssociationResult.NotFound,
 ) : AssociationRepository {
-  private val observations = MutableStateFlow(AssociationObservation(getAssociationResult))
+  private data class Delivery(val observation: AssociationObservation, val endsCollection: Boolean)
+
+  private val observations =
+      MutableStateFlow(
+          Delivery(AssociationObservation(getAssociationResult), getAssociationResult.isError())
+      )
 
   var getAssociationResult: AssociationResult
-    get() = observations.value.result
+    get() = observations.value.observation.result
     set(result) {
-      observations.value = AssociationObservation(result)
+      publishAssociation(result, fromCache = false)
     }
 
-  fun publishAssociation(result: AssociationResult, fromCache: Boolean) {
-    observations.value = AssociationObservation(result, fromCache)
+  /** Use [endsCollection] for denial and when simulating an unreadable snapshot that stays open. */
+  fun publishAssociation(
+      result: AssociationResult,
+      fromCache: Boolean,
+      endsCollection: Boolean = result.isError(),
+  ) {
+    observations.value = Delivery(AssociationObservation(result, fromCache), endsCollection)
   }
 
   var createAssociationResult: CreateAssociationResult = CreateAssociationResult.Created
@@ -51,7 +62,10 @@ class FakeAssociationRepository(
   override fun observeAssociation(uid: String) = flow {
     requestedUids += uid
     gate?.await()
-    emitAll(observations)
+    emitAll(observations.transformWhile { delivery ->
+      emit(delivery.observation)
+      !delivery.endsCollection
+    })
   }
 
   override suspend fun createAssociation(association: Association): CreateAssociationResult {
@@ -66,3 +80,6 @@ class FakeAssociationRepository(
     return updateAssociationResult
   }
 }
+
+private fun AssociationResult.isError() =
+    this == AssociationResult.NetworkError || this == AssociationResult.UnexpectedError

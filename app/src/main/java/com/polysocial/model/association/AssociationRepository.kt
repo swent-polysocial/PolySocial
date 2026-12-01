@@ -104,7 +104,17 @@ interface AssociationRepository {
   /** The association of [uid], or [AssociationResult.NotFound] if it is missing or not readable. */
   suspend fun getAssociation(uid: String): AssociationResult
 
-  /** Observes the same document and emits metadata changes when a cached read is revalidated. */
+  /**
+   * Observes the same document, including metadata changes. [AssociationObservation.fromCache]
+   * marks a cached snapshot. Missing documents and permission denials both emit
+   * [AssociationResult.NotFound].
+   *
+   * A listener error or failure to attach emits its result and completes the flow. Collect again to
+   * retry. A missing or unreadable snapshot keeps the flow open for later snapshots.
+   *
+   * Revocation changes the account document. Callers must allow the open listener to learn about
+   * the change on reconnect or resubscription.
+   */
   fun observeAssociation(uid: String): Flow<AssociationObservation>
 
   /**
