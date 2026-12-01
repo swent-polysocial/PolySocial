@@ -1,8 +1,10 @@
 // Contributors: Claude
 package com.polysocial.model.chat
 
+import com.polysocial.model.event.isReadableEventId
 import com.polysocial.model.friend.Friendship
 import com.polysocial.model.friend.FriendshipStatus
+import com.polysocial.model.qr.RESERVED_ID
 import java.time.Instant
 
 /** What [OneToOneChatRepository.observeHiddenChats] emits. */
@@ -107,3 +109,30 @@ fun isChatHidden(
 /** The friendship's `acceptedAt` while it is accepted, null for none or a pending request. */
 private fun Friendship?.acceptedAtWhileFriends(): Instant? =
     this?.takeIf { it.status == FriendshipStatus.ACCEPTED }?.acceptedAt
+
+/** Joins a group chat marker's two IDs; the Security Rules split the ID on it. */
+private const val GROUP_CHAT_ID_SEPARATOR = '~'
+
+/** The longest document ID Firestore accepts, in UTF-8 bytes. */
+private const val MAX_DOCUMENT_ID_BYTES = 1500
+
+/**
+ * The ID of a student's delete-for-me marker on the chat of the group [groupId] of the event
+ * [eventId] (#441, Architecture Diagram 3.8): `{eventId}~{groupId}`, in their own
+ * `users/{uid}/hiddenGroupChats`. This is the only place it is built, so every write, delete and
+ * lookup of a group chat's marker names it the same way.
+ *
+ * Returns null when no marker can be stored for the group, so nothing is written or deleted: either
+ * ID contains a `~` (the Security Rules accept only an ID of exactly two non-empty parts) or can't
+ * name a document ([isReadableEventId]: blank, or with a `/`), the joined ID is one Firestore
+ * reserves (`__.*__`: the valid IDs `__a` and `b__` give `__a~b__`), or it is over Firestore's
+ * 1,500 bytes. The app's generated IDs always give one.
+ */
+fun hiddenGroupChatId(eventId: String, groupId: String): String? {
+  val ids = listOf(eventId, groupId)
+  if (ids.any { !isReadableEventId(it) || GROUP_CHAT_ID_SEPARATOR in it }) return null
+  val id = ids.joinToString(GROUP_CHAT_ID_SEPARATOR.toString())
+  return id.takeUnless {
+    RESERVED_ID.matches(it) || it.encodeToByteArray().size > MAX_DOCUMENT_ID_BYTES
+  }
+}

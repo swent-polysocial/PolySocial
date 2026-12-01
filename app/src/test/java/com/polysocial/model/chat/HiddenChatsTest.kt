@@ -6,10 +6,14 @@ import com.polysocial.model.friend.FriendshipStatus
 import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Delete for me's list rule and the time it stores (#437, Architecture Diagram 3.8). */
+/**
+ * Delete for me's list rule and the time it stores (#437), and a group chat's marker ID (#441),
+ * Architecture Diagram 3.8.
+ */
 class HiddenChatsTest {
   private val friends = friendship(FriendshipStatus.ACCEPTED, acceptedAt = at(10))
 
@@ -107,6 +111,54 @@ class HiddenChatsTest {
   fun aGroupChat_withoutAFriendship_comesBackOnlyWithANewerMessage() {
     assertTrue(isChatHidden(at(30), message(at(30)), friendship = null))
     assertFalse(isChatHidden(at(30), message(at(31)), friendship = null))
+  }
+
+  @Test
+  fun aGroupChatsMarkerId_isTheEventAndTheGroupJoinedByATilde() {
+    assertEquals("e1~g1", hiddenGroupChatId("e1", "g1"))
+    // Firestore's generated IDs, as the app's events and groups have.
+    assertEquals(
+        "AbCdEfGhIjKlMnOpQrSt~uVwXyZ0123456789_-ab",
+        hiddenGroupChatId("AbCdEfGhIjKlMnOpQrSt", "uVwXyZ0123456789_-ab"),
+    )
+  }
+
+  @Test
+  fun aGroupChatsMarkerId_isNotBuilt_whenEitherIdHasATilde() {
+    // The rules accept only two non-empty parts: e~1~g1 has three, e1~g1~ reads as e1~g1.
+    for ((eventId, groupId) in
+        listOf("e~1" to "g1", "e1" to "g~1", "e1~" to "g1", "e1" to "g1~", "~" to "g1")) {
+      assertNull("$eventId and $groupId", hiddenGroupChatId(eventId, groupId))
+    }
+  }
+
+  @Test
+  fun aGroupChatsMarkerId_isNotBuilt_forIdsThatCantNameADocument() {
+    for ((eventId, groupId) in
+        listOf("" to "g1", "e1" to "", " " to "g1", "e1" to " ", "e/1" to "g1", "e1" to "g/1")) {
+      assertNull("'$eventId' and '$groupId'", hiddenGroupChatId(eventId, groupId))
+    }
+  }
+
+  @Test
+  fun aGroupChatsMarkerId_isNotBuilt_whenFirestoreReservesTheJoinedId() {
+    // Two valid IDs whose join is reserved.
+    assertNull(hiddenGroupChatId("__a", "b__"))
+    assertNull(hiddenGroupChatId("__", "__"))
+    // Reserved only at both ends.
+    assertEquals("__a~b", hiddenGroupChatId("__a", "b"))
+    assertEquals("a~b__", hiddenGroupChatId("a", "b__"))
+  }
+
+  @Test
+  fun aGroupChatsMarkerId_isBuiltUpTo1500Bytes_countedInUtf8() {
+    // 'é' is 2 bytes: 749 of them, the '~' and one letter make 1,500 bytes, but 751 characters.
+    val eventId = "é".repeat(749)
+
+    assertEquals("$eventId~g", hiddenGroupChatId(eventId, "g"))
+    assertNull(hiddenGroupChatId(eventId, "gg"))
+    assertEquals("a".repeat(1498) + "~g", hiddenGroupChatId("a".repeat(1498), "g"))
+    assertNull(hiddenGroupChatId("a".repeat(1499), "g"))
   }
 
   private companion object {
