@@ -194,6 +194,39 @@ class FakeMessageRepositoryHiddenGroupChatsTest {
   }
 
   @Test
+  fun leavingWithTheGroupsFakeWired_deletesTheMarker_soTheRejoinedChatIsListedAtOnce() = runTest {
+    val groups = FakeGroupRepository(currentUid = ALICE).apply { readableEventIds += "e9" }
+    val messages =
+        FakeMessageRepository(currentUid = ALICE).apply { membersOf = groups::memberUidsOf }
+    groups.hiddenGroupChats = messages.hiddenGroupChats
+    val groupId = groups.seedGroup("e9", listOf(ALICE, BOB)).id
+    val chat = "e9~$groupId"
+    assertEquals(HideChatResult.Hidden, messages.hideGroupChat("e9", groupId, AT_10))
+    val results = mutableListOf<HiddenChatsResult>()
+    val collecting =
+        launch(UnconfinedTestDispatcher(testScheduler)) {
+          messages.observeHiddenGroupChats().toList(results)
+        }
+
+    assertEquals(GroupWriteResult.Success(groupId), groups.leaveGroup("e9", groupId))
+    assertEquals(GroupWriteResult.Success(groupId), groups.joinGroup("e9", groupId))
+    collecting.cancel()
+
+    // The running listener sees the marker go with the leave, with no new message.
+    assertEquals(
+        listOf(
+            HiddenChatsResult.Loading,
+            HiddenChatsResult.Success(mapOf(chat to AT_10), fromCache = false),
+            HiddenChatsResult.Success(emptyMap(), fromCache = false),
+        ),
+        results,
+    )
+    // Back in the group, the student can hide the chat again, from an older row too.
+    assertEquals(HideChatResult.Hidden, messages.hideGroupChat("e9", groupId, AT_10))
+    assertEquals(AT_10, messages.hiddenGroupChatUpToOf("e9", groupId))
+  }
+
+  @Test
   fun hideGroupChat_idsThatGiveNoMarkerId_orNobodySignedIn_areUnexpected_beforeTheConnection() =
       runTest {
         repository.online = false
