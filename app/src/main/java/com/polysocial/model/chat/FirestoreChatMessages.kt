@@ -20,6 +20,7 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.TransactionOptions
 import com.polysocial.model.auth.AuthRepository
+import java.time.Instant
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
@@ -188,8 +189,8 @@ internal suspend fun unsendChatMessage(
  * [FirebaseFirestoreException] other than being offline ([isOffline]): another write in between
  * made its commit fail, and the rerun reads that write. A failure before the read, being offline,
  * any other exception (the caller's cancellation included) and the rerun's own failure are thrown.
- * Unsending a message and hiding a one-to-one chat (#437) share it; each caller says why its rerun
- * is safe.
+ * Unsending a message and hiding a chat ([hideChatWithMarker], #437) share it; each caller says why
+ * its rerun is safe.
  */
 internal suspend fun <T> rerunOnceAfterRead(attempt: suspend (read: AtomicBoolean) -> T): T {
   val read = AtomicBoolean(false)
@@ -200,6 +201,75 @@ internal suspend fun <T> rerunOnceAfterRead(attempt: suspend (read: AtomicBoolea
     attempt(AtomicBoolean(false))
   }
 }
+
+/**
+ * [listenToChat] for a student's delete-for-me markers (#437): one listener on the whole collection
+ * [markers] gives for the signed-in student's UID, with each readable marker's `hiddenUpTo` by its
+ * document ID. A marker that can't be read (see [hiddenUpToFromFirestore]) is left out, so its chat
+ * stays listed.
+ */
+internal fun listenToHiddenChats(
+    auth: AuthRepository,
+    markers: (uid: String) -> Query,
+): Flow<HiddenChatsResult> =
+    listenToChat(
+        auth,
+        loading = HiddenChatsResult.Loading,
+        offline = HiddenChatsResult.NetworkError,
+        unexpected = HiddenChatsResult.UnexpectedError,
+        query = markers,
+    ) { snapshot, _ ->
+      HiddenChatsResult.Success(
+          snapshot.documents
+              .mapNotNull { marker ->
+                hiddenUpToFromFirestore(marker.data)?.let { marker.id to it }
+              }
+              .toMap(),
+          snapshot.metadata.isFromCache,
+      )
+    }
+
+/**
+ * Hides a chat for the owner of the marker [marker] gives up to [upTo] (#437), after the caller
+ * checked the ID, the user and the connection: one transaction tried once ([hideAttempt]), its
+ * failures reported as [reportWriteFailures] does.
+ *
+ * The contract's "for any reason but being offline" is, exactly: an attempt that read the marker
+ * and failed with a [FirebaseFirestoreException] whose code isn't `UNAVAILABLE` or
+ * `DEADLINE_EXCEEDED` runs once more. Any other exception, the caller's cancellation included,
+ * isn't rerun; nor is an attempt whose read failed (for example denied under a deletion marker).
+ */
+internal suspend fun hideChatWithMarker(
+    db: FirebaseFirestore,
+    upTo: Instant,
+    marker: () -> DocumentReference,
+): HideChatResult =
+    reportWriteFailures(HideChatResult.NetworkError, HideChatResult.UnexpectedError) {
+      val reference = marker()
+      // The student's other device moved the marker forward in between, so the rules refused this
+      // one as moving it back (PERMISSION_DENIED): the rerun reads it and writes nothing.
+      rerunOnceAfterRead { read -> hideAttempt(db, reference, upTo, read) }
+    }
+
+/**
+ * One attempt at hiding up to [upTo], in a transaction tried once: it reads [marker], sets [read],
+ * then sets exactly `hiddenUpTo`, unless the stored marker already holds [upTo] or a later time.
+ */
+private suspend fun hideAttempt(
+    db: FirebaseFirestore,
+    marker: DocumentReference,
+    upTo: Instant,
+    read: AtomicBoolean,
+): HideChatResult =
+    db.runTransaction(SINGLE_ATTEMPT) { transaction ->
+          val stored = hiddenUpToFromFirestore(transaction.get(marker).data)
+          read.set(true)
+          if (stored == null || stored < upTo) {
+            transaction.set(marker, hiddenChatFirestoreMap(upTo))
+          }
+          HideChatResult.Hidden
+        }
+        .await()
 
 /**
  * One attempt at unsending [message] as [uid], in a transaction tried once: it reads the message,
