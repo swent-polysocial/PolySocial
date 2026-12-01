@@ -29,6 +29,7 @@ rules_version = '2';
 // Contributors: Claude (Opus 5.5, Anthropic) (the entrance code and QR check-ins, #468).
 // Contributors: Claude (Opus 5.5, Anthropic) (unsending a one-to-one message, #435).
 // Contributors: Claude (Opus 5.5, Anthropic) (unsending a group chat message, #439).
+// Contributors: Claude (Opus 5.5, Anthropic) (the album's photo documents, written test-first, #423); Konstantinos Perdikeas (directed, reviewed and owns it).
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -794,6 +795,67 @@ service cloud.firestore {
             && request.resource.data.get('previousRotatedAt', null) == resource.data.rotatedAt
             && request.resource.data.token != resource.data.token
             && request.time >= resource.data.rotatedAt + duration.value(50, 's');
+      }
+
+      // The album's photo documents (#423, designed in #421, Architecture Diagram 3.12). Storage
+      // rules may read only 2 Firestore documents, so this document decides who adds a photo,
+      // and Storage only checks that a matching one exists (firebase/storage/storage.rules).
+      // The people who were there see and add photos: the event's organizers (a student or a
+      // still verified association), and the students who checked in and can still read the
+      // event. A photo goes in one of its uploader's 10 slots, `<uid>_0` to `<uid>_9`, so no
+      // counter is needed (rules can't count documents), from 30 minutes before the start to
+      // 7 days after the check-in window, with exactly `uploaderId`, a random 22-character
+      // base64url `uploadId` (the file path's folder, new for each upload), the server's
+      // `createdAt`, `status` `uploading` and `expiresAt`, the window's end + 30 days, which a
+      // TTL policy deletes with the check-ins. The uploader then sets `status` to `ready`, its
+      // only change, and only the uploader deletes it, even once out of the circle. Nothing is
+      // written under a deletion marker. One rule per operation, so reporting, hiding and a rate
+      // limit (#376) can join one without a rewrite.
+      match /photos/{photoId} {
+        function inCircle() {
+          return isEventOrganizer()
+              || (isStudent()
+                  && exists(/databases/$(database)/documents/events/$(eventId)/checkIns/$(request.auth.uid))
+                  && canReadEvent());
+        }
+
+        function canUseAlbum() {
+          return hasVerifiedEmail() && !isDeletedAccount(request.auth.uid) && inCircle();
+        }
+
+        // The caller's 10 slots, listed: a UID could hold characters a regex would read.
+        function isOwnSlot() {
+          let uid = request.auth.uid;
+          return photoId in [uid + '_0', uid + '_1', uid + '_2', uid + '_3', uid + '_4',
+              uid + '_5', uid + '_6', uid + '_7', uid + '_8', uid + '_9'];
+        }
+
+        function isUploader() {
+          return hasVerifiedEmail() && resource.data.uploaderId == request.auth.uid;
+        }
+
+        allow get, list: if canUseAlbum();
+
+        allow create: if canUseAlbum()
+            && isOwnSlot()
+            && request.time >= get(event()).data.startTime - duration.value(30, 'm')
+            && request.time < checkInWindowEnd() + duration.value(7, 'd')
+            && request.resource.data.keys().hasOnly(
+                ['uploaderId', 'uploadId', 'createdAt', 'status', 'expiresAt'])
+            && request.resource.data.uploaderId == request.auth.uid
+            && request.resource.data.uploadId is string
+            && request.resource.data.uploadId.matches('[A-Za-z0-9_-]{22}')
+            && request.resource.data.createdAt == request.time
+            && request.resource.data.status == 'uploading'
+            && request.resource.data.expiresAt == checkInWindowEnd() + duration.value(30, 'd');
+
+        allow update: if isUploader()
+            && !isDeletedAccount(request.auth.uid)
+            && resource.data.status == 'uploading'
+            && request.resource.data.status == 'ready'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
+
+        allow delete: if isUploader();
       }
     }
 
