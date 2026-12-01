@@ -4301,8 +4301,12 @@ test("only an active member can recreate their own marker for a surviving group"
   await assertFails(setDoc(marker, { groupId: "g1" }));
 });
 
-/** Leaves [groupId] as [uid], the way leaveGroup does: removed, or the group deleted if last. */
-function leaveAs(db, uid, eventId, groupId) {
+/**
+ * Leaves [groupId] as [uid], the way leaveGroup does: removed, or the group deleted if last. With
+ * [deletingMarker], the ID of [uid]'s group chat marker, the transaction also deletes that marker
+ * without reading it, as Architecture Diagram 3.8 has the leave do (#441).
+ */
+function leaveAs(db, uid, eventId, groupId, { deletingMarker } = {}) {
   const group = doc(db, `events/${eventId}/groups/${groupId}`);
   return runTransaction(db, async (transaction) => {
     const members = (await transaction.get(group)).data().memberUids;
@@ -4311,6 +4315,9 @@ function leaveAs(db, uid, eventId, groupId) {
     if (remaining.length === 0) transaction.delete(group);
     else transaction.update(group, { memberUids: remaining });
     transaction.delete(doc(db, `events/${eventId}/groupMembers/${uid}`));
+    if (deletingMarker !== undefined) {
+      transaction.delete(doc(db, groupMarkerPath(uid, deletingMarker)));
+    }
   });
 }
 
@@ -6994,6 +7001,345 @@ for (const [name, uid, db, seed] of NOT_ACTIVE_STUDENTS) {
     await assertFails(getDocs(myMarkers(db(), uid)));
     await assertFails(updateDoc(doc(db(), markerPath(uid, pairId)), upTo(LATER_MILLIS)));
     assert.equal(await storedUpToMillis(uid, pairId), SEEN_MILLIS);
+  });
+}
+
+// ---- users/{uid}/hiddenGroupChats/{eventId}~{groupId} (#441, designed in #365) ----
+// Delete for me in a group chat: the student's own marker, under {eventId}~{groupId}, holding
+// exactly hiddenUpTo, the createdAt of the latest message their row showed, or the group's for a
+// chat without one. Only its owner, a student not under a deletion marker, reads, creates and
+// moves it, for a group that lists them, and only forward; it is deleted only once its owner is
+// out of the group after the write, with no deletion-marker check, so leaving deletes it. These
+// are docs/Architecture-Diagram.md section 3.8's group marker cases ("Allowed" 14 and 15,
+// "Denied" 13, 14, 17 and 25). The shared marker checks and helpers are the one-to-one markers'.
+
+/** The path of [uid]'s group chat marker under the ID [chatId], {eventId}~{groupId}. */
+function groupMarkerPath(uid, chatId) {
+  return `users/${uid}/hiddenGroupChats/${chatId}`;
+}
+
+/** The student's group chat markers, as the Chats tab's group marker listener reads them. */
+function myGroupMarkers(db, uid) {
+  return collection(db, `users/${uid}/hiddenGroupChats`);
+}
+
+/** The createdAt of the latest message of [groupId]'s chat, as [db]'s Chats tab reads it. */
+async function latestGroupCreatedAt(db, eventId, groupId) {
+  return latestCreatedAtOf(latestMessageOf(db, eventId, groupId));
+}
+
+// -- deleting a group chat for oneself --
+
+test("a member deletes their group's chat for themselves up to its latest message; the others see no change", async () => {
+  await seedGroup("e1", "g1", ["u1", "u2"]);
+  await seedMessage("e1", "g1", "m1", "u2", SEEN_MILLIS);
+  const mine = studentDb("u1");
+  const path = groupMarkerPath("u1", "e1~g1");
+  const seen = await latestGroupCreatedAt(mine, "e1", "g1");
+  assert.equal(await assertSucceeds(hideAt(mine, path, seen)), "hidden");
+  assert.deepEqual(Object.keys(await storedAt(path)), ["hiddenUpTo"]);
+  assert.equal(await storedUpToMillisAt(path), SEEN_MILLIS);
+  const own = await assertSucceeds(getDoc(doc(mine, path)));
+  assert.equal(own.get("hiddenUpTo").toMillis(), SEEN_MILLIS);
+  assert.deepEqual(idsOf(await assertSucceeds(getDocs(myGroupMarkers(mine, "u1")))), ["e1~g1"]);
+  // The other member has no marker, and the group is unchanged.
+  const other = studentDb("u2");
+  assert.equal((await assertSucceeds(getDocs(myGroupMarkers(other, "u2")))).size, 0);
+  await expectMembers("e1", "g1", ["u1", "u2"]);
+  // An unsend keeps its message's time, so the chat stays hidden.
+  assert.equal(await assertSucceeds(unsendInGroupAs(other, "e1", "g1", "m1")), "unsent");
+  assert.equal((await latestGroupCreatedAt(mine, "e1", "g1")).toMillis(), SEEN_MILLIS);
+  // Another member's message, or the student's own, is stored at a later server time: it brings
+  // the chat back.
+  for (const [uid, id] of [["u2", "m2"], ["u1", "m3"]]) {
+    await assertSucceeds(sendAs(studentDb(uid), "e1", "g1", newMessage(uid), id));
+    assert.ok((await latestGroupCreatedAt(mine, "e1", "g1")).toMillis() > SEEN_MILLIS, `${id} is newer`);
+  }
+  // The deleting student still reads the whole history.
+  assert.deepEqual(idsOf(await assertSucceeds(getDocs(chatOf(mine, "e1", "g1")))), ["m1", "m2", "m3"]);
+});
+
+test("a group chat without a message is deleted up to the group's createdAt; its first message brings it back", async () => {
+  await seedGroup("e1", "g1", ["u1", "u2"]);
+  const mine = studentDb("u1");
+  assert.equal((await assertSucceeds(getDocs(latestMessageOf(mine, "e1", "g1")))).size, 0);
+  const createdAt = (await assertSucceeds(getDoc(doc(mine, "events/e1/groups/g1")))).get("createdAt");
+  const path = groupMarkerPath("u1", "e1~g1");
+  assert.equal(await assertSucceeds(hideAt(mine, path, createdAt)), "hidden");
+  assert.ok((await storedAt(path)).hiddenUpTo.isEqual(createdAt));
+  await assertSucceeds(sendAs(studentDb("u2"), "e1", "g1", newMessage("u2"), "first"));
+  assert.ok((await latestGroupCreatedAt(mine, "e1", "g1")).toMillis() > createdAt.toMillis());
+});
+
+test("a group marker holds exactly hiddenUpTo, a timestamp no later than the server's time", async () => {
+  await seedGroup("e1", "g1", ["u1", "u2"]);
+  await expectExactlyHiddenUpTo("u1", groupMarkerPath("u1", "e1~g1"));
+});
+
+test("a group marker only moves forward: an earlier time, even 1970, is refused; the same time again passes", async () => {
+  await seedGroup("e1", "g1", ["u1", "u2"]);
+  await expectOnlyForward("u1", groupMarkerPath("u1", "e1~g1"));
+});
+
+test("a second device with an older group row writes nothing; one that raced the other device is refused, then writes nothing", async () => {
+  await seedGroup("e1", "g1", ["u1", "u2"]);
+  await expectOlderRowsWriteNothing("u1", groupMarkerPath("u1", "e1~g1"));
+});
+
+// -- which group a marker names --
+
+test("a group marker names a group its owner is in, under exactly {eventId}~{groupId}", async () => {
+  await seedGroup("e1", "g1", ["u1", "u2"]);
+  await seedGroup("e1", "g2", ["u2"]);
+  await seedGroup("private", "g1", ["u2"]);
+  await seedChat("u1~u2");
+  const db = studentDb("u1");
+  for (const [name, chatId] of [
+    ["another group of the event", "e1~g2"],
+    ["a missing group", "e1~g3"],
+    ["the same group ID under another event", "private~g1"],
+    // Without the exact-ID check, it would read as e1~g1, a group the owner is in.
+    ["a trailing ~", "e1~g1~"],
+    ["three parts", "e1~g1~x"],
+    ["one part", "e1"],
+    ["an empty event ID", "~g1"],
+    ["the parts swapped", "g1~e1"],
+    ["the pair ID of the owner's chat", "u1~u2"],
+  ]) {
+    await assertFails(setDoc(doc(db, groupMarkerPath("u1", chatId)), upTo(SEEN_MILLIS))).catch((error) => {
+      throw new Error(`A group marker for ${name} (${chatId}) was allowed: ${error.message}`);
+    });
+    await expectMissing(groupMarkerPath("u1", chatId));
+  }
+  // A group's ID among the one-to-one markers names no chat of the owner's pair.
+  await assertFails(setDoc(doc(db, markerPath("u1", "e1~g1")), upTo(SEEN_MILLIS)));
+  await expectMissing(markerPath("u1", "e1~g1"));
+  await assertSucceeds(setDoc(doc(db, groupMarkerPath("u1", "e1~g1")), upTo(SEEN_MILLIS)));
+});
+
+test("a marker created in the batch that leaves passes; once the leave has committed, none is", async () => {
+  await seedGroup("e1", "g1", ["u1", "u2"]);
+  const db = studentDb("u1");
+  const marker = doc(db, groupMarkerPath("u1", "e1~g1"));
+  // The create rule reads the group as it was before the write, which still lists the owner.
+  await assertSucceeds(writeMembers(db, "e1", "g1", ["u2"], (batch, groupMember) => {
+    batch.delete(groupMember("u1"));
+    batch.set(marker, upTo(SEEN_MILLIS));
+  }));
+  await expectMembers("e1", "g1", ["u2"]);
+  assert.equal(await storedUpToMillisAt(groupMarkerPath("u1", "e1~g1")), SEEN_MILLIS);
+  // Out of the group: moving it is refused, and so is creating it again once deleted.
+  await assertFails(setDoc(marker, upTo(LATER_MILLIS)));
+  await assertFails(updateDoc(marker, upTo(LATER_MILLIS)));
+  await assertSucceeds(deleteDoc(marker));
+  await assertFails(setDoc(marker, upTo(LATER_MILLIS)));
+  await expectMissing(groupMarkerPath("u1", "e1~g1"));
+});
+
+// -- leaving deletes it --
+
+test("leaving deletes the leaver's marker without reading it, with or without one; rejoining lists the chat at once", async () => {
+  await seedGroup("e1", "g1", ["u1", "u2"]);
+  await seedMessage("e1", "g1", "m1", "u2", SEEN_MILLIS);
+  const db = studentDb("u1");
+  const path = groupMarkerPath("u1", "e1~g1");
+  await assertSucceeds(hideAt(db, path, Timestamp.fromMillis(SEEN_MILLIS)));
+  await assertSucceeds(leaveAs(db, "u1", "e1", "g1", { deletingMarker: "e1~g1" }));
+  await expectMembers("e1", "g1", ["u2"]);
+  await expectMissing(path);
+  // Back in the group, the student has no marker, so the chat is listed again with its whole
+  // history and no new message.
+  await assertSucceeds(joinAs(db, "u1", "e1", "g1"));
+  assert.equal((await assertSucceeds(getDocs(myGroupMarkers(db, "u1")))).size, 0);
+  assert.deepEqual(idsOf(await assertSucceeds(getDocs(chatOf(db, "e1", "g1")))), ["m1"]);
+  // Without a marker: deleting a missing one passes, so the leave doesn't need to read it.
+  await assertSucceeds(leaveAs(db, "u1", "e1", "g1", { deletingMarker: "e1~g1" }));
+  await expectMembers("e1", "g1", ["u2"]);
+  await expectMissing(path);
+});
+
+test("the last member's leave deletes the group and their marker", async () => {
+  await seedGroup("e1", "g1", ["u1"]);
+  await seedMarkerAt(groupMarkerPath("u1", "e1~g1"), SEEN_MILLIS);
+  await assertSucceeds(leaveAs(studentDb("u1"), "u1", "e1", "g1", { deletingMarker: "e1~g1" }));
+  await expectMissing("events/e1/groups/g1");
+  await expectMissing(groupMarkerPath("u1", "e1~g1"));
+});
+
+test("a member removed from a private event leaves and deletes their marker (#295)", async () => {
+  await seedGroup("private", "g1", ["u2", "u3"]);
+  await seedMarkerAt(groupMarkerPath("u3", "private~g1"), SEEN_MILLIS);
+  await removeU3FromPrivateEvent();
+  await assertSucceeds(
+    leaveAs(studentDb("u3"), "u3", "private", "g1", { deletingMarker: "private~g1" }),
+  );
+  await expectMembers("private", "g1", ["u2"]);
+  await expectMissing(groupMarkerPath("u3", "private~g1"));
+});
+
+test("under a deletion marker, a member and a last member still leave, deleting their markers", async () => {
+  await seedGroup("e1", "g1", ["u1", "u2"]);
+  await seedGroup("e1", "g2", ["u3"]);
+  await seedMarkerAt(groupMarkerPath("u1", "e1~g1"), SEEN_MILLIS);
+  await seedMarkerAt(groupMarkerPath("u3", "e1~g2"), SEEN_MILLIS);
+  await seedDeletedAccount("u1");
+  await seedDeletedAccount("u3");
+  await assertSucceeds(leaveAs(studentDb("u1"), "u1", "e1", "g1", { deletingMarker: "e1~g1" }));
+  await assertSucceeds(leaveAs(studentDb("u3"), "u3", "e1", "g2", { deletingMarker: "e1~g2" }));
+  await expectMembers("e1", "g1", ["u2"]);
+  await expectMissing("events/e1/groups/g2");
+  await expectMissing(groupMarkerPath("u1", "e1~g1"));
+  await expectMissing(groupMarkerPath("u3", "e1~g2"));
+});
+
+test("a leave without the delete keeps the marker; its owner deletes it later, and one of a deleted group, also under a deletion marker", async () => {
+  await seedGroup("e1", "g1", ["u1", "u2"]);
+  await seedMarkerAt(groupMarkerPath("u1", "e1~g1"), SEEN_MILLIS);
+  // A group deleted with its event leaves its members' markers unused.
+  await seedMarkerAt(groupMarkerPath("u1", "gone~g1"), SEEN_MILLIS);
+  const db = studentDb("u1");
+  // The group rules don't require the delete.
+  await assertSucceeds(leaveAs(db, "u1", "e1", "g1"));
+  assert.equal(await storedUpToMillisAt(groupMarkerPath("u1", "e1~g1")), SEEN_MILLIS);
+  await assertSucceeds(deleteDoc(doc(db, groupMarkerPath("u1", "e1~g1"))));
+  await expectMissing(groupMarkerPath("u1", "e1~g1"));
+  await seedDeletedAccount("u1");
+  await assertSucceeds(deleteDoc(doc(db, groupMarkerPath("u1", "gone~g1"))));
+  await expectMissing(groupMarkerPath("u1", "gone~g1"));
+});
+
+test("a leave whose delete names a reserved ID fails as a whole (INVALID_ARGUMENT), so the app skips that delete", async () => {
+  // Two valid IDs whose marker ID, __a~b__, is one Firestore reserves.
+  await seedGroup("__a", "b__", ["u1", "u2"]);
+  const db = studentDb("u1");
+  await assert.rejects(
+    leaveAs(db, "u1", "__a", "b__", { deletingMarker: "__a~b__" }),
+    (error) => error.code === "invalid-argument",
+  );
+  await expectMembers("__a", "b__", ["u1", "u2"]);
+  await assertSucceeds(leaveAs(db, "u1", "__a", "b__"));
+  await expectMembers("__a", "b__", ["u2"]);
+});
+
+// -- refused deletes --
+
+test("a member can't delete their group marker while in the group, whether or not it exists", async () => {
+  await seedGroup("e1", "g1", ["u1", "u2"]);
+  const path = groupMarkerPath("u1", "e1~g1");
+  const marker = doc(studentDb("u1"), path);
+  await assertFails(deleteDoc(marker));
+  await seedMarkerAt(path, SEEN_MILLIS);
+  await assertFails(deleteDoc(marker));
+  assert.equal(await storedUpToMillisAt(path), SEEN_MILLIS);
+});
+
+test("a group marker's delete is refused under an ID that isn't exactly two non-empty parts, even naming a group its owner isn't in", async () => {
+  await seedGroup("e1", "g2", ["u2"]);
+  const db = studentDb("u1");
+  // e1~g2~ reads as e1~g2, and ~g2 as a missing group: both groups the owner isn't in.
+  for (const chatId of ["e1~g2~", "~g2"]) {
+    await seedMarkerAt(groupMarkerPath("u1", chatId), SEEN_MILLIS);
+    await assertFails(deleteDoc(doc(db, groupMarkerPath("u1", chatId)))).catch((error) => {
+      throw new Error(`Deleting the marker ${chatId} was allowed: ${error.message}`);
+    });
+    assert.equal(await storedUpToMillisAt(groupMarkerPath("u1", chatId)), SEEN_MILLIS);
+  }
+  // The exact ID of a group the owner isn't in passes, and changes nothing.
+  await assertSucceeds(deleteDoc(doc(db, groupMarkerPath("u1", "e1~g2"))));
+});
+
+// -- only its owner --
+
+test("nobody reads, writes or deletes another student's group marker, not even a member of the group", async () => {
+  await seedGroup("e1", "g1", ["u1", "u2"]);
+  const path = groupMarkerPath("u1", "e1~g1");
+  for (const uid of ["u2", "u3"]) {
+    await assertFails(setDoc(doc(studentDb(uid), path), upTo(SEEN_MILLIS)));
+  }
+  await expectMissing(path);
+  for (const stored of [false, true]) {
+    if (stored) await seedMarkerAt(path, SEEN_MILLIS);
+    for (const uid of ["u2", "u3"]) {
+      const db = studentDb(uid);
+      await assertFails(getDoc(doc(db, path)));
+      await assertFails(getDocs(myGroupMarkers(db, "u1")));
+      await assertFails(getDocs(query(myGroupMarkers(db, "u1"), where(documentId(), "==", "e1~g1"))));
+    }
+  }
+  for (const uid of ["u2", "u3"]) {
+    await assertFails(setDoc(doc(studentDb(uid), path), upTo(LATER_MILLIS)));
+    await assertFails(updateDoc(doc(studentDb(uid), path), upTo(LATER_MILLIS)));
+  }
+  // Not even once its owner is out of the group, when its owner may.
+  await seedGroup("e1", "g1", ["u2"]);
+  for (const uid of ["u2", "u3"]) {
+    await assertFails(deleteDoc(doc(studentDb(uid), path)));
+  }
+  assert.equal(await storedUpToMillisAt(path), SEEN_MILLIS);
+});
+
+test("nobody queries group markers across students (collection group)", async () => {
+  await seedGroup("e1", "g1", ["u1", "u2"]);
+  await seedMarkerAt(groupMarkerPath("u1", "e1~g1"), SEEN_MILLIS);
+  await seedMarkerAt(groupMarkerPath("u2", "e1~g1"), SEEN_MILLIS);
+  const db = studentDb("u1");
+  await assertFails(getDocs(collectionGroup(db, "hiddenGroupChats")));
+  await assertFails(getDocs(query(collectionGroup(db, "hiddenGroupChats"), limit(1))));
+  await assertFails(getDocs(
+    query(collectionGroup(db, "hiddenGroupChats"), where("hiddenUpTo", "<=", Timestamp.fromMillis(SEEN_MILLIS))),
+  ));
+});
+
+test("no subcollection of a group marker is reachable, even by its owner", async () => {
+  await seedGroup("e1", "g1", ["u1", "u2"]);
+  await seedMarkerAt(groupMarkerPath("u1", "e1~g1"), SEEN_MILLIS);
+  const under = `${groupMarkerPath("u1", "e1~g1")}/other`;
+  await seedMarkerAt(`${under}/x`, SEEN_MILLIS);
+  const db = studentDb("u1");
+  await assertFails(getDoc(doc(db, `${under}/x`)));
+  await assertFails(setDoc(doc(db, `${under}/y`), upTo(SEEN_MILLIS)));
+  await assertFails(deleteDoc(doc(db, `${under}/x`)));
+  await assertFails(getDocs(collection(db, under)));
+});
+
+// -- deleted accounts and accounts that aren't verified students --
+
+test("under a deletion marker, a student reads, creates and moves none of their group markers, and deletes none while in the group", async () => {
+  await seedGroup("e1", "g1", ["u1", "u2"]);
+  await seedGroup("other", "g1", ["u1"]);
+  const path = groupMarkerPath("u1", "e1~g1");
+  await seedMarkerAt(path, SEEN_MILLIS);
+  await seedDeletedAccount("u1");
+  const db = studentDb("u1");
+  await assertFails(getDoc(doc(db, path)));
+  await assertFails(getDocs(myGroupMarkers(db, "u1")));
+  await assertFails(updateDoc(doc(db, path), upTo(LATER_MILLIS)));
+  await assertFails(setDoc(doc(db, groupMarkerPath("u1", "other~g1")), upTo(SEEN_MILLIS)));
+  await assertFails(deleteDoc(doc(db, path)));
+  assert.equal(await storedUpToMillisAt(path), SEEN_MILLIS);
+  await expectMissing(groupMarkerPath("u1", "other~g1"));
+  // Another member still deletes the chat for themselves, and reads their marker.
+  const other = studentDb("u2");
+  await assertSucceeds(hideAt(other, groupMarkerPath("u2", "e1~g1"), Timestamp.fromMillis(SEEN_MILLIS)));
+  assert.deepEqual(idsOf(await assertSucceeds(getDocs(myGroupMarkers(other, "u2")))), ["e1~g1"]);
+});
+
+// Each of them listed in a group stored without the rules: no group marker, not even of its own
+// group, and no delete of its own once out of it.
+for (const [name, uid, db, seed] of NOT_ACTIVE_STUDENTS) {
+  test(`${name} reads, writes and deletes no group chat marker, not even of its own group`, async () => {
+    await seed();
+    await seedGroup("e1", "g1", [uid, "u2"]);
+    const path = groupMarkerPath(uid, "e1~g1");
+    await assertFails(setDoc(doc(db(), path), upTo(SEEN_MILLIS)));
+    await expectMissing(path);
+    await seedMarkerAt(path, SEEN_MILLIS);
+    await assertFails(getDoc(doc(db(), path)));
+    await assertFails(getDocs(myGroupMarkers(db(), uid)));
+    await assertFails(updateDoc(doc(db(), path), upTo(LATER_MILLIS)));
+    await seedGroup("e1", "g1", ["u2"]);
+    await assertFails(deleteDoc(doc(db(), path)));
+    assert.equal(await storedUpToMillisAt(path), SEEN_MILLIS);
   });
 }
 
