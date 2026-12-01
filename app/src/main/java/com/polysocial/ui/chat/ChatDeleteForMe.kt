@@ -45,14 +45,14 @@ data class ChatDeleteForMe(
  * Delete for me's confirmation and failure (#438, Figma section 25, "Delete for me · confirm" and
  * "· failed"), from [deleteForMe] alone: the sheet while confirming, whose button calls [onDelete]
  * and whose Cancel calls [onClose]; the notice after a failure, whose Try again calls [onDelete];
- * nothing otherwise. [noticeModifier] places the notice.
+ * nothing otherwise. [modifier] places the notice.
  */
 @Composable
 internal fun DeleteForMe(
     deleteForMe: ChatDeleteForMe?,
     onDelete: () -> Unit,
     onClose: () -> Unit,
-    noticeModifier: Modifier = Modifier,
+    modifier: Modifier = Modifier,
 ) {
   when (deleteForMe?.stage) {
     ChatDeleteForMe.Stage.CONFIRMING -> DeleteForMeSheet(deleteForMe, onDelete, onClose)
@@ -70,7 +70,7 @@ internal fun DeleteForMe(
             onDismiss = onClose,
             tag = ChatsTags.DELETE_FOR_ME_NOTICE,
             actionTag = ChatsTags.DELETE_FOR_ME_TRY_AGAIN,
-            modifier = noticeModifier,
+            modifier = modifier,
         )
     ChatDeleteForMe.Stage.DELETING,
     null -> Unit

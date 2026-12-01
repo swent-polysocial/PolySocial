@@ -119,7 +119,7 @@ fun ChatsRoute(
         deleteForMe,
         onDelete = viewModel::deleteForMe,
         onClose = viewModel::closeDeleteForMe,
-        noticeModifier =
+        modifier =
             Modifier.align(Alignment.BottomCenter).padding(horizontal = 20.dp, vertical = 16.dp),
     )
   }
