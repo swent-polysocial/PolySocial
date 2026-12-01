@@ -12,6 +12,14 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.firestoreSettings
 import com.google.firebase.firestore.memoryCacheSettings
+import com.polysocial.model.chat.FirestoreMessageRepository
+import com.polysocial.model.chat.HIDDEN_GROUP_CHATS_COLLECTION
+import com.polysocial.model.chat.HiddenChatsResult
+import com.polysocial.model.chat.HideChatResult
+import com.polysocial.model.chat.LatestMessageResult
+import com.polysocial.model.chat.MESSAGES_COLLECTION
+import com.polysocial.model.chat.Message
+import com.polysocial.model.chat.isChatHidden
 import com.polysocial.model.event.Coordinates
 import com.polysocial.model.event.EVENTS_COLLECTION
 import com.polysocial.model.event.Event
@@ -48,9 +56,10 @@ import org.junit.runner.RunWith
 
 /**
  * Tests [FirestoreGroupRepository] against the Firestore and Auth emulators, so its transactions,
- * the `groupMembers` markers and the group rules (#232) run on the real Firestore. Events and other
- * students' groups are seeded as an admin would, bypassing the rules. The race for the last place
- * signs a second student in through a second Firebase app, as on a second phone.
+ * the `groupMembers` markers and the group rules (#232) run on the real Firestore, with the leave's
+ * delete of the student's group chat marker (#441) under its own rules. Events and other students'
+ * groups are seeded as an admin would, bypassing the rules. The race for the last place signs a
+ * second student in through a second Firebase app, as on a second phone.
  */
 @EmulatorTest
 @RunWith(AndroidJUnit4::class)
@@ -71,6 +80,15 @@ class FirestoreGroupRepositoryEmulatorTest {
     FirestoreGroupRepository(
         db = RivalApp.firestore,
         auth = EmulatorSignedInUser(emulator, RivalApp.auth),
+        network = AlwaysOnline,
+    )
+  }
+
+  /** The same student's group chats, for their delete-for-me markers (#441). */
+  private val messages by lazy {
+    FirestoreMessageRepository(
+        db = emulator.firestore,
+        auth = EmulatorSignedInUser(emulator),
         network = AlwaysOnline,
     )
   }
@@ -153,6 +171,23 @@ class FirestoreGroupRepositoryEmulatorTest {
       emulator.existsAsAdmin(markersOf(eventId), uid)
 
   private suspend fun <T> timed(block: suspend () -> T): T = withTimeout(TIMEOUT_MS) { block() }
+
+  /** The signed-in student's group chat markers, as the server first reports them. */
+  private suspend fun hiddenGroupChats(): Map<String, Instant> {
+    val result = messages.observeHiddenGroupChats().firstFromServer()
+    assertTrue("Expected the markers, got $result", result is HiddenChatsResult.Success)
+    return (result as HiddenChatsResult.Success).hiddenUpTo
+  }
+
+  /** The latest message of the chat of [groupId], as the server first reports it. */
+  private suspend fun latestMessage(eventId: String, groupId: String): Message? {
+    val result = messages.observeLatestMessage(eventId, groupId).firstFromServer()
+    assertTrue("Expected the latest message, got $result", result is LatestMessageResult.Success)
+    return (result as LatestMessageResult.Success).message
+  }
+
+  private suspend fun chatMarkerStored(uid: String, chatId: String) =
+      emulator.existsAsAdmin("$USERS_COLLECTION/$uid/$HIDDEN_GROUP_CHATS_COLLECTION", chatId)
 
   @Test
   fun createGroup_storesTheStudentAsItsOnlyMember_withTheirMarker() = runBlocking {
@@ -335,6 +370,79 @@ class FirestoreGroupRepositoryEmulatorTest {
     assertFalse(hasMarker("public", uid))
     assertEquals(GroupWriteResult.NotFound, timed { repository.leaveGroup("public", group.id) })
     assertTrue(timed { repository.createGroup("public") } is GroupWriteResult.Success)
+  }
+
+  @Test
+  fun leaveGroup_deletesMyGroupChatMarker_soAfterRejoiningTheChatIsListedAtOnce() = runBlocking {
+    seed("public")
+    val uid = signIn(STUDENT_EMAIL)
+    seedGroup("public", "group", listOf(FIRST_UID, uid))
+    emulator.createAsAdmin(
+        "${groupsOf("public")}/group/$MESSAGES_COLLECTION",
+        "m1",
+        mapOf("senderId" to FIRST_UID, "text" to "See you there", "createdAt" to SENT_AT),
+    )
+    val latest = checkNotNull(latestMessage("public", "group"))
+    assertEquals(
+        HideChatResult.Hidden,
+        timed { messages.hideGroupChat("public", "group", latest.createdAt) },
+    )
+    val hidden = hiddenGroupChats()
+    assertEquals(mapOf("public~group" to latest.createdAt), hidden)
+    assertTrue(isChatHidden(hidden["public~group"], latest, friendship = null))
+
+    assertEquals(
+        GroupWriteResult.Success("group"),
+        timed { repository.leaveGroup("public", "group") },
+    )
+    assertFalse(chatMarkerStored(uid, "public~group"))
+    assertEquals(
+        GroupWriteResult.Success("group"),
+        timed { repository.joinGroup("public", "group") },
+    )
+
+    // Back in the group, with no marker and no new message: the chat is listed again at once.
+    val rejoined = hiddenGroupChats()
+    assertEquals(emptyMap<String, Instant>(), rejoined)
+    assertEquals(latest, latestMessage("public", "group"))
+    assertFalse(isChatHidden(rejoined["public~group"], latest, friendship = null))
+  }
+
+  @Test
+  fun leaveGroup_theLastMember_deletesTheGroupAndTheirGroupChatMarker() = runBlocking {
+    seed("public")
+    val uid = signIn(STUDENT_EMAIL)
+    val groupId = (timed { repository.createGroup("public") } as GroupWriteResult.Success).groupId
+    // A chat without a message is hidden up to the group's creation.
+    assertEquals(null, latestMessage("public", groupId))
+    val createdAt = checkNotNull(myGroup("public")?.createdAt)
+    assertEquals(
+        HideChatResult.Hidden,
+        timed { messages.hideGroupChat("public", groupId, createdAt) },
+    )
+    assertTrue(chatMarkerStored(uid, "public~$groupId"))
+
+    assertEquals(
+        GroupWriteResult.Success(groupId),
+        timed { repository.leaveGroup("public", groupId) },
+    )
+
+    assertFalse(emulator.existsAsAdmin(groupsOf("public"), groupId))
+    assertFalse(chatMarkerStored(uid, "public~$groupId"))
+  }
+
+  @Test
+  fun leaveGroup_withIdsThatGiveNoGroupChatMarkerId_skipsThatDelete_andLeaves() = runBlocking {
+    // Valid IDs whose marker ID, __a~b__, Firestore reserves: its delete would fail the whole leave
+    // with INVALID_ARGUMENT, so the leave skips it.
+    seed("__a")
+    val uid = signIn(STUDENT_EMAIL)
+    seedGroup("__a", "b__", listOf(FIRST_UID, uid))
+
+    assertEquals(GroupWriteResult.Success("b__"), timed { repository.leaveGroup("__a", "b__") })
+
+    assertEquals(listOf(FIRST_UID), groups("__a").single().memberUids)
+    assertFalse(hasMarker("__a", uid))
   }
 
   @Test
@@ -577,6 +685,9 @@ class FirestoreGroupRepositoryEmulatorTest {
     const val SECOND_UID = "fictional-student-2"
     const val THIRD_UID = "fictional-student-3"
     const val TIMEOUT_MS = 15_000L
+
+    /** A group chat message's time, before the emulator's clock, as a marker's must be. */
+    val SENT_AT: Instant = Instant.parse("2026-01-01T10:00:00Z")
 
     fun event() =
         Event(
