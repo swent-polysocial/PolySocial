@@ -1,5 +1,6 @@
-// Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests of the entrance QR scan, #470);
-// Ayoub Fechtane (directed and owns them).
+// Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests of the entrance QR scan, #470;
+// read the camera-off text from its resource, #470 review); Ayoub Fechtane (directed and owns
+// them).
 package com.polysocial.ui.event.checkin
 
 import android.Manifest
@@ -21,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.core.app.ActivityOptionsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.polysocial.R
 import com.polysocial.model.checkin.FakeCheckInRepository
 import com.polysocial.model.event.validEvent
 import com.polysocial.model.location.FakeLocationService
@@ -150,7 +152,7 @@ class EntranceScanScreenTest {
 
     compose.onNodeWithTag(tags.cameraOff).assertIsDisplayed()
     compose
-        .onNodeWithText("Allow camera access in Settings to scan the entrance code.")
+        .onNodeWithText(compose.activity.getString(R.string.check_in_scan_camera_off_body))
         .assertIsDisplayed()
     compose.onNodeWithTag(tags.openSettings).performClick()
     compose.onNodeWithTag(tags.back).performClick()
