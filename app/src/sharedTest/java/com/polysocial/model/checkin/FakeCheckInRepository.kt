@@ -1,5 +1,5 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote this fake for tests, #467; the entrance code,
-// #468; the QR check-in, #470).
+// #468; the QR check-in, #470; its gate, #470 review).
 package com.polysocial.model.checkin
 
 import com.polysocial.model.event.Event
@@ -51,6 +51,9 @@ class FakeCheckInRepository(
   /** The tokens [checkInWithCode] was called with, in call order. */
   val scannedTokens = mutableListOf<String>()
 
+  /** When set, [checkInWithCode] waits for it before checking in, like a slow connection. */
+  var checkInGate: CompletableDeferred<Unit>? = null
+
   private val registrations = mutableSetOf<Pair<String, String>>()
 
   /** The stored check-ins' times, by event ID and student UID. */
@@ -99,6 +102,7 @@ class FakeCheckInRepository(
 
   override suspend fun checkInWithCode(eventId: String, token: String): CheckInResult {
     scannedTokens += token
+    checkInGate?.await()
     return checkIn(eventId, token)
   }
 

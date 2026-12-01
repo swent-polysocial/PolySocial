@@ -1,5 +1,5 @@
-// Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests of the entrance QR scan, #470);
-// Ayoub Fechtane (directed and owns them).
+// Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests of the entrance QR scan, #470;
+// the scanner staying shut while saving, #470 review); Ayoub Fechtane (directed and owns them).
 package com.polysocial.ui.event.checkin
 
 import com.polysocial.model.checkin.CheckInRepository
@@ -295,6 +295,26 @@ class CheckInScanViewModelTest {
 
     assertNull(vm.scan.value)
     assertEquals(CheckInState.Confirmed(checkedInAt), vm.state.value)
+  }
+
+  @Test
+  fun scanEntranceQr_whileAClosedScannersCodeIsSaving_staysShut_untilTheCheckInLands() = runTest {
+    val gate = CompletableDeferred<Unit>()
+    repository.checkInGate = gate
+    val vm = scanning()
+    vm.onCodeScanned("polysocial://checkin/venue-event/$TOKEN")
+    runCurrent()
+    vm.closeScan()
+
+    vm.onScanQr()
+    assertNull("Not over a code still being saved", vm.scan.value)
+    assertEquals(Stage.READY, vm.state.value)
+
+    gate.complete(Unit)
+    runCurrent()
+    assertNull(vm.scan.value)
+    assertEquals(CheckInState.Confirmed(checkedInAt), vm.state.value)
+    assertEquals(listOf(TOKEN), repository.scannedTokens)
   }
 
   @Test

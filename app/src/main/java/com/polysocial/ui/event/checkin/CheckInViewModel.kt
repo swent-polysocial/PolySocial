@@ -1,8 +1,8 @@
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; check-in flow and session-ended state for #469
 // under Lucas Pinto Ricardo’s
 // supervision and approval).
-// Contributors: Claude (Opus 5.5, Anthropic) (the entrance QR scan, #470); Ayoub Fechtane
-// (directed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (the entrance QR scan, #470; kept the scanner shut
+// while a scanned code is saved, #470 review); Ayoub Fechtane (directed and owns it).
 package com.polysocial.ui.event.checkin
 
 import androidx.lifecycle.ViewModel
@@ -131,6 +131,9 @@ constructor(
   private var target: CheckInTarget? = null
   private var operation: Job? = null
 
+  /** The write of a scanned code, which goes on when the scanner is closed (see [closeScan]). */
+  private var codeSave: Job? = null
+
   fun open(target: CheckInTarget) {
     if (this.target == target) return
     close()
@@ -190,9 +193,12 @@ constructor(
     }
   }
 
-  /** Scan entrance QR: opens the scanner while the screen offers it. */
+  /**
+   * Scan entrance QR: opens the scanner while the screen offers it, but not while a code scanned
+   * before the scanner was closed is still being written, since its result would land under it.
+   */
   fun onScanQr() {
-    if (target == null) return
+    if (target == null || codeSave?.isActive == true) return
     if (state.value != CheckInState.Stage.READY && state.value !in SCAN_OFFERED) return
     scannedToken = null
     mutableScan.value = EntranceScanState.Scanning
@@ -261,7 +267,7 @@ constructor(
       return
     }
     mutableScan.value = EntranceScanState.Saving
-    operation = viewModelScope.launch {
+    val save = viewModelScope.launch {
       val problem =
           when (repository.checkInWithCode(target.eventId, token)) {
             CheckInResult.CheckedIn -> {
@@ -284,6 +290,8 @@ constructor(
         mutableScan.value = problem?.let { EntranceScanState.Problem(it) }
       }
     }
+    operation = save
+    codeSave = save
   }
 
   /** Shows [stage] on the check-in screen: the scanner's sheets offer no way out of it. */
