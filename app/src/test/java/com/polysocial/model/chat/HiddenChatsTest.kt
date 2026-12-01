@@ -114,6 +114,15 @@ class HiddenChatsTest {
   }
 
   @Test
+  fun aGroupChatWithoutAMessage_hiddenUpToTheGroupsCreation_comesBackWithItsFirstMessage() {
+    // A group chat without a message is listed (#364), so its marker holds the group's createdAt.
+    val groupCreatedAt = at(20)
+
+    assertTrue(isChatHidden(groupCreatedAt, null, friendship = null))
+    assertFalse(isChatHidden(groupCreatedAt, message(at(21)), friendship = null))
+  }
+
+  @Test
   fun aGroupChatsMarkerId_isTheEventAndTheGroupJoinedByATilde() {
     assertEquals("e1~g1", hiddenGroupChatId("e1", "g1"))
     // Firestore's generated IDs, as the app's events and groups have.
