@@ -16,7 +16,6 @@ import com.polysocial.model.event.EVENTS_COLLECTION
 import com.polysocial.model.event.isReadableEventId
 import com.polysocial.model.group.GROUPS_COLLECTION
 import com.polysocial.model.network.NetworkMonitor
-import com.polysocial.model.user.USERS_COLLECTION
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -156,16 +155,12 @@ class FirestoreMessageRepository(
     return unsendChatMessage(db, uid) { messages(eventId, groupId).document(messageId) }
   }
 
-  /** The signed-in student [uid]'s group chat markers, `users/{uid}/hiddenGroupChats`. */
-  private fun hiddenGroupChats(uid: String): CollectionReference =
-      db.collection(USERS_COLLECTION).document(uid).collection(HIDDEN_GROUP_CHATS_COLLECTION)
-
   /**
    * Listens to the student's whole `users/{uid}/hiddenGroupChats` with [listenToHiddenChats], the
    * one-to-one markers' listener; a marker that can't be read is left out.
    */
   override fun observeHiddenGroupChats(): Flow<HiddenChatsResult> =
-      listenToHiddenChats(auth, ::hiddenGroupChats)
+      listenToHiddenChats(auth) { uid -> db.hiddenGroupChats(uid) }
 
   /**
    * Builds the marker ID with [hiddenGroupChatId], then checks the user and the connection, as
@@ -180,6 +175,6 @@ class FirestoreMessageRepository(
     val chatId = hiddenGroupChatId(eventId, groupId) ?: return HideChatResult.UnexpectedError
     val uid = auth.currentUser()?.uid ?: return HideChatResult.UnexpectedError
     if (!network.isOnline()) return HideChatResult.NetworkError
-    return hideChatWithMarker(db, upTo) { hiddenGroupChats(uid).document(chatId) }
+    return hideChatWithMarker(db, upTo) { db.hiddenGroupChats(uid).document(chatId) }
   }
 }
