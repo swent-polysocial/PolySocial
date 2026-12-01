@@ -192,8 +192,13 @@ class FakeMessageRepository(var currentUid: String? = "test-student") : MessageR
    */
   var hideFailure: HideChatResult? = null
 
-  /** Each student's delete-for-me markers on group chats, by [hiddenGroupChatId]. */
-  private val hiddenGroupChats = FakeHiddenChatStore()
+  /**
+   * Each student's delete-for-me markers on group chats, by [hiddenGroupChatId]. A
+   * `FakeGroupRepository` whose `hiddenGroupChats` is wired to it (`groups.hiddenGroupChats =
+   * messages.hiddenGroupChats`) deletes the student's marker when they leave, as the real leave
+   * does (#441).
+   */
+  val hiddenGroupChats = FakeHiddenChatStore()
 
   /**
    * Stores the marker of the student [uid] on the chat of the group [groupId] of [eventId] directly

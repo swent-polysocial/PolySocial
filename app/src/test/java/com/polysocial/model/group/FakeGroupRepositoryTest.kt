@@ -3,6 +3,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (a test of memberUidsOf, after review, #363).
 package com.polysocial.model.group
 
+import com.polysocial.model.chat.FakeHiddenChatStore
+import java.time.Instant
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
@@ -168,6 +170,61 @@ class FakeGroupRepositoryTest {
 
     assertEquals(GroupWriteResult.NotFound, repository.leaveGroup(EVENT, group.id))
     assertEquals(listOf("other"), membersOf(group.id))
+  }
+
+  @Test
+  fun leaveGroup_deletesTheLeaversGroupChatMarker_alsoAsTheLastMember() = runTest {
+    val markers = FakeHiddenChatStore().also { repository.hiddenGroupChats = it }
+    val group = repository.seedGroup(EVENT, listOf("student", "other"))
+    val alone = repository.seedGroup(OTHER, listOf("student"))
+    val chat = "$EVENT~${group.id}"
+    markers.store("student", chat, HIDDEN_UP_TO)
+    markers.store("other", chat, HIDDEN_UP_TO)
+    markers.store("student", "$OTHER~${alone.id}", HIDDEN_UP_TO)
+    markers.store("student", "$EVENT~another-group", HIDDEN_UP_TO)
+
+    assertEquals(GroupWriteResult.Success(group.id), repository.leaveGroup(EVENT, group.id))
+    assertEquals(GroupWriteResult.Success(alone.id), repository.leaveGroup(OTHER, alone.id))
+
+    assertNull(markers.hiddenUpToOf("student", chat))
+    assertNull(markers.hiddenUpToOf("student", "$OTHER~${alone.id}"))
+    // Only the leaver's marker on the group left: the others' and their other markers stay.
+    assertEquals(HIDDEN_UP_TO, markers.hiddenUpToOf("other", chat))
+    assertEquals(HIDDEN_UP_TO, markers.hiddenUpToOf("student", "$EVENT~another-group"))
+  }
+
+  @Test
+  fun aLeaveThatWritesNothing_keepsTheGroupChatMarker() = runTest {
+    val markers = FakeHiddenChatStore().also { repository.hiddenGroupChats = it }
+    val notMine = repository.seedGroup(EVENT, listOf("other"))
+    val mine = repository.seedGroup(OTHER, listOf("student", "other"))
+    markers.store("student", "$EVENT~${notMine.id}", HIDDEN_UP_TO)
+    markers.store("student", "$OTHER~${mine.id}", HIDDEN_UP_TO)
+
+    // Not in the group: a success without a write.
+    assertEquals(GroupWriteResult.Success(notMine.id), repository.leaveGroup(EVENT, notMine.id))
+    repository.online = false
+    assertEquals(GroupWriteResult.NetworkError, repository.leaveGroup(OTHER, mine.id))
+    repository.online = true
+    repository.writeFailure = GroupWriteResult.UnexpectedError
+    assertEquals(GroupWriteResult.UnexpectedError, repository.leaveGroup(OTHER, mine.id))
+
+    assertEquals(HIDDEN_UP_TO, markers.hiddenUpToOf("student", "$EVENT~${notMine.id}"))
+    assertEquals(HIDDEN_UP_TO, markers.hiddenUpToOf("student", "$OTHER~${mine.id}"))
+  }
+
+  @Test
+  fun leaveGroup_withIdsThatGiveNoMarkerId_skipsTheMarkerDelete_andLeaves() = runTest {
+    val markers = FakeHiddenChatStore().also { repository.hiddenGroupChats = it }
+    // With its group's ID, the marker ID would be over Firestore's 1,500 bytes.
+    val longEvent = "e".repeat(1499)
+    val group = repository.seedGroup(longEvent, listOf("student", "other"))
+    markers.store("student", "$longEvent~${group.id}", HIDDEN_UP_TO)
+
+    assertEquals(GroupWriteResult.Success(group.id), repository.leaveGroup(longEvent, group.id))
+
+    assertEquals(listOf("other"), membersOf(group.id, longEvent))
+    assertEquals(HIDDEN_UP_TO, markers.hiddenUpToOf("student", "$longEvent~${group.id}"))
   }
 
   @Test
@@ -378,5 +435,6 @@ class FakeGroupRepositoryTest {
   private companion object {
     const val EVENT = "event-1"
     const val OTHER = "event-2"
+    val HIDDEN_UP_TO: Instant = Instant.parse("2030-02-01T10:00:00Z")
   }
 }
