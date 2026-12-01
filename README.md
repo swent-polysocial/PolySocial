@@ -29,6 +29,7 @@
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the entrance code's deploy, #468). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (check-ins deleted with the account and the event, and their deploy, #472); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 <!-- Contributors: Claude (Sonnet 5.5, Anthropic) (the allowedSections backfill and the deploy order of #369). -->
+<!-- Contributors: Claude (Opus 5.5, Anthropic) (Cloud Storage's setup, its rules tests and deploy, #423); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 
 # PolySocial
 
@@ -184,7 +185,13 @@ npm ci --prefix firebase
 firebase emulators:exec --project demo-polysocial --only firestore "node firebase/firestore/firestore.rules.test.js"
 ```
 
-The `demo-` project ID keeps everything on the local emulator, never a real Firebase project. CI runs these tests too, but still paste their local output in any PR that changes the rules.
+The Cloud Storage Security Rules (`firebase/storage/storage.rules`, the event album's photos) read Firestore, so their tests start both emulators (Storage on port 9199):
+
+```bash
+firebase emulators:exec --project demo-polysocial --only firestore,storage "node firebase/storage/storage.rules.test.js"
+```
+
+The `demo-` project ID keeps everything on the local emulator, never a real Firebase project. CI runs the Firestore rules tests too, but still paste their local output in any PR that changes the rules.
 
 Repository tests that need the real Firestore and Auth (queries, listeners, transactions, and the Security Rules on top) run against the same emulators. They are instrumented tests marked `@EmulatorTest`, in `app/src/androidTest/java/com/polysocial/emulator`. Start an Android emulator, then run from the repository root:
 
@@ -202,14 +209,17 @@ firebase emulators:exec --project demo-polysocial --only firestore,auth "gradlew
 
 ## Deploying to Firebase
 
-Nothing deploys the Security Rules, the Firestore indexes or the Cloud Functions automatically: CI only tests them. When a PR that changes `firebase/firestore/firestore.rules`, `firebase/firestore/firestore.indexes.json` or `firebase/functions` is merged into `main`, **its author deploys it, or asks a teammate to: any team member can deploy**. They note in the PR that it was deployed. Always deploy from an up-to-date `main` (`git switch main && git pull` first), never from a feature branch, which could publish rules that aren't merged yet; the Firebase console (Firestore → Rules) then shows the new version with its publish time. Until then the app on `main` and production disagree: #220's rules and #214's index were missing from production until 2026-10-29.
+Nothing deploys the Security Rules, the Firestore indexes or the Cloud Functions automatically: CI only tests them. When a PR that changes `firebase/firestore/firestore.rules`, `firebase/firestore/firestore.indexes.json`, `firebase/storage/storage.rules` or `firebase/functions` is merged into `main`, **its author deploys it, or asks a teammate to: any team member can deploy**. They note in the PR that it was deployed. Always deploy from an up-to-date `main` (`git switch main && git pull` first), never from a feature branch, which could publish rules that aren't merged yet; the Firebase console (Firestore → Rules) then shows the new version with its publish time. Until then the app on `main` and production disagree: #220's rules and #214's index were missing from production until 2026-10-29.
 
 Deploy with the [Firebase CLI](https://firebase.google.com/docs/cli) (`firebase login` first), and always with `--only`, since a plain `firebase deploy` deploys everything at once:
 
 ```bash
 firebase deploy --only firestore:rules --project <project-id>     # firebase/firestore/firestore.rules
 firebase deploy --only firestore:indexes --project <project-id>   # firebase/firestore/firestore.indexes.json
+firebase deploy --only storage --project <project-id>             # firebase/storage/storage.rules
 ```
+
+**Cloud Storage, once per project (#423).** The event album's photos (#421) are in the default Cloud Storage bucket, which needs the Blaze plan. A person creates it in the Firebase console (Storage → Get started), never an agent: choose the location **`europe-west6` (Zurich)**, so photos stay in Switzerland, as the privacy notice will say. **A bucket's location can never change**, so check it before confirming. Start it in production mode (everything denied), then deploy `firebase/storage/storage.rules` as above. These rules read Firestore (the event, the photo's document, the profile, the check-in), so the first deploy asks to give Storage access to Firestore: accept, or every album request is refused. The app's `google-services.json` already names this bucket (`storage_bucket`).
 
 **Order depends on the change.** For public-profile deletion (#229), deploy `deleteAccount` first, then the Security Rules, then distribute the app. For #241 group cleanup, deploy its restrictive rules first, as described below under Cloud Functions. For #229 the order matters both ways: with the old function, deleting an account leaves the public profile behind and writes no `deletedAccounts/{uid}` marker; with the old rules, the new app's profile creation (which also writes `publicProfiles/{uid}`) is refused. The function uses the Admin SDK, so it works with either version of the rules.
 
@@ -218,6 +228,8 @@ For friendships (#357), deploy **`deleteAccount` first, then the rules**. Once t
 For one-to-one chats (#429), deploy **`deleteAccount` first, then #428's rules** (and #437's and #441's marker rules). Once they are live, students can create chats and delete-for-me markers, and an account deleted while the previous `deleteAccount` still runs would stay in its chats' `uids` and keep its markers. The new step finds nothing until then, so it is safe to deploy before the rules.
 
 For check-ins (#467), deploy **the rules right after the merge**, before anyone runs or distributes an app built from `main`: cancelling a registration now also deletes the student's check-in in the same write, and with the old rules (no `checkIns` rule) that delete is refused, so every cancellation fails. Deploy the indexes too: they add the TTL policy on `checkIns.expiresAt`, which deletes each check-in 30 days after its event (usually within a day of `expiresAt`; the console shows it under Firestore → Time-to-live once active), and the `checkIns.uid` collection-group index that #472's `deleteAccount` step needs. The local emulator ignores TTL policies, so nothing tests the deletion itself. For the entrance code (#468), deploy **the rules right after the merge** as well (they add `checkInCode` and the QR branch of the check-in rule), then the indexes, which add the same TTL policy on `checkInCode.expiresAt`.
+
+For the album (#423), deploy **both rule files right after the merge**: the Firestore rules (they add `events/{eventId}/photos`), then the Storage rules. No app uses them yet (#424 builds the data layer), so the order between the two doesn't matter, but both must be live before an app built with #424 is distributed.
 
 `<project-id>` is the `project_id` in your `app/google-services.json`. Functions deploy as described in [Cloud Functions](#cloud-functions). A new index takes a few minutes to build (Firebase console → Firestore → Indexes); until it's ready, the query that needs it fails. The local emulator doesn't need indexes.
 
