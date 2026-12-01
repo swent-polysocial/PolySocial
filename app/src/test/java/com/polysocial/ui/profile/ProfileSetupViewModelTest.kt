@@ -1,4 +1,4 @@
-// Contributors: OpenAI Codex (GPT-6.2 Sol, high; onboarding saved state in tests, #303).
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; onboarding restoration and reopening tests, #303).
 // Contributors: OpenAI Codex (profile reset and account isolation regression for #107).
 // Contributors: Claude Opus 5.5 (wrote these tests; unverified account refused); Claude Opus 5.5
 // (testing agent: the lock after saving, no signed-in user); Claude (reset, #74; offline vs generic
@@ -544,6 +544,56 @@ class ProfileSetupViewModelTest {
     before.reset()
     auth.user = other
     assertEquals(otherDefaults, viewModel(handle).uiState.value)
+  }
+
+  @Test
+  fun reopeningAfterACompletedSaveStartsAnEditableDraftForTheSameAccount() {
+    val handle = SavedStateHandle()
+    val model = viewModel(handle)
+    model.onDisplayNameChange("Edited Student")
+    model.fill()
+    model.onContinue()
+    model.onInterestToggle(INTERESTS.first())
+    model.finishAndSettle()
+    assertEquals(ProfileSetupStatus.Saved, model.status())
+
+    model.open()
+
+    assertEquals(
+        ProfileSetupUiState(displayName = user.displayName.orEmpty(), email = user.email),
+        model.uiState.value,
+    )
+    assertTrue(handle.keys().isEmpty())
+    model.fill()
+    assertTrue(model.uiState.value.canContinue)
+    assertEquals(1, profiles.createdProfiles.size)
+  }
+
+  @Test
+  fun reopeningWhileSavingLetsTheOriginalWriteFinish() {
+    val model = viewModel()
+    profiles.createGate = CompletableDeferred()
+    model.fill()
+    model.finishAndSettle()
+
+    model.open()
+
+    assertEquals(ProfileSetupStatus.Saving, model.status())
+    assertEquals(1, profiles.createdProfiles.size)
+    profiles.createGate?.complete(Unit)
+    mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle()
+    assertEquals(ProfileSetupStatus.Saved, model.status())
+  }
+
+  @Test
+  fun anUnchangedEditDoesNotCreateADraft() {
+    val handle = SavedStateHandle()
+    val model = viewModel(handle)
+
+    model.onDisplayNameChange(user.displayName.orEmpty())
+
+    assertTrue(handle.keys().isEmpty())
+    assertEquals(ProfileSetupStatus.Editing, model.status())
   }
 
   // ---- The interests step (#230) ----

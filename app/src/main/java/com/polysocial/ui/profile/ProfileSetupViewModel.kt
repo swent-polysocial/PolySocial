@@ -1,4 +1,4 @@
-// Contributors: OpenAI Codex (GPT-6.2 Sol, high; saved onboarding drafts, #303).
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; saved onboarding drafts and review fixes, #303).
 // Contributors: Claude (profile step state for #34; unverified accounts refused after review;
 // reset on sign-out, #74; generic save error, #142; the full name's limit, test-first, #143; the
 // interests step, test-first, #230).
@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 
 /**
@@ -125,9 +126,11 @@ constructor(
     _uiState.value = accountDefaults(user)
   }
 
-  /** Retains a restored draft while opening the step and discards it if the account changed. */
+  /** Resumes an unfinished draft and starts fresh for a different account or after completion. */
   fun open() {
-    if (auth.currentUser()?.uid != ownerUid) reset()
+    if (auth.currentUser()?.uid != ownerUid || _uiState.value.status == ProfileSetupStatus.Saved) {
+      reset()
+    }
   }
 
   fun onDisplayNameChange(displayName: String) = edit { it.copy(displayName = displayName) }
@@ -239,11 +242,11 @@ constructor(
 
   /** Applies a form change; after a failed save, editing clears the error message. */
   private fun edit(change: (ProfileSetupUiState) -> ProfileSetupUiState) {
-    val current = _uiState.value
-    if (current.locked) return
-    val edited = change(current).copy(status = ProfileSetupStatus.Editing)
-    _uiState.value = edited
-    persistDraft(edited)
+    val previous = _uiState.value
+    val edited = _uiState.updateAndGet { current ->
+      if (current.locked) current else change(current).copy(status = ProfileSetupStatus.Editing)
+    }
+    if (edited != previous) persistDraft(edited)
   }
 
   private companion object {
