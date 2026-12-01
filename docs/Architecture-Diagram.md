@@ -1,5 +1,6 @@
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (drafted the event album model, #421); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 <!-- Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared renderer for the event location map, #389). -->
+<!-- Contributors: Claude (Opus 5.5, Anthropic) (the album's rules noted as built, #423); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (group chat unsend's screen noted as built, #440). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (group chat unsend noted as built, #439). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (one-to-one unsend's screens noted as built, #436). -->
@@ -917,78 +918,9 @@ flowchart TB
 - **Deleting always goes through the document.** The uploader deletes their own document (not refused for having left the circle); `deleteAccount` deletes the student's photos (collection-group query `photos where uploaderId == <UID>`, after the marker, #425): for each one, it deletes the two files of its `uploadId` itself, with the Admin SDK, then the document, so every file is gone before the Auth user is deleted and before `deleteAccount` reports success (Lucas's review of #566; the trigger runs later and finds nothing left); deleting the event deletes its `photos` with the registrations (#425, with #382's written-back guard); the TTL policy deletes expired ones (TTL deletes fire triggers, [Firestore](https://firebase.google.com/docs/firestore/ttl)). In every case the trigger **`deletePhotoFiles`** (`onDocumentDeleted` on `events/{eventId}/photos/{photoId}`, with retries) deletes the two files under the deleted document's own `uploadId` (from the deleted snapshot), never the slot's whole folder; a missing file is not an error. No client deletes a file. A **bucket lifecycle rule** deleting anything under `albums/` older than 60 days catches a rare orphan (an upload finishing just after its document was deleted); an event over about a month long would lose photos early, which is accepted.
 - **Later, without a rule rewrite (#376).** A report on a photo reuses #376's path-based ID (`events~{eventId}~photos~{photoId}`). The create rule's exact field list means only the console can ever set a future `hidden` field, which the app would filter; the Storage rules can't also check it (their 2 reads are spent), so removing a photo for good is an admin deleting its document, and the trigger deletes the files. #376's `rateLimits/{uid}` can join the create rule, a single write of its own; the 10 slots already cap uploads.
 - **The bucket.** The default bucket in **`europe-west6` (Zurich)**, so photos stay in Switzerland (no transfer abroad to explain in the privacy notice), like `deleteAccount`. About $0.025 per GB-month ([pricing](https://cloud.google.com/storage/pricing)); Google's free tier exists only in US regions ([Firebase](https://firebase.google.com/docs/storage/faqs-storage-changes-announced-sept-2024)). Expected well under 1 CHF a month (30 events × 20 photos × about 0.5 MB is 0.3 GB, and cached thumbnails keep downloads small), inside the budget alert. **Its location can never change.** A person creates it in the Firebase console (#423), never an agent; the first deploy of rules using `firestore.get` asks to let Storage read Firestore.
-- **CI.** `firebase.json` gets `storage` (the rules file and the emulator, port 9199) and the rules tests run with `--only firestore,storage`, in CI too: a `.github/workflows/` change the team approves in #421's review. Until it lands, Storage rules PRs say they were tested only locally.
+- **CI.** `firebase.json` has `storage` (the rules file and the emulator, port 9199, built by #423), and the Storage rules tests run with `--only firestore,storage` (README, "Running and testing"). CI starting the Storage emulator was approved by the Sprint 8 PO on #421 (point 11); until the workflow runs them, Storage rules PRs say they were tested only locally.
 - **Consequences.** Memories (#394) can show only the last 30 days; keeping photos longer means keeping check-ins longer too (#374's rules and the privacy notice), an open question. #395 can't use album photos, which only the people who were there may see. The privacy notice (#388) says what a photo stores (the picture without location data, its thumbnail, the uploader's account identifier and the time), who sees it, that it is deleted 30 days after the event or earlier with the photo, the account or the event, and that photos are cached on the device.
-- **Rules sketch** (for #423, which runs each condition against the emulator with an allowed and a denied case; not yet run). `hasVerifiedEmail()`, `isDeletedAccount()`, `isEventOrganizer()` and `checkInWindowEnd()` are the rules file's existing helpers (the last two from #467); the Storage file defines its own `hasVerifiedEmail()`.
-
-```
-// Firestore, in match /events/{eventId}
-match /photos/{photoId} {
-  function checkedIn() {
-    return exists(/databases/$(database)/documents/events/$(eventId)/checkIns/$(request.auth.uid));
-  }
-  // An organizer (canWriteEvents(): a student, or a still verified association), or a student
-  // who checked in and can still read the event.
-  function inCircle() { return isEventOrganizer() || (isStudent() && checkedIn() && canReadEvent()); }
-  // Only the uploader sees a photo before it is ready.
-  allow get, list: if hasVerifiedEmail() && !isDeletedAccount(request.auth.uid) && inCircle()
-      && (resource.data.status == 'ready' || resource.data.uploaderId == request.auth.uid);
-  allow create: if hasVerifiedEmail() && !isDeletedAccount(request.auth.uid) && inCircle()
-      && photoId.matches(request.auth.uid + '_[0-9]')
-      && request.time >= get(event()).data.startTime - duration.value(30, 'm')
-      && request.time < checkInWindowEnd() + duration.value(7, 'd')
-      && request.resource.data.keys().hasOnly(['uploaderId', 'uploadId', 'createdAt', 'status', 'expiresAt'])
-      && request.resource.data.uploaderId == request.auth.uid
-      && request.resource.data.uploadId is string
-      && request.resource.data.uploadId.matches('[A-Za-z0-9_-]{22}')
-      && request.resource.data.createdAt == request.time
-      && request.resource.data.status == 'uploading'
-      && request.resource.data.expiresAt == checkInWindowEnd() + duration.value(30, 'd');
-  allow update: if hasVerifiedEmail() && resource.data.uploaderId == request.auth.uid
-      && !isDeletedAccount(request.auth.uid) && inCircle()
-      && resource.data.status == 'uploading' && request.resource.data.status == 'ready'
-      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
-  allow delete: if hasVerifiedEmail() && resource.data.uploaderId == request.auth.uid;
-}
-
-// Storage (firebase/storage/storage.rules)
-match /b/{bucket}/o {
-  match /albums/{eventId}/{photoId}/{uploadId}/{file} {
-    function event() {
-      return firestore.get(/databases/(default)/documents/events/$(eventId)).data;
-    }
-    function user() {
-      return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
-    }
-    function photo() {
-      return firestore.get(/databases/(default)/documents/events/$(eventId)/photos/$(photoId)).data;
-    }
-    // 2 reads: the event, then either the organizer's own profile or the student's check-in.
-    // users/{uid} is deleted in the same transaction as the deletion marker, and deleteAccount
-    // deletes the check-ins in that transaction too (#425).
-    function activeOrganizer() {
-      return request.auth.uid in event().organizerIds
-          && firestore.exists(/databases/(default)/documents/users/$(request.auth.uid))
-          && (user().get('accountType', null) != 'association'
-              || user().get('isAssociationVerified', false) == true);
-    }
-    function checkedInReader() {
-      return !(request.auth.uid in event().organizerIds)
-          && (event().isPrivate == false || request.auth.uid in event().allowedUids)
-          && firestore.exists(/databases/(default)/documents/events/$(eventId)/checkIns/$(request.auth.uid));
-    }
-    allow read: if hasVerifiedEmail() && (activeOrganizer() || checkedInReader());
-    // 2 reads: the photo's document (twice, cached) and the deletion marker, written first.
-    allow create, update: if hasVerifiedEmail() && file in ['full.jpg', 'thumb.jpg']
-        && request.resource.contentType == 'image/jpeg'
-        && request.resource.size < (file == 'full.jpg' ? 1024 * 1024 : 100 * 1024)
-        && photo().uploaderId == request.auth.uid && photo().status == 'uploading'
-        && photo().uploadId == uploadId
-        && !firestore.exists(/databases/(default)/documents/deletedAccounts/$(request.auth.uid));
-    // No client delete: deletePhotoFiles deletes the files with their document.
-  }
-}
-```
+- **The rules, built by #423** in `firebase/firestore/firestore.rules` (`match /photos/{photoId}`, inside `match /events/{eventId}`) and `firebase/storage/storage.rules`, as the table in section 6 says, each condition tested with an allowed and a denied case on the emulator. What changed from #421's sketch: Storage checks the account as the Firestore rules do, a student's `@epfl.ch` email on a profile that isn't an association's, or an association still verified, to read as an organizer and to write (both from `users/{uid}`, which the 2 reads already include), and a checked-in reader's `@epfl.ch` email; files are read with `get` only (no listing), at most (not under) 1 MB and 100 KB; marking a photo `ready` is refused under a deletion marker, as creating it is; a student adds through the check-in branch only with `isStudent()`; the slots are listed rather than matched with a regex, since a UID could hold regex characters. **Accepted:** writing files checks the profile, not the marker (2 reads: the photo document and the profile), so between `deleteAccount`'s marker and its profile transaction (#425) a deleted student could still upload into a document already `uploading`; it can't become `ready` (the update is refused under the marker), and `deleteAccount` deletes the document, so `deletePhotoFiles` deletes its files.
 
 - **Tests the PO's review asked for.** #423: reading is allowed for a checked-in student, a student organizer and a verified association organizer, and refused for a revoked association organizer, an organizer whose `users/{uid}` is gone (deleted account), a student whose check-in is gone, a student removed from a private event, and anyone else; writing is refused for another `uploadId`, a `ready` document and a deleted account. After Lucas's review of #566: another student in the circle can't `get` or `list` an `uploading` document, its uploader can, and #424's two queries are allowed; a student whose profile was created again as an association is refused by Firestore; a file write and `ready` are refused with the marker and the profile both present. #425: `deleteAccount` has deleted a photo's files before it deletes the Auth user; a slot used again keeps its new files when the old document's `deletePhotoFiles` runs late or retries after the replacement uploaded; with more check-ins than one batch, all are deleted before the profile; a run stopped after the marker or after one batch leaves the profile, and Retry deletes the rest, then the profile; a check-in committed just before the marker is deleted, and one written after it is refused; an association's call writes no marker; once the profile is gone, no check-in of the student is left.
 - **Tasks** (created in Sprint 6, updated to match): #422 the album in Figma (2 h), #423 Cloud Storage and the rules (4 h), #424 the repository, preparation and cache (5 h), #425 deletion with the account and the event, and `deletePhotoFiles` (3 h), #426 the album screens (4 h), #388 adding photos and the privacy notice (4 h).
@@ -1262,8 +1194,8 @@ Rules live in `firebase/firestore/firestore.rules` and are tested against the Fi
 | Storage `profilePhotos/{uid}.jpg` | a verified EPFL student, not an association (`firestore.get` of the caller's profile) | the owner only, an active student (`publicProfiles/{uid}` exists and no `deletedAccounts/{uid}` marker, `firestore.exists`), `image/jpeg`, at most 500 KB | the owner replaces or deletes it; `deleteAccount` deletes it | #366 | 🟦 decided |
 | `events/{eventId}/checkIns/{uid}` | the student, and the members of their group for the event (their two `groupMembers` markers name the same group); `get` only, no list; not under a deletion marker. No organizer or association | the student, own UID, not under a deletion marker, **registered** (`attendees/{uid}` exists) and able to read the event (#467 review: a student removed from a private event keeps their registration, #295, but can't check in), within the window (30 min before the start to `endTime`, or start + 3 h), server `checkedInAt`, `expiresAt` = window end + 30 days; `method` `location`, or `qr` with the current or previous entrance token refreshed less than 2 min ago | no update; the student deletes their own (also when cancelling the registration); `deleteAccount`, `deleteEventRegistrations` and the TTL policy delete the rest | #374 | 🟩 S7 #467 (`location`, own delete); `qr` 🟦 #468, cleanup 🟦 #472 |
 | `events/{eventId}/checkInCode/current` | the event's organizers (`canWriteEvents()` and in `organizerIds`, so a verified association organizer too) | organizers, within the window: a 22-character `[A-Za-z0-9_-]` `token`, server `rotatedAt`, `expiresAt` = window end + 30 days | update: organizers, within the window, with `previousToken` = the stored `token`; delete: organizers; deleted with the event and by the TTL policy | #374 | 🟦 decided |
-| `events/{eventId}/photos/{photoId}` | students who checked in (`checkIns/{uid}` exists) and can still read the event, and the event's organizers (`isEventOrganizer()`, a verified association organizer too), not under a deletion marker; `get` and `list`, of `ready` documents only, except the uploader's own | the same circle, from 30 min before the start to the check-in window's end + 7 days; `{photoId}` = own UID + `_0`…`_9`; exact fields, `uploaderId` own UID, a 22-character `uploadId`, server `createdAt`, `status` `uploading`, `expiresAt` = window end + 30 days | update: the uploader, `status` `uploading` → `ready` only; delete: the uploader; `deleteAccount`, the event's deletion and the TTL policy delete the rest | #421 | 🟦 decided |
-| Storage `albums/{eventId}/{photoId}/{uploadId}/{full,thumb}.jpg` | the circle as it is now, in 2 cross-service reads: the event, then an organizer's existing `users/{uid}` (an association still verified), or a non-organizer's check-in on an event still readable by its privacy | the uploader of a document still `uploading` with that `uploadId`, with no `deletedAccounts/{uid}` marker (2 reads), `image/jpeg`, under 1 MB (`full.jpg`) or 100 KB (`thumb.jpg`) | no client delete: `deletePhotoFiles` deletes the deleted document's `uploadId` folder; a 60-day lifecycle rule catches orphans | #421 | 🟦 decided |
+| `events/{eventId}/photos/{photoId}` | students who checked in (`checkIns/{uid}` exists) and can still read the event, and the event's organizers (`isEventOrganizer()`, a verified association organizer too), not under a deletion marker; `get` and `list` | the same circle, from 30 min before the start to the check-in window's end + 7 days; `{photoId}` = own UID + `_0`…`_9`; exact fields, `uploaderId` own UID, a 22-character `uploadId`, server `createdAt`, `status` `uploading`, `expiresAt` = window end + 30 days | update: the uploader, not under a deletion marker, `status` `uploading` → `ready` only; delete: the uploader, even out of the circle; `deleteAccount`, the event's deletion and the TTL policy delete the rest (#425) | #421 | 🟩 S8 #423 |
+| Storage `albums/{eventId}/{photoId}/{uploadId}/{full,thumb}.jpg` | `get` only (no list) by the circle as it is now, in 2 cross-service reads: the event, then an organizer's existing `users/{uid}` (an `@epfl.ch` student, or an association still verified), or a non-organizer's check-in (`@epfl.ch` email) on an event still readable by its privacy | the uploader of a document still `uploading` with that `uploadId`, whose `users/{uid}` exists and is a student's (`@epfl.ch`) or a still verified association's (2 reads), `image/jpeg`, at most 1 MB (`full.jpg`) or 100 KB (`thumb.jpg`); anything else in the bucket is denied | no client delete: `deletePhotoFiles` deletes the deleted document's `uploadId` folder (#425); a 60-day lifecycle rule catches orphans | #421 | 🟩 S8 #423 |
 
 **Event capacity rule** (decision 21, #372; built by #373, so the rules file now holds it). The sketch below replaced the `allow create` and `allow update` of `match /events/{eventId}` and the `allow create` and `allow delete` of its `match /attendees/{uid}`; nothing else in the rules changed. It keeps #370's co-organizer checks: the creator is a new event's only organizer, and `keepsValidOrganizers()` checks an organizer's change to `organizerIds`. The two documents are tied in both directions: the event accepts a counter change only with the caller's own registration (`exists` / `existsAfter`), and a registration is accepted only with the counter change (`getAfter`), as groups tie `memberUids` to the `groupMembers` marker (#232). A student therefore changes the counter only by their own one place, and no client can skip or fake the count. The rule checks the capacity itself, against the counter as it is stored when the write commits, so the app's write doesn't have to read the event first: it sends `FieldValue.increment(±1)` (decision 21, "The app's transactions").
 
