@@ -191,7 +191,7 @@ The Cloud Storage Security Rules (`firebase/storage/storage.rules`, the event al
 firebase emulators:exec --project demo-polysocial --only firestore,storage "node firebase/storage/storage.rules.test.js"
 ```
 
-The `demo-` project ID keeps everything on the local emulator, never a real Firebase project. CI runs the Firestore rules tests too, but still paste their local output in any PR that changes the rules.
+The `demo-` project ID keeps everything on the local emulator, never a real Firebase project. CI runs both rules tests too, but still paste their local output in any PR that changes the rules.
 
 Repository tests that need the real Firestore and Auth (queries, listeners, transactions, and the Security Rules on top) run against the same emulators. They are instrumented tests marked `@EmulatorTest`, in `app/src/androidTest/java/com/polysocial/emulator`. Start an Android emulator, then run from the repository root:
 
