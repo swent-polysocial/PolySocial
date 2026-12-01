@@ -22,8 +22,10 @@ import com.google.firebase.firestore.SnapshotMetadata
 import com.google.firebase.firestore.Transaction
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
+import com.polysocial.model.chat.HIDDEN_GROUP_CHATS_COLLECTION
 import com.polysocial.model.event.EVENTS_COLLECTION
 import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.user.USERS_COLLECTION
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -54,6 +56,10 @@ class FirestoreGroupRepositoryTest {
   private val newGroup = mockk<DocumentReference>()
   private val markers = mockk<CollectionReference>()
   private val marker = mockk<DocumentReference>()
+  private val hiddenGroupChats = mockk<CollectionReference>()
+
+  /** The student's group chat marker on [GROUP] of [EVENT] (#441). */
+  private val chatMarker = mockk<DocumentReference>()
   private val transaction = mockk<Transaction>()
 
   private val auth = FakeAuthRepository(AuthUser(STUDENT, "student@epfl.ch", true))
@@ -78,6 +84,14 @@ class FirestoreGroupRepositoryTest {
     every { groups.document() } returns newGroup
     every { newGroup.id } returns "new-group"
     every { markers.document(STUDENT) } returns marker
+    every { db.collection(USERS_COLLECTION) } returns
+        mockk<CollectionReference>().also { users ->
+          every { users.document(STUDENT) } returns
+              mockk<DocumentReference>().also {
+                every { it.collection(HIDDEN_GROUP_CHATS_COLLECTION) } returns hiddenGroupChats
+              }
+        }
+    every { hiddenGroupChats.document("$EVENT~$GROUP") } returns chatMarker
     stubStored(eventExists = true, group = null, hasMarker = false)
     every { transaction.set(any<DocumentReference>(), any<Map<String, Any>>()) } answers
         {
@@ -240,6 +254,7 @@ class FirestoreGroupRepositoryTest {
         listOf(
             Triple("update", group, mapOf(MEMBER_UIDS to listOf("a"))),
             Triple("delete", marker, null),
+            Triple("delete", chatMarker, null),
         ),
         writes,
     )
@@ -421,6 +436,7 @@ class FirestoreGroupRepositoryTest {
         listOf(
             Triple("update", group, mapOf(MEMBER_UIDS to listOf("creator", "b"))),
             Triple("delete", marker, null),
+            Triple("delete", chatMarker, null),
         ),
         writes,
     )
@@ -432,16 +448,74 @@ class FirestoreGroupRepositoryTest {
 
     assertEquals(GroupWriteResult.Success(GROUP), repository.leaveGroup(EVENT, GROUP))
 
-    assertEquals(listOf(Triple("delete", group, null), Triple("delete", marker, null)), writes)
+    assertEquals(
+        listOf(
+            Triple("delete", group, null),
+            Triple("delete", marker, null),
+            Triple("delete", chatMarker, null),
+        ),
+        writes,
+    )
   }
 
   @Test
-  fun leaveGroup_withoutAMarker_deletesNoMarker() = runTest {
+  fun leaveGroup_withoutAMarker_deletesNoGroupMembersMarker() = runTest {
     stubStored(eventExists = true, group = storedGroup("creator", STUDENT), hasMarker = false)
 
     assertEquals(GroupWriteResult.Success(GROUP), repository.leaveGroup(EVENT, GROUP))
 
-    assertEquals(listOf(Triple("update", group, mapOf(MEMBER_UIDS to listOf("creator")))), writes)
+    assertEquals(
+        listOf(
+            Triple("update", group, mapOf(MEMBER_UIDS to listOf("creator"))),
+            Triple("delete", chatMarker, null),
+        ),
+        writes,
+    )
+  }
+
+  @Test
+  fun leaveGroup_deletesTheGroupChatMarker_withoutReadingIt() = runTest {
+    // Hidden or not, the leave deletes the marker in the same transaction (#441): deleting a
+    // missing one passes, so it isn't read, and a rejoined group's chat is listed again at once.
+    stubStored(eventExists = true, group = storedGroup("creator", STUDENT), hasMarker = true)
+
+    assertEquals(GroupWriteResult.Success(GROUP), repository.leaveGroup(EVENT, GROUP))
+
+    assertEquals(Triple("delete", chatMarker, null), writes.last())
+    verify(exactly = 0) { transaction.get(chatMarker) }
+  }
+
+  @Test
+  fun leaveGroup_withIdsThatGiveNoGroupChatMarkerId_skipsThatDelete_andLeaves() = runTest {
+    // __a~b__ is an ID Firestore reserves, and a marker ID over 1,500 bytes can't be stored either:
+    // the delete would fail the whole leave, so it is skipped.
+    for ((eventId, groupId) in listOf("__a" to "b__", "a".repeat(1499) to "g")) {
+      writes.clear()
+      val otherEvent = mockk<DocumentReference>()
+      val otherGroups = mockk<CollectionReference>()
+      val otherGroup = mockk<DocumentReference>()
+      val otherMarkers = mockk<CollectionReference>()
+      val otherMarker = mockk<DocumentReference>()
+      every { events.document(eventId) } returns otherEvent
+      every { otherEvent.collection(GROUPS_COLLECTION) } returns otherGroups
+      every { otherEvent.collection(GROUP_MEMBERS_COLLECTION) } returns otherMarkers
+      every { otherGroups.document(groupId) } returns otherGroup
+      every { otherMarkers.document(STUDENT) } returns otherMarker
+      every { transaction.get(otherGroup) } returns snapshot(storedGroup("creator", STUDENT))
+      every { transaction.get(otherMarker) } returns snapshot(mapOf(MARKER_GROUP_ID to groupId))
+
+      assertEquals(GroupWriteResult.Success(groupId), repository.leaveGroup(eventId, groupId))
+
+      assertEquals(
+          eventId.take(10),
+          listOf(
+              Triple("update", otherGroup, mapOf(MEMBER_UIDS to listOf("creator"))),
+              Triple("delete", otherMarker, null),
+          ),
+          writes,
+      )
+    }
+    verify(exactly = 0) { hiddenGroupChats.document(any()) }
   }
 
   @Test
