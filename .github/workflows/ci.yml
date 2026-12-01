@@ -5,6 +5,7 @@
 
 # Contributors: OpenAI Codex (publish the main APK after the parallel CI jobs, #137).
 # Contributors: OpenAI Codex (stable signing and direct download for the published APK, #383).
+# Contributors: Claude (Opus 5.5, Anthropic) (the Storage emulator and the Storage rules tests, #423).
 name: CI - Test Runner
 
 # Run the workflow when commits are pushed on main or when a PR is modified
@@ -112,7 +113,8 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-      # The rules tests need the Firestore emulator, started with the Firebase CLI
+      # The rules tests need the Firestore and Storage emulators (the Storage rules read Firestore),
+      # started with the Firebase CLI
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
@@ -128,7 +130,7 @@ jobs:
       - name: Security Rules tests
         run: |
           npm ci --prefix firebase
-          firebase emulators:exec --project demo-polysocial --only firestore "node firebase/firestore/firestore.rules.test.js"
+          firebase emulators:exec --project demo-polysocial --only firestore,storage "node firebase/firestore/firestore.rules.test.js && node firebase/storage/storage.rules.test.js"
 
       # Lint reports, to debug a failed run. Download them from the run's summary page.
       - name: Upload reports
@@ -264,7 +266,7 @@ jobs:
           (./gradlew assembleDebug assembleDebugAndroidTest -Pemulator=all; echo $? > "$RUNNER_TEMP/apk-build-status") \
             > "$RUNNER_TEMP/apk-build.log" 2>&1 < /dev/null &
 
-      # The @EmulatorTest instrumented tests need the Firebase emulators (Auth and Firestore),
+      # The @EmulatorTest instrumented tests need the Firebase emulators (Auth, Firestore and Storage),
       # started with the Firebase CLI. The Android emulator reaches them at 10.0.2.2.
       - name: Setup Node
         uses: actions/setup-node@v7
@@ -322,7 +324,7 @@ jobs:
             status="$(cat "$RUNNER_TEMP/apk-build-status")"; if [ "$status" -ne 0 ]; then cat "$RUNNER_TEMP/apk-build.log"; exit "$status"; fi
             ./gradlew installDebug installDebugAndroidTest -Pemulator=all -Pandroid.testInstrumentationRunnerArguments.numShards=2 -Pandroid.testInstrumentationRunnerArguments.shardIndex=${{ matrix.shard }}
             timeout 180 "$ANDROID_HOME/platform-tools/adb" shell am wait-for-broadcast-idle || echo "::warning::The emulator's broadcasts were still not idle after 180 s."
-            firebase emulators:exec --project demo-polysocial --only firestore,auth "./gradlew connectedCheck -Pemulator=all -Pandroid.testInstrumentationRunnerArguments.numShards=2 -Pandroid.testInstrumentationRunnerArguments.shardIndex=${{ matrix.shard }}"
+            firebase emulators:exec --project demo-polysocial --only firestore,auth,storage "./gradlew connectedCheck -Pemulator=all -Pandroid.testInstrumentationRunnerArguments.numShards=2 -Pandroid.testInstrumentationRunnerArguments.shardIndex=${{ matrix.shard }}"
 
       # For the "Coverage and SonarCloud" job
       - name: Upload instrumented test coverage
