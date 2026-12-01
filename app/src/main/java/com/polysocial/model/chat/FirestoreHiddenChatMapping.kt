@@ -2,7 +2,10 @@
 package com.polysocial.model.chat
 
 import com.google.firebase.Timestamp
+import com.google.firebase.firestore.CollectionReference
+import com.google.firebase.firestore.FirebaseFirestore
 import com.polysocial.model.event.toTimestamp
+import com.polysocial.model.user.USERS_COLLECTION
 import java.time.Instant
 
 /**
@@ -18,6 +21,10 @@ const val HIDDEN_CHATS_COLLECTION = "hiddenChats"
  * one-to-one markers'.
  */
 const val HIDDEN_GROUP_CHATS_COLLECTION = "hiddenGroupChats"
+
+/** The student [uid]'s group chat markers, `users/{uid}/hiddenGroupChats`, in this database. */
+internal fun FirebaseFirestore.hiddenGroupChats(uid: String): CollectionReference =
+    collection(USERS_COLLECTION).document(uid).collection(HIDDEN_GROUP_CHATS_COLLECTION)
 
 /** A delete-for-me marker's only field: the time its chat is hidden up to. */
 const val HIDDEN_UP_TO = "hiddenUpTo"
