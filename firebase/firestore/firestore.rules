@@ -92,7 +92,8 @@ service cloud.firestore {
 
     // An ID of exactly two non-empty parts joined by one '~'. split('~') drops trailing empty parts
     // ("u1~u2~" splits as "u1~u2" does), so the ID is also compared with its two parts joined
-    // again. Shared by friendships (#357) and one-to-one chats (#428).
+    // again. Shared by friendships (#357), one-to-one chats (#428) and the group chats'
+    // delete-for-me markers (#441).
     function isTwoPartId(id) {
       let parts = id.split('~');
       return parts.size() == 2
@@ -129,8 +130,8 @@ service cloud.firestore {
     }
 
     // The owner of a delete-for-me marker reads or writes it: a student, not under a deletion
-    // marker (#437). For the one-to-one markers (users/{uid}/hiddenChats) and, with #441, the
-    // group chats' markers.
+    // marker (#437). For the one-to-one markers (users/{uid}/hiddenChats) and the group chats'
+    // (users/{uid}/hiddenGroupChats, #441), except a group marker's delete.
     function isMarkerOwner(uid) {
       return isStudent()
           && request.auth.uid == uid
@@ -1106,6 +1107,55 @@ service cloud.firestore {
       // time again passes (a retry).
       allow update: if isValidMarker()
           && request.resource.data.hiddenUpTo >= resource.data.hiddenUpTo;
+    }
+
+    // Delete for me in a group chat (#441, designed in #365): the student's own private marker on
+    // the chat of a group they are in, under the ID {eventId}~{groupId}, in a collection of its
+    // own so its IDs never meet the one-to-one markers'. It holds exactly hiddenUpTo: the
+    // createdAt of the latest message their row showed, or the group's for a chat without one.
+    // Only its owner reads, creates or moves it, only forward, and only while the group lists
+    // them. Leaving the group deletes it, so the chat is listed again if they rejoin. No rule
+    // matches a collection-group query on hiddenGroupChats, and the group rules don't require the
+    // delete: a client that leaves without it only keeps its own chat off its own list.
+    match /users/{uid}/hiddenGroupChats/{chatId} {
+      // The group the ID names. Only called once isTwoPartId(chatId) holds.
+      function group() {
+        let ids = chatId.split('~');
+        return /databases/$(database)/documents/events/$(ids[0])/groups/$(ids[1]);
+      }
+
+      // exists() keeps a missing group a false condition rather than get()'s error. Both read the
+      // group as it was before the write, so a marker created in the batch that leaves passes.
+      function isValidMarker() {
+        return isMarkerOwner(uid)
+            && isTwoPartId(chatId)
+            && exists(group())
+            && get(group()).data.memberUids.hasAny([uid])
+            && isMarkerData();
+      }
+
+      // Whether the owner is in the group once this write is applied: existsAfter(), since a
+      // group deleted by its last member's leave is a case to allow, and getAfter() on it fails.
+      function isInGroupAfter() {
+        return existsAfter(group())
+            && getAfter(group()).data.memberUids.hasAny([uid]);
+      }
+
+      allow get, list: if isMarkerOwner(uid);
+      allow create: if isValidMarker();
+      // Only forward, as for a one-to-one chat.
+      allow update: if isValidMarker()
+          && request.resource.data.hiddenUpTo >= resource.data.hiddenUpTo;
+      // Only once its owner is out of the group after this write: in the leave transaction, where
+      // the group no longer lists them or is deleted, or later. Never while they are in it, so no
+      // client un-hides a chat it is still in. It reads only the ID, never the stored marker, so
+      // the leave deletes it without reading it, whether or not it exists. No deletion-marker
+      // check, unlike the rules above: like the groupMembers delete in the same transaction, it
+      // must not make a deleted account's leave fail, and a delete writes no personal data.
+      allow delete: if isStudent()
+          && request.auth.uid == uid
+          && isTwoPartId(chatId)
+          && !isInGroupAfter();
     }
 
     // An association's public profile (#126), keyed by the association account's UID. Its
