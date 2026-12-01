@@ -20,6 +20,11 @@ class FakeHiddenChatStore {
     markers.value += uid to (markers.value[uid].orEmpty() + (id to upTo))
   }
 
+  /** Deletes the student [uid]'s marker [id], if it exists, as a delete of a missing one passes. */
+  fun delete(uid: String, id: String) {
+    markers.value += uid to (markers.value[uid].orEmpty() - id)
+  }
+
   /** The `hiddenUpTo` of the student [uid]'s marker [id], or null without one. */
   fun hiddenUpToOf(uid: String, id: String): Instant? = markers.value[uid]?.get(id)
 

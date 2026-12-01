@@ -4,6 +4,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the members a chat fake reads, after review, #363).
 package com.polysocial.model.group
 
+import com.polysocial.model.chat.FakeHiddenChatStore
+import com.polysocial.model.chat.hiddenGroupChatId
 import com.polysocial.model.event.isReadableEventId
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
@@ -35,7 +37,8 @@ import kotlinx.coroutines.flow.map
  * next collections, so a ViewModel test can't simulate an account change with a running one.
  *
  * A `FakeMessageRepository` doesn't know these groups' members unless its `membersOf` reads them
- * from [memberUidsOf].
+ * from [memberUidsOf], and its group chat markers aren't deleted by [leaveGroup] unless
+ * [hiddenGroupChats] is wired to its own.
  *
  * @property currentUid the signed-in student, or null when nobody is signed in.
  */
@@ -60,6 +63,13 @@ class FakeGroupRepository(var currentUid: String? = "test-student") : GroupRepos
     NETWORK,
     UNEXPECTED,
   }
+
+  /**
+   * The group chat markers [leaveGroup] deletes the leaver's from, as the real leave does (#441):
+   * wire it to a `FakeMessageRepository`'s, `groups.hiddenGroupChats = messages.hiddenGroupChats`.
+   * Null (the default) deletes none.
+   */
+  var hiddenGroupChats: FakeHiddenChatStore? = null
 
   /** The stored groups, by event ID, oldest first. */
   private val groups = MutableStateFlow<Map<String, List<Group>>>(emptyMap())
@@ -188,12 +198,11 @@ class FakeGroupRepository(var currentUid: String? = "test-student") : GroupRepos
           group == null || (eventId !in readableEventIds && uid !in group.memberUids) ->
               GroupWriteResult.NotFound
           uid !in group.memberUids -> GroupWriteResult.Success(groupId)
-          group.memberUids == listOf(uid) -> {
-            store(eventId, groupsOf(eventId) - group)
-            GroupWriteResult.Success(groupId)
-          }
           else -> {
-            replace(eventId, group.copy(memberUids = group.memberUids - uid))
+            if (group.memberUids == listOf(uid)) store(eventId, groupsOf(eventId) - group)
+            else replace(eventId, group.copy(memberUids = group.memberUids - uid))
+            // Without reading it, and skipped without a marker ID, as in Firestore.
+            hiddenGroupChatId(eventId, groupId)?.let { hiddenGroupChats?.delete(uid, it) }
             GroupWriteResult.Success(groupId)
           }
         }
