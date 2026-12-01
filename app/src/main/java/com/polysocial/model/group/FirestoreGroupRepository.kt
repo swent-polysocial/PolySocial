@@ -14,6 +14,8 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Transaction
 import com.polysocial.model.auth.AuthRepository
+import com.polysocial.model.chat.hiddenGroupChatId
+import com.polysocial.model.chat.hiddenGroupChats
 import com.polysocial.model.event.EVENTS_COLLECTION
 import com.polysocial.model.event.isReadableEventId
 import com.polysocial.model.network.NetworkMonitor
@@ -202,6 +204,11 @@ class FirestoreGroupRepository(
    * deleted only if it exists: the rules deny deleting a missing one. The rules let a member read
    * their group even once they can no longer read the event, so they can still leave it; anyone
    * else's read is then denied, which is [GroupWriteResult.NotFound].
+   *
+   * The same transaction deletes the student's group chat marker (#441) under [hiddenGroupChatId],
+   * without reading it: its rules accept the delete once the student is out of the group after the
+   * write, whether or not it exists. With no marker ID, the delete is skipped, as the contract
+   * says.
    */
   override suspend fun leaveGroup(eventId: String, groupId: String): GroupWriteResult =
       write(eventId, groupId) { transaction, uid, firstReadDone ->
@@ -219,6 +226,9 @@ class FirestoreGroupRepository(
             if (remaining.isEmpty()) transaction.delete(reference)
             else transaction.update(reference, mapOf(MEMBER_UIDS to remaining))
             if (hasMarker) transaction.delete(marker)
+            hiddenGroupChatId(eventId, groupId)?.let {
+              transaction.delete(db.hiddenGroupChats(uid).document(it))
+            }
             GroupWriteResult.Success(groupId)
           }
         }

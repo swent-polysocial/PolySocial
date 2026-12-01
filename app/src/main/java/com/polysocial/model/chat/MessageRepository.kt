@@ -218,7 +218,8 @@ interface MessageRepository {
    * `users/{uid}/hiddenGroupChats`, which only they can read, so the other members never learn of a
    * marker. A group chat is off their Chats list while [isChatHidden], with no friendship, says so;
    * its marker stays when the chat comes back with a new message, until the next [hideGroupChat]
-   * moves it forward.
+   * moves it forward or the student leaves the group: `GroupRepository.leaveGroup` deletes it, so a
+   * rejoined group's chat is listed again at once.
    *
    * The flow emits and ends like [OneToOneChatRepository.observeHiddenChats], with the same
    * results: [HiddenChatsResult.Loading], then on every change, including from the offline cache
