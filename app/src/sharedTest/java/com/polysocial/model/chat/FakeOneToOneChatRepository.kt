@@ -223,20 +223,20 @@ class FakeOneToOneChatRepository(var currentUid: String? = "test-student") :
    */
   var hiddenChatsReadFailure: FakeMessageRepository.ReadFailure? = null
 
-  /** Each student's delete-for-me markers' `hiddenUpTo`, by pair ID, by the student's UID. */
-  private val hiddenChats = MutableStateFlow<Map<String, Map<String, Instant>>>(emptyMap())
+  /** Each student's delete-for-me markers, by pair ID. */
+  private val hiddenChats = FakeHiddenChatStore()
 
   /**
    * Stores the marker of the student [uid] on the chat [pairId] directly with [upTo], replacing a
    * stored one, like their other device's write.
    */
   fun seedHiddenChat(pairId: String, upTo: Instant, uid: String = checkNotNull(currentUid)) {
-    hiddenChats.value += uid to (hiddenChats.value[uid].orEmpty() + (pairId to upTo))
+    hiddenChats.store(uid, pairId, upTo)
   }
 
   /** The `hiddenUpTo` of the student [uid]'s marker on the chat [pairId], or null without one. */
   fun hiddenUpToOf(pairId: String, uid: String = checkNotNull(currentUid)): Instant? =
-      hiddenChats.value[uid]?.get(pairId)
+      hiddenChats.hiddenUpToOf(uid, pairId)
 
   /** Only the signed-in student's markers, as the Security Rules let them read only their own. */
   override fun observeHiddenChats(): Flow<HiddenChatsResult> = flow {
@@ -253,8 +253,8 @@ class FakeOneToOneChatRepository(var currentUid: String? = "test-student") :
       uid == null -> emit(HiddenChatsResult.UnexpectedError)
       else ->
           emitAll(
-              combine(hiddenChats, fromCache) { stored, cached ->
-                    HiddenChatsResult.Success(stored[uid].orEmpty(), cached)
+              combine(hiddenChats.observe(uid), fromCache) { stored, cached ->
+                    HiddenChatsResult.Success(stored, cached)
                   }
                   .distinctUntilChanged()
           )
@@ -277,10 +277,6 @@ class FakeOneToOneChatRepository(var currentUid: String? = "test-student") :
     hideFailure?.let {
       return it
     }
-    val stored = hiddenUpToOf(pairId, uid)
-    if (stored != null && stored >= upTo) return HideChatResult.Hidden
-    if (pairId !in chats.value) return HideChatResult.UnexpectedError
-    seedHiddenChat(pairId, upTo, uid)
-    return HideChatResult.Hidden
+    return hiddenChats.hide(uid, pairId, upTo) { pairId in chats.value }
   }
 }
