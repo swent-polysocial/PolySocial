@@ -189,66 +189,21 @@ class FirestoreOneToOneChatRepository(
       db.collection(USERS_COLLECTION).document(uid).collection(HIDDEN_CHATS_COLLECTION)
 
   /**
-   * Listens to the student's whole `users/{uid}/hiddenChats` with [listenToChat], like
+   * Listens to the student's whole `users/{uid}/hiddenChats` with [listenToHiddenChats], like
    * [observeMyChats]; a marker that can't be read is left out.
    */
   override fun observeHiddenChats(): Flow<HiddenChatsResult> =
-      listenToChat(
-          auth,
-          loading = HiddenChatsResult.Loading,
-          offline = HiddenChatsResult.NetworkError,
-          unexpected = HiddenChatsResult.UnexpectedError,
-          query = ::hiddenChats,
-      ) { snapshot, _ ->
-        HiddenChatsResult.Success(
-            snapshot.documents
-                .mapNotNull { marker ->
-                  hiddenUpToFromFirestore(marker.data)?.let { marker.id to it }
-                }
-                .toMap(),
-            snapshot.metadata.isFromCache,
-        )
-      }
+      listenToHiddenChats(auth, ::hiddenChats)
 
   /**
    * Checks the ID and the user, then the connection with [NetworkMonitor], like sending, so a hide
-   * fails offline instead of being queued, then hides in one transaction tried once (see
-   * [hideAttempt]).
-   *
-   * The contract's "for any reason but being offline" is, exactly: an attempt that read the marker
-   * (it set `read`) and failed with a [FirebaseFirestoreException] whose code isn't `UNAVAILABLE`
-   * or `DEADLINE_EXCEEDED` runs once more. Any other exception, the caller's cancellation included,
-   * isn't rerun; nor is an attempt whose read failed (for example denied under a deletion marker).
+   * fails offline instead of being queued, then hides with [hideChatWithMarker]: one transaction
+   * tried once, run once more after a failure following its read.
    */
   override suspend fun hideChat(pairId: String, upTo: Instant): HideChatResult {
     val uid = auth.currentUser()?.uid ?: return HideChatResult.UnexpectedError
     if (!isFriendshipIdOf(pairId, uid)) return HideChatResult.UnexpectedError
     if (!network.isOnline()) return HideChatResult.NetworkError
-    return reportWriteFailures(HideChatResult.NetworkError, HideChatResult.UnexpectedError) {
-      val marker = hiddenChats(uid).document(pairId)
-      // The student's other device moved the marker forward in between, so the rules refused this
-      // one as moving it back (PERMISSION_DENIED): the rerun reads it and writes nothing.
-      rerunOnceAfterRead { read -> hideAttempt(marker, upTo, read) }
-    }
+    return hideChatWithMarker(db, upTo) { hiddenChats(uid).document(pairId) }
   }
-
-  /**
-   * One attempt at hiding up to [upTo], in a transaction tried once: it reads [marker], sets
-   * [read], then sets exactly `hiddenUpTo`, unless the stored marker already holds [upTo] or a
-   * later time.
-   */
-  private suspend fun hideAttempt(
-      marker: DocumentReference,
-      upTo: Instant,
-      read: AtomicBoolean,
-  ): HideChatResult =
-      db.runTransaction(SINGLE_ATTEMPT) { transaction ->
-            val stored = hiddenUpToFromFirestore(transaction.get(marker).data)
-            read.set(true)
-            if (stored == null || stored < upTo) {
-              transaction.set(marker, hiddenChatFirestoreMap(upTo))
-            }
-            HideChatResult.Hidden
-          }
-          .await()
 }
