@@ -1,0 +1,311 @@
+// Contributors: Claude (Opus 5.5, Anthropic) (the album's Storage rules tests, written test-first,
+// #423); Konstantinos Perdikeas (directed, reviewed and owns it).
+
+// The album's files (#423, designed in #421, Architecture Diagram 3.12), against the Storage and
+// Firestore emulators: the Storage rules read the event, the photo document, the caller's
+// users/{uid} and their check-in from Firestore, at most 2 documents per request. Run with
+// `firebase emulators:exec --project demo-polysocial --only firestore,storage` (see the README).
+const { after, before, beforeEach, test } = require("node:test");
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const path = require("node:path");
+const {
+  assertFails,
+  assertSucceeds,
+  initializeTestEnvironment,
+} = require("@firebase/rules-unit-testing");
+const { deleteDoc, doc, setDoc, Timestamp } = require("firebase/firestore");
+
+// A "demo-" project never reaches a real Firebase project.
+const PROJECT_ID = "demo-polysocial";
+
+/** The photo document's uploadId, the folder its files go in. */
+const UPLOAD_ID = "AbCdEfGhIjKlMnOpQr_-09";
+const OTHER_UPLOAD_ID = "ZbCdEfGhIjKlMnOpQr_-09";
+
+const KB = 1024;
+const MB = 1024 * KB;
+
+let env;
+
+before(async () => {
+  env = await initializeTestEnvironment({
+    projectId: PROJECT_ID,
+    firestore: {
+      rules: readFileSync(path.join(__dirname, "../firestore/firestore.rules"), "utf8"),
+    },
+    storage: { rules: readFileSync(path.join(__dirname, "storage.rules"), "utf8") },
+  });
+});
+
+/** An event as the app writes it, organized by [organizer]. */
+function event(organizer, overrides = {}) {
+  return {
+    title: "Study session",
+    isPrivate: false,
+    createdBy: organizer,
+    organizerIds: [organizer],
+    allowedUids: [organizer],
+    isAssociationEvent: false,
+    allowedSections: [],
+    startTime: Timestamp.fromMillis(1_790_000_000_000),
+    ...overrides,
+  };
+}
+
+/** A photo document of [uid] with [status]. */
+function photo(uid, status = "uploading", uploadId = UPLOAD_ID) {
+  return {
+    uploaderId: uid,
+    uploadId,
+    createdAt: Timestamp.fromMillis(1_790_000_000_000),
+    status,
+    expiresAt: Timestamp.fromMillis(1_800_000_000_000),
+  };
+}
+
+/** Writes Firestore [documents] (path → data) with the rules off. */
+async function seedFirestore(documents) {
+  await env.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    for (const [documentPath, data] of Object.entries(documents)) {
+      await setDoc(doc(db, documentPath), data);
+    }
+  });
+}
+
+/** Deletes the Firestore document at [documentPath] with the rules off. */
+async function deleteFirestore(documentPath) {
+  await env.withSecurityRulesDisabled(async (context) => {
+    await deleteDoc(doc(context.firestore(), documentPath));
+  });
+}
+
+/** [bytes] bytes, as an upload's body. */
+function bytesOf(size) {
+  return new Uint8Array(size);
+}
+
+/** The path of [file] of the photo [photoId] at [eventId]. */
+function filePath(eventId, photoId, file = "full.jpg", uploadId = UPLOAD_ID) {
+  return `albums/${eventId}/${photoId}/${uploadId}/${file}`;
+}
+
+/** An UploadTask as a plain promise, for assertSucceeds and assertFails. */
+function settled(task) {
+  return new Promise((resolve, reject) => task.then(resolve, reject));
+}
+
+/** [storage] uploads [size] bytes of [contentType] to [filePath]. */
+function upload(storage, filePathToWrite, size = 10 * KB, contentType = "image/jpeg") {
+  return settled(storage.ref(filePathToWrite).put(bytesOf(size), { contentType }));
+}
+
+/** Stores a file at [filePathToWrite] with the rules off. */
+async function seedFile(filePathToWrite) {
+  await env.withSecurityRulesDisabled(async (context) => {
+    await upload(context.storage(), filePathToWrite);
+  });
+}
+
+/** Storage as [uid] signed in with [email], verified unless [emailVerified] is false. */
+function storageAs(uid, email = "student@epfl.ch", emailVerified = true) {
+  return env.authenticatedContext(uid, { email, email_verified: emailVerified }).storage();
+}
+
+/** Storage as the association account [uid], with its own email. */
+function associationStorage(uid) {
+  return storageAs(uid, "contact@club.org");
+}
+
+// u2 organizes "live", where u1 checked in and u3 only registered; "p" is u2's private event,
+// where u1 checked in; "club" is verifiedClub's association event. u1 is uploading u1_0 at "live".
+beforeEach(async () => {
+  await env.clearFirestore();
+  await env.clearStorage();
+  await seedFirestore({
+    "users/u1": { uid: "u1", accountType: "student" },
+    "users/u2": { uid: "u2", accountType: "student" },
+    "users/u3": { uid: "u3", accountType: "student" },
+    "users/u4": { uid: "u4", accountType: "student" },
+    "users/verifiedClub": {
+      uid: "verifiedClub", accountType: "association", isAssociationVerified: true,
+    },
+    "events/live": event("u2"),
+    "events/live/attendees/u1": { uid: "u1" },
+    "events/live/attendees/u3": { uid: "u3" },
+    "events/live/checkIns/u1": { uid: "u1", method: "location" },
+    "events/live/photos/u1_0": photo("u1"),
+    "events/p": event("u2", { isPrivate: true, allowedUids: ["u2", "u1"] }),
+    "events/p/checkIns/u1": { uid: "u1", method: "location" },
+    "events/club": event("verifiedClub", { isAssociationEvent: true }),
+  });
+  await seedFile(filePath("live", "u2_0"));
+  await seedFile(filePath("live", "u2_0", "thumb.jpg"));
+  await seedFile(filePath("p", "u2_0"));
+  await seedFile(filePath("club", "verifiedClub_0"));
+});
+
+after(async () => {
+  await env.cleanup();
+});
+
+/** [storage] reads the metadata of [filePathToRead], which needs the read rule. */
+function read(storage, filePathToRead) {
+  return storage.ref(filePathToRead).getMetadata();
+}
+
+// -- reading --
+
+test("a checked-in student reads the album's files", async () => {
+  await assertSucceeds(read(storageAs("u1"), filePath("live", "u2_0")));
+  await assertSucceeds(read(storageAs("u1"), filePath("live", "u2_0", "thumb.jpg")));
+  await assertSucceeds(read(storageAs("u1"), filePath("p", "u2_0")));
+});
+
+test("a student organizer reads the album without checking in", async () => {
+  await assertSucceeds(read(storageAs("u2"), filePath("live", "u2_0")));
+});
+
+test("a verified association organizer reads its event's album", async () => {
+  await assertSucceeds(read(associationStorage("verifiedClub"), filePath("club", "verifiedClub_0")));
+});
+
+test("a revoked association organizer can't read its event's album", async () => {
+  await seedFirestore({
+    "users/verifiedClub": {
+      uid: "verifiedClub", accountType: "association", isAssociationVerified: false,
+    },
+  });
+  await assertFails(read(associationStorage("verifiedClub"), filePath("club", "verifiedClub_0")));
+});
+
+test("an organizer whose account was deleted can't read the album", async () => {
+  await deleteFirestore("users/u2");
+  await assertFails(read(storageAs("u2"), filePath("live", "u2_0")));
+});
+
+test("a student whose check-in is gone can't read the album", async () => {
+  await deleteFirestore("events/live/checkIns/u1");
+  await assertFails(read(storageAs("u1"), filePath("live", "u2_0")));
+});
+
+test("a checked-in student removed from a private event can't read its album", async () => {
+  await seedFirestore({ "events/p": event("u2", { isPrivate: true, allowedUids: ["u2"] }) });
+  await assertFails(read(storageAs("u1"), filePath("p", "u2_0")));
+});
+
+test("anyone else can't read the album", async () => {
+  // u3 registered without checking in, u4 never came.
+  await assertFails(read(storageAs("u3"), filePath("live", "u2_0")));
+  await assertFails(read(storageAs("u4"), filePath("live", "u2_0")));
+  await assertFails(read(associationStorage("verifiedClub"), filePath("live", "u2_0")));
+  await assertFails(read(env.unauthenticatedContext().storage(), filePath("live", "u2_0")));
+});
+
+test("reading needs a verified EPFL account, or a verified association", async () => {
+  await assertFails(read(storageAs("u1", "student@epfl.ch", false), filePath("live", "u2_0")));
+  await assertFails(read(storageAs("u1", "someone@gmail.com"), filePath("live", "u2_0")));
+  await assertFails(read(storageAs("u2", "someone@gmail.com"), filePath("live", "u2_0")));
+  await assertFails(read(storageAs("verifiedClub", "club@epfl.ch", false),
+    filePath("club", "verifiedClub_0")));
+});
+
+test("an association organizer listed on a student's event reads only as a verified one", async () => {
+  await seedFirestore({
+    "users/club": { uid: "club", accountType: "association", isAssociationVerified: false },
+    "events/live": event("u2", { organizerIds: ["u2", "club"], allowedUids: ["u2", "club"] }),
+    // A check-in doesn't let an organizer through the students' branch.
+    "events/live/checkIns/club": { uid: "club", method: "location" },
+  });
+  await assertFails(read(storageAs("club", "club@epfl.ch"), filePath("live", "u2_0")));
+});
+
+test("nobody lists an album's files, not even the organizer", async () => {
+  for (const prefix of ["albums/live", "albums/live/u2_0", `albums/live/u2_0/${UPLOAD_ID}`]) {
+    await assertFails(storageAs("u1").ref(prefix).listAll());
+    await assertFails(storageAs("u2").ref(prefix).listAll());
+  }
+});
+
+test("nothing outside the album is readable or writable", async () => {
+  await seedFile("other/file.jpg");
+  await assertFails(read(storageAs("u1"), "other/file.jpg"));
+  await assertFails(upload(storageAs("u1"), "other/new.jpg"));
+  await assertFails(upload(storageAs("u1"), `albums/live/u1_0/${UPLOAD_ID}/sub/full.jpg`));
+});
+
+// -- writing --
+
+test("the uploader writes the thumbnail and the full photo of their uploading photo", async () => {
+  await assertSucceeds(upload(storageAs("u1"), filePath("live", "u1_0", "thumb.jpg"), 100 * KB));
+  await assertSucceeds(upload(storageAs("u1"), filePath("live", "u1_0", "full.jpg"), MB));
+  // Retry writes the same files again.
+  await assertSucceeds(upload(storageAs("u1"), filePath("live", "u1_0", "full.jpg")));
+});
+
+test("a verified association organizer writes its own photo's files", async () => {
+  await seedFirestore({ "events/club/photos/verifiedClub_1": photo("verifiedClub") });
+  await assertSucceeds(upload(associationStorage("verifiedClub"),
+    filePath("club", "verifiedClub_1")));
+});
+
+test("files go only under the photo document's own uploadId", async () => {
+  await assertFails(upload(storageAs("u1"),
+    filePath("live", "u1_0", "full.jpg", OTHER_UPLOAD_ID)));
+});
+
+test("a ready photo's files can't be written again", async () => {
+  await seedFirestore({ "events/live/photos/u1_0": photo("u1", "ready") });
+  await assertFails(upload(storageAs("u1"), filePath("live", "u1_0")));
+});
+
+test("nobody writes another student's photo, or one with no document", async () => {
+  await assertFails(upload(storageAs("u2"), filePath("live", "u1_0")));
+  await assertFails(upload(storageAs("u1"), filePath("live", "u1_1")));
+});
+
+test("a deleted account can't write its photo's files", async () => {
+  await deleteFirestore("users/u1");
+  await assertFails(upload(storageAs("u1"), filePath("live", "u1_0")));
+});
+
+test("writing needs a verified EPFL account, or a verified association", async () => {
+  await assertFails(upload(storageAs("u1", "student@epfl.ch", false), filePath("live", "u1_0")));
+  await assertFails(upload(storageAs("u1", "someone@gmail.com"), filePath("live", "u1_0")));
+  await assertFails(upload(env.unauthenticatedContext().storage(), filePath("live", "u1_0")));
+  await seedFirestore({
+    "users/verifiedClub": {
+      uid: "verifiedClub", accountType: "association", isAssociationVerified: false,
+    },
+    "events/club/photos/verifiedClub_1": photo("verifiedClub"),
+  });
+  await assertFails(upload(associationStorage("verifiedClub"), filePath("club", "verifiedClub_1")));
+});
+
+test("only full.jpg and thumb.jpg, as JPEG", async () => {
+  for (const file of ["photo.jpg", "full.png", "thumb.jpeg", "full.jpg.exe"]) {
+    await assertFails(upload(storageAs("u1"), filePath("live", "u1_0", file)));
+  }
+  await assertFails(upload(storageAs("u1"), filePath("live", "u1_0"), 10 * KB, "image/png"));
+  await assertFails(upload(storageAs("u1"), filePath("live", "u1_0"), 10 * KB, "text/html"));
+});
+
+test("the full photo is at most 1 MB and the thumbnail at most 100 KB", async () => {
+  await assertFails(upload(storageAs("u1"), filePath("live", "u1_0", "full.jpg"), MB + 1));
+  await assertFails(upload(storageAs("u1"), filePath("live", "u1_0", "thumb.jpg"), 100 * KB + 1));
+});
+
+test("no client deletes a file, not even its uploader", async () => {
+  await seedFile(filePath("live", "u1_0"));
+  await assertFails(storageAs("u1").ref(filePath("live", "u1_0")).delete());
+  await assertFails(storageAs("u2").ref(filePath("live", "u1_0")).delete());
+});
+
+test("the seeded files are really there, so the denied reads are the rules'", async () => {
+  let metadata;
+  await env.withSecurityRulesDisabled(async (context) => {
+    metadata = await read(context.storage(), filePath("live", "u2_0"));
+  });
+  assert.equal(metadata.contentType, "image/jpeg");
+});

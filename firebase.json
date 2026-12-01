@@ -3,6 +3,9 @@
     "rules": "firebase/firestore/firestore.rules",
     "indexes": "firebase/firestore/firestore.indexes.json"
   },
+  "storage": {
+    "rules": "firebase/storage/storage.rules"
+  },
   "functions": [
     {
       "source": "firebase/functions",
@@ -20,6 +23,9 @@
     },
     "functions": {
       "port": 5001
+    },
+    "storage": {
+      "port": 9199
     },
     "ui": {
       "enabled": true
