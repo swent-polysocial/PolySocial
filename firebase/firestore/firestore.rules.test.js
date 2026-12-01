@@ -7980,6 +7980,34 @@ test("a photo only goes from uploading to ready, and nothing else changes", asyn
   }
 });
 
+test("a photo left uploading can't be marked ready outside the circle or the window", async () => {
+  const times = live();
+  await seedAlbumEvent("p", times, { isPrivate: true, allowedUids: ["u2", "u1"] });
+  await seedPhoto("p");
+  await seedEvent("p", eventBy("u2", { ...times, isPrivate: true, allowedUids: ["u2"] }));
+  await assertFails(updateDoc(doc(studentDb("u1"), photoPath("p")), { status: "ready" }));
+  await seedAlbumEvent("live", times);
+  await seedPhoto("live");
+  await deleteCheckIn("live", "u1");
+  await assertFails(updateDoc(doc(studentDb("u1"), photoPath("live")), { status: "ready" }));
+  const day = 24 * 60;
+  const closed = { startTime: minutesFromNow(-7 * day - 60), endTime: minutesFromNow(-7 * day - 2) };
+  await seedAlbumEvent("closed", closed);
+  await seedPhoto("closed");
+  await assertFails(updateDoc(doc(studentDb("u1"), photoPath("closed")), { status: "ready" }));
+  assert.equal((await storedPhoto("closed")).status, "uploading");
+});
+
+test("an association with an @epfl.ch email can't add a photo through a check-in", async () => {
+  const times = live();
+  await seedAlbumEvent("live", times);
+  await seedUser("epflClub", { accountType: "association", isAssociationVerified: true });
+  await seedCheckIn("live", "epflClub", times);
+  await assertFails(addPhoto(epflAssociationDb("epflClub"), "live", "epflClub_0",
+    newPhoto("epflClub", times)));
+  await assertFails(listAlbum(epflAssociationDb("epflClub"), "live"));
+});
+
 test("a deleted account or an unverified email can't mark a photo ready", async () => {
   await seedAlbumEvent();
   await seedPhoto("live");

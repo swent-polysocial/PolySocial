@@ -808,8 +808,9 @@ service cloud.firestore {
       // base64url `uploadId` (the file path's folder, new for each upload), the server's
       // `createdAt`, `status` `uploading` and `expiresAt`, the window's end + 30 days, which a
       // TTL policy deletes with the check-ins. The uploader then sets `status` to `ready`, its
-      // only change, and only the uploader deletes it, even once out of the circle. Nothing is
-      // written under a deletion marker. One rule per operation, so reporting, hiding and a rate
+      // only change, still in the circle and the window, so a photo left `uploading` can't appear
+      // later. Only the uploader deletes it, even once out of the circle. Nothing is created or
+      // marked ready under a deletion marker. One rule per operation, so reporting, hiding and a rate
       // limit (#376) can join one without a rewrite.
       match /photos/{photoId} {
         function inCircle() {
@@ -834,12 +835,17 @@ service cloud.firestore {
           return hasVerifiedEmail() && resource.data.uploaderId == request.auth.uid;
         }
 
+        // From 30 minutes before the start to 7 days after the check-in window.
+        function inAddingWindow() {
+          return request.time >= get(event()).data.startTime - duration.value(30, 'm')
+              && request.time < checkInWindowEnd() + duration.value(7, 'd');
+        }
+
         allow get, list: if canUseAlbum();
 
         allow create: if canUseAlbum()
             && isOwnSlot()
-            && request.time >= get(event()).data.startTime - duration.value(30, 'm')
-            && request.time < checkInWindowEnd() + duration.value(7, 'd')
+            && inAddingWindow()
             && request.resource.data.keys().hasOnly(
                 ['uploaderId', 'uploadId', 'createdAt', 'status', 'expiresAt'])
             && request.resource.data.uploaderId == request.auth.uid
@@ -850,7 +856,8 @@ service cloud.firestore {
             && request.resource.data.expiresAt == checkInWindowEnd() + duration.value(30, 'd');
 
         allow update: if isUploader()
-            && !isDeletedAccount(request.auth.uid)
+            && canUseAlbum()
+            && inAddingWindow()
             && resource.data.status == 'uploading'
             && request.resource.data.status == 'ready'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
