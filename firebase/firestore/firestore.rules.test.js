@@ -16,6 +16,7 @@ const { after, before, beforeEach, test } = require("node:test");
 // Contributors: OpenAI Codex (deleted-token membership creation/join regression, #241).
 // Contributors: Claude Opus 5.5 (friend requests involving an association, written test-first from the #416 review); Konstantinos Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (fixed client times in the friendship tests, #522).
+// Contributors: Claude (Opus 5.5, Anthropic) (the album's photo document tests, written test-first, #423); Konstantinos Perdikeas (directed, reviewed and owns it).
 const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const path = require("node:path");
@@ -8101,4 +8102,352 @@ test("a QR check-in can't carry coordinates or anything else", async () => {
   await seedCode("live", times);
   await assertFails(checkInAs(studentDb("u1"), "live", "u1",
     locationCheckIn("u1", times, { method: "qr", token: TOKEN_A, latitude: 46.5 })));
+});
+
+// ---- events/{eventId}/photos/{photoId} (#423, designed in #421) ----
+// The album's photo documents (Architecture Diagram 3.12). The people who were there see and add
+// photos: the event's organizers (a student, or a still verified association) and the students
+// who checked in and can still read the event. A photo is created first, `uploading`, by its
+// uploader, in one of their 10 slots (`<uid>_0` to `<uid>_9`), from 30 minutes before the start
+// to 7 days after the check-in window, with exactly uploaderId, a 22-character uploadId, the
+// server's createdAt, status and the expiresAt the rules compute (the window's end + 30 days).
+// Its only update is `uploading` to `ready`, by its uploader; only its uploader deletes it.
+// Nothing is written under a deletion marker. Times are relative to now, as for the check-ins.
+
+/** A valid uploadId: 22 base64url characters, as the app draws for each upload. */
+const UPLOAD_ID = "AbCdEfGhIjKlMnOpQr_-09";
+
+/** [uid]'s photo document path in slot [slot] of [eventId]. */
+function photoPath(eventId, uid = "u1", slot = 0) {
+  return `events/${eventId}/photos/${uid}_${slot}`;
+}
+
+/** A new photo document as the app writes it for an event [times]. */
+function newPhoto(uid, times, overrides = {}) {
+  return {
+    uploaderId: uid,
+    uploadId: UPLOAD_ID,
+    createdAt: serverTimestamp(),
+    status: "uploading",
+    expiresAt: expiresAtFor(times),
+    ...overrides,
+  };
+}
+
+/**
+ * u2's event [id] with [times], where u1 checked in and u3 only registered (rules off). With
+ * [overrides], for a private event for example.
+ */
+async function seedAlbumEvent(id = "live", times = live(), overrides = {}) {
+  await seedCheckInEvent(id, times, ["u1", "u3"], overrides);
+  await seedCheckIn(id, "u1", times);
+}
+
+/** [club]'s association event [id] with [times] (rules off). */
+async function seedClubAlbumEvent(club, id = "club", times = live()) {
+  await seedEvent(id, eventBy(club, { ...times, isAssociationEvent: true }));
+}
+
+/** Stores [uid]'s photo in [slot] of [eventId] with [status] (rules off). */
+async function seedPhoto(eventId, uid = "u1", status = "uploading", slot = 0) {
+  await env.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), photoPath(eventId, uid, slot)), {
+      uploaderId: uid,
+      uploadId: UPLOAD_ID,
+      createdAt: Timestamp.fromMillis(1_790_000_000_000),
+      status,
+      expiresAt: Timestamp.fromMillis(1_800_000_000_000),
+    });
+  });
+}
+
+/** The stored photo in [slot] of [uid] at [eventId], read with the rules off, or undefined. */
+async function storedPhoto(eventId, uid = "u1", slot = 0) {
+  let data;
+  await env.withSecurityRulesDisabled(async (context) => {
+    data = (await getDoc(doc(context.firestore(), photoPath(eventId, uid, slot)))).data();
+  });
+  return data;
+}
+
+/** [db] adds [data] as the photo in [photoId] of [eventId]. */
+function addPhoto(db, eventId, photoId, data) {
+  return setDoc(doc(db, `events/${eventId}/photos/${photoId}`), data);
+}
+
+/** [db] lists [eventId]'s album, as the app's listener does. */
+function listAlbum(db, eventId) {
+  return getDocs(collection(db, `events/${eventId}/photos`));
+}
+
+/** Deletes [uid]'s check-in at [eventId] (rules off). */
+async function deleteCheckIn(eventId, uid) {
+  await env.withSecurityRulesDisabled(async (context) => {
+    await deleteDoc(doc(context.firestore(), checkInPath(eventId, uid)));
+  });
+}
+
+// -- adding a photo --
+
+test("a checked-in student adds a photo in their first and last slots", async () => {
+  const times = live();
+  await seedAlbumEvent("live", times);
+  await assertSucceeds(addPhoto(studentDb("u1"), "live", "u1_0", newPhoto("u1", times)));
+  await assertSucceeds(addPhoto(studentDb("u1"), "live", "u1_9", newPhoto("u1", times)));
+  const stored = await storedPhoto("live");
+  assert.equal(stored.status, "uploading");
+  assert.ok(stored.createdAt instanceof Timestamp);
+});
+
+test("a student organizer adds a photo without checking in", async () => {
+  const times = live();
+  await seedAlbumEvent("live", times);
+  await assertSucceeds(addPhoto(studentDb("u2"), "live", "u2_0", newPhoto("u2", times)));
+});
+
+test("a verified association organizer adds a photo to its event", async () => {
+  const times = live();
+  await seedClubAlbumEvent("verifiedClub", "club", times);
+  await assertSucceeds(addPhoto(associationDb("verifiedClub"), "club", "verifiedClub_0",
+    newPhoto("verifiedClub", times)));
+});
+
+test("an unverified or revoked association organizer can't add a photo", async () => {
+  const times = live();
+  await seedClubAlbumEvent("club", "club", times);
+  await assertFails(addPhoto(associationDb("club"), "club", "club_0", newPhoto("club", times)));
+  await seedClubAlbumEvent("verifiedClub", "revoked", times);
+  await seedUser("verifiedClub", { accountType: "association", isAssociationVerified: false });
+  await assertFails(addPhoto(associationDb("verifiedClub"), "revoked", "verifiedClub_0",
+    newPhoto("verifiedClub", times)));
+});
+
+test("a student who registered but didn't check in can't add a photo", async () => {
+  const times = live();
+  await seedAlbumEvent("live", times);
+  await assertFails(addPhoto(studentDb("u3"), "live", "u3_0", newPhoto("u3", times)));
+});
+
+test("a checked-in student removed from a private event can't add a photo", async () => {
+  const times = live();
+  await seedAlbumEvent("p", times, { isPrivate: true, allowedUids: ["u2", "u1"] });
+  await assertSucceeds(addPhoto(studentDb("u1"), "p", "u1_0", newPhoto("u1", times)));
+  await seedEvent("p", eventBy("u2", { ...times, isPrivate: true, allowedUids: ["u2"] }));
+  await assertFails(addPhoto(studentDb("u1"), "p", "u1_1", newPhoto("u1", times)));
+});
+
+test("a deleted account can't add a photo, even checked in or organizing", async () => {
+  const times = live();
+  await seedAlbumEvent("live", times);
+  await seedDeletedAccount("u1");
+  await seedDeletedAccount("u2");
+  await assertFails(addPhoto(studentDb("u1"), "live", "u1_0", newPhoto("u1", times)));
+  await assertFails(addPhoto(studentDb("u2"), "live", "u2_0", newPhoto("u2", times)));
+  assert.equal(await storedPhoto("live"), undefined);
+});
+
+test("a photo needs a verified EPFL account", async () => {
+  const times = live();
+  await seedAlbumEvent("live", times);
+  for (const db of [
+    firestoreAs("student@epfl.ch", false, "u1"),
+    firestoreAs("someone@gmail.com", true, "u1"),
+    env.unauthenticatedContext().firestore(),
+  ]) {
+    await assertFails(addPhoto(db, "live", "u1_0", newPhoto("u1", times)));
+  }
+});
+
+test("a photo can't be added to an event that doesn't exist", async () => {
+  const times = live();
+  await seedCheckIn("gone", "u1", times);
+  await assertFails(addPhoto(studentDb("u1"), "gone", "u1_0", newPhoto("u1", times)));
+});
+
+test("a photo goes only in one of the uploader's 10 slots", async () => {
+  const times = live();
+  await seedAlbumEvent("live", times);
+  for (const photoId of ["u1_10", "u1_a", "u1_", "u1", "u1-0", "xu1_0", "u1_0x", "u2_0", "u3_0"]) {
+    await assertFails(addPhoto(studentDb("u1"), "live", photoId, newPhoto("u1", times)));
+  }
+});
+
+test("a photo's uploaderId is its uploader", async () => {
+  const times = live();
+  await seedAlbumEvent("live", times);
+  await assertFails(addPhoto(studentDb("u1"), "live", "u1_0", newPhoto("u2", times)));
+  await assertFails(addPhoto(studentDb("u2"), "live", "u1_0", newPhoto("u1", times)));
+});
+
+test("a photo's uploadId is 22 base64url characters", async () => {
+  const times = live();
+  await seedAlbumEvent("live", times);
+  for (const uploadId of [
+    UPLOAD_ID.slice(1), `${UPLOAD_ID}A`, `${UPLOAD_ID.slice(1)}/`, `${UPLOAD_ID.slice(1)}=`,
+    "", 22, null,
+  ]) {
+    await assertFails(addPhoto(studentDb("u1"), "live", "u1_0",
+      newPhoto("u1", times, { uploadId })));
+  }
+});
+
+test("a new photo has the server's time, status uploading and the computed expiresAt", async () => {
+  const times = live();
+  await seedAlbumEvent("live", times);
+  for (const overrides of [
+    { createdAt: Timestamp.now() },
+    { status: "ready" },
+    { expiresAt: plusMillis(expiresAtFor(times), 1) },
+    { expiresAt: plusMillis(expiresAtFor(times), -1) },
+  ]) {
+    await assertFails(addPhoto(studentDb("u1"), "live", "u1_0", newPhoto("u1", times, overrides)));
+  }
+});
+
+test("a new photo has exactly the album's fields", async () => {
+  const times = live();
+  await seedAlbumEvent("live", times);
+  await assertFails(addPhoto(studentDb("u1"), "live", "u1_0",
+    newPhoto("u1", times, { storagePath: "albums/other/u1_0/x/full.jpg" })));
+  for (const field of ["uploaderId", "uploadId", "createdAt", "status", "expiresAt"]) {
+    const data = newPhoto("u1", times);
+    delete data[field];
+    await assertFails(addPhoto(studentDb("u1"), "live", "u1_0", data));
+  }
+});
+
+test("adding opens 30 minutes before the start", async () => {
+  const opening = { startTime: minutesFromNow(29), endTime: minutesFromNow(120) };
+  await seedAlbumEvent("opening", opening);
+  await assertSucceeds(addPhoto(studentDb("u2"), "opening", "u2_0", newPhoto("u2", opening)));
+  const early = { startTime: minutesFromNow(32), endTime: minutesFromNow(120) };
+  await seedAlbumEvent("early", early);
+  await assertFails(addPhoto(studentDb("u2"), "early", "u2_0", newPhoto("u2", early)));
+  await assertFails(addPhoto(studentDb("u1"), "early", "u1_0", newPhoto("u1", early)));
+});
+
+test("adding closes 7 days after the check-in window", async () => {
+  const day = 24 * 60;
+  const open = { startTime: minutesFromNow(-7 * day - 60), endTime: minutesFromNow(-7 * day + 2) };
+  await seedAlbumEvent("open", open);
+  await assertSucceeds(addPhoto(studentDb("u1"), "open", "u1_0", newPhoto("u1", open)));
+  const closed = { startTime: minutesFromNow(-7 * day - 60), endTime: minutesFromNow(-7 * day - 2) };
+  await seedAlbumEvent("closed", closed);
+  await assertFails(addPhoto(studentDb("u1"), "closed", "u1_0", newPhoto("u1", closed)));
+  await assertFails(addPhoto(studentDb("u2"), "closed", "u2_0", newPhoto("u2", closed)));
+});
+
+test("without an end time, adding closes 7 days after start + 3 h, and expires 30 days after it", async () => {
+  const day = 24 * 60;
+  const open = { startTime: minutesFromNow(-7 * day - 178), endTime: null };
+  await seedAlbumEvent("open", open);
+  await assertSucceeds(addPhoto(studentDb("u1"), "open", "u1_0", newPhoto("u1", open)));
+  assert.deepEqual((await storedPhoto("open")).expiresAt, expiresAtFor(open));
+  const closed = { startTime: minutesFromNow(-7 * day - 182), endTime: null };
+  await seedAlbumEvent("closed", closed);
+  await assertFails(addPhoto(studentDb("u1"), "closed", "u1_0", newPhoto("u1", closed)));
+});
+
+// -- marking a photo ready --
+
+test("the uploader marks their photo ready", async () => {
+  await seedAlbumEvent();
+  await seedPhoto("live");
+  await assertSucceeds(updateDoc(doc(studentDb("u1"), photoPath("live")), { status: "ready" }));
+  assert.equal((await storedPhoto("live")).status, "ready");
+});
+
+test("nobody else marks a photo ready", async () => {
+  await seedAlbumEvent();
+  await seedPhoto("live");
+  for (const uid of ["u2", "u3"]) {
+    await assertFails(updateDoc(doc(studentDb(uid), photoPath("live")), { status: "ready" }));
+  }
+});
+
+test("a photo only goes from uploading to ready, and nothing else changes", async () => {
+  await seedAlbumEvent();
+  await seedPhoto("live", "u1", "ready");
+  const db = studentDb("u1");
+  await assertFails(updateDoc(doc(db, photoPath("live")), { status: "uploading" }));
+  await assertFails(updateDoc(doc(db, photoPath("live")), { status: "ready" }));
+  await seedPhoto("live", "u1", "uploading", 1);
+  for (const change of [
+    { status: "hidden" },
+    { status: "ready", uploadId: "ZbCdEfGhIjKlMnOpQr_-09" },
+    { status: "ready", expiresAt: Timestamp.fromMillis(1_900_000_000_000) },
+    { status: "ready", uploaderId: "u2" },
+    { status: "ready", hidden: false },
+    { uploadId: "ZbCdEfGhIjKlMnOpQr_-09" },
+  ]) {
+    await assertFails(updateDoc(doc(db, photoPath("live", "u1", 1)), change));
+  }
+});
+
+test("a deleted account or an unverified email can't mark a photo ready", async () => {
+  await seedAlbumEvent();
+  await seedPhoto("live");
+  await assertFails(updateDoc(doc(firestoreAs("student@epfl.ch", false, "u1"), photoPath("live")),
+    { status: "ready" }));
+  await seedDeletedAccount("u1");
+  await assertFails(updateDoc(doc(studentDb("u1"), photoPath("live")), { status: "ready" }));
+});
+
+// -- deleting a photo --
+
+test("the uploader deletes their photo, even after leaving the circle", async () => {
+  await seedAlbumEvent();
+  await seedPhoto("live", "u1", "ready");
+  await seedPhoto("live", "u1", "ready", 1);
+  await assertSucceeds(deleteDoc(doc(studentDb("u1"), photoPath("live"))));
+  await deleteCheckIn("live", "u1");
+  await assertSucceeds(deleteDoc(doc(studentDb("u1"), photoPath("live", "u1", 1))));
+  assert.equal(await storedPhoto("live"), undefined);
+});
+
+test("nobody else deletes a photo, not even an organizer", async () => {
+  await seedAlbumEvent();
+  await seedPhoto("live", "u1", "ready");
+  for (const db of [studentDb("u2"), studentDb("u3"), firestoreAs("student@epfl.ch", false, "u1")]) {
+    await assertFails(deleteDoc(doc(db, photoPath("live"))));
+  }
+  assert.notEqual(await storedPhoto("live"), undefined);
+});
+
+// -- reading the album --
+
+test("a checked-in student and the organizers read the album", async () => {
+  await seedAlbumEvent();
+  await seedPhoto("live", "u1", "ready");
+  for (const uid of ["u1", "u2"]) {
+    await assertSucceeds(listAlbum(studentDb(uid), "live"));
+    await assertSucceeds(getDoc(doc(studentDb(uid), photoPath("live"))));
+  }
+  await seedClubAlbumEvent("verifiedClub");
+  await assertSucceeds(listAlbum(associationDb("verifiedClub"), "club"));
+});
+
+test("outside the circle, the album can't be read", async () => {
+  await seedAlbumEvent("p", live(), { isPrivate: true, allowedUids: ["u2", "u3"] });
+  await seedPhoto("p", "u2", "ready");
+  // u1 checked in but was removed from the private event, u3 only registered, u4 never came.
+  for (const uid of ["u1", "u3", "u4"]) {
+    await assertFails(listAlbum(studentDb(uid), "p"));
+    await assertFails(getDoc(doc(studentDb(uid), photoPath("p", "u2"))));
+  }
+  await assertFails(listAlbum(firestoreAs("student@epfl.ch", false, "u2"), "p"));
+  await assertFails(listAlbum(env.unauthenticatedContext().firestore(), "p"));
+  await seedClubAlbumEvent("club");
+  await assertFails(listAlbum(associationDb("club"), "club"));
+});
+
+test("a student whose check-in is gone, or a deleted account, can't read the album", async () => {
+  await seedAlbumEvent();
+  await seedCheckIn("live", "u3");
+  await deleteCheckIn("live", "u3");
+  await assertFails(listAlbum(studentDb("u3"), "live"));
+  await seedDeletedAccount("u1");
+  await seedDeletedAccount("u2");
+  await assertFails(listAlbum(studentDb("u1"), "live"));
+  await assertFails(listAlbum(studentDb("u2"), "live"));
 });
