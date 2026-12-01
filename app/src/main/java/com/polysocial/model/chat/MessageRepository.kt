@@ -6,6 +6,7 @@
 // #439).
 package com.polysocial.model.chat
 
+import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 
 /** What [MessageRepository.observeMessages] and [OneToOneChatRepository.observeMessages] emit. */
@@ -120,6 +121,11 @@ sealed interface UnsendMessageResult {
  * reach messages. The Security Rules enforce it, so a non-member's read, send or unsend fails with
  * an `UnexpectedError`.
  *
+ * It also stores the student's delete-for-me markers on their group chats (#441), in their own
+ * `users/{uid}/hiddenGroupChats`: [observeHiddenGroupChats] and [hideGroupChat], the group chats'
+ * counterparts of the one-to-one chats' ([OneToOneChatRepository.observeHiddenChats]), as
+ * [unsendMessage] is of [OneToOneChatRepository.unsendMessage].
+ *
  * All callers compile with the app, so the default argument needs only the interface's JVM
  * implementation.
  */
@@ -204,4 +210,47 @@ interface MessageRepository {
       groupId: String,
       messageId: String,
   ): UnsendMessageResult
+
+  /**
+   * Observes the signed-in student's delete-for-me markers on their group chats (#441, Architecture
+   * Diagram 3.8): the `hiddenUpTo` of each group chat they deleted for themselves
+   * ([hideGroupChat]), by its [hiddenGroupChatId], `{eventId}~{groupId}`. One listener on their own
+   * `users/{uid}/hiddenGroupChats`, which only they can read, so the other members never learn of a
+   * marker. A group chat is off their Chats list while [isChatHidden], with no friendship, says so;
+   * its marker stays when the chat comes back with a new message, until the next [hideGroupChat]
+   * moves it forward.
+   *
+   * The flow emits and ends like [OneToOneChatRepository.observeHiddenChats], with the same
+   * results: [HiddenChatsResult.Loading], then on every change, including from the offline cache
+   * and when only `fromCache` changes; it ends after a [HiddenChatsResult.NetworkError] or
+   * [HiddenChatsResult.UnexpectedError], which is always delivered. Cancelling the collection stops
+   * listening. The user is read when collection starts.
+   */
+  fun observeHiddenGroupChats(): Flow<HiddenChatsResult>
+
+  /**
+   * Deletes the chat of the group [groupId] of the event [eventId] for the signed-in student only
+   * (#441): stores their marker `users/{uid}/hiddenGroupChats/{eventId}~{groupId}` with exactly
+   * `hiddenUpTo`, [upTo]: the `createdAt` of the latest message the chat's row showed or, for a
+   * group chat without a message, the group's `createdAt`, so its first message brings it back. The
+   * group, its messages and the other members' lists don't change.
+   *
+   * The IDs and the signed-in user are checked first ([HideChatResult.UnexpectedError]: the IDs
+   * must give a marker ID, see [hiddenGroupChatId]), then the connection
+   * ([HideChatResult.NetworkError] offline, never queued).
+   *
+   * Then one transaction, tried once, reads the stored marker: one already at [upTo] or later (the
+   * student's other device hid the chat from a newer row, or a retry after a lost answer) is
+   * [HideChatResult.Hidden] without a write, so the marker only moves forward; otherwise it sets
+   * exactly `hiddenUpTo`. The Security Rules accept that write only for a group that exists and
+   * lists the student, and a time no later than the server's, so anything else (a group they left,
+   * or an association or a deleted account) is [HideChatResult.UnexpectedError] and nothing is
+   * written.
+   *
+   * An attempt that read the marker and then failed for any reason but being offline runs once
+   * more, as for [OneToOneChatRepository.hideChat]: the student's other device may have moved the
+   * marker forward in between, which the rules refuse as moving it back, and the rerun reads the
+   * newer time and writes nothing ([HideChatResult.Hidden]).
+   */
+  suspend fun hideGroupChat(eventId: String, groupId: String, upTo: Instant): HideChatResult
 }

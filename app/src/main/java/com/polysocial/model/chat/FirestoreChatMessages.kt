@@ -203,10 +203,10 @@ internal suspend fun <T> rerunOnceAfterRead(attempt: suspend (read: AtomicBoolea
 }
 
 /**
- * [listenToChat] for a student's delete-for-me markers (#437): one listener on the whole collection
- * [markers] gives for the signed-in student's UID, with each readable marker's `hiddenUpTo` by its
- * document ID. A marker that can't be read (see [hiddenUpToFromFirestore]) is left out, so its chat
- * stays listed.
+ * [listenToChat] for a student's delete-for-me markers, of one-to-one chats (#437) or group chats
+ * (#441): one listener on the whole collection [markers] gives for the signed-in student's UID,
+ * with each readable marker's `hiddenUpTo` by its document ID. A marker that can't be read (see
+ * [hiddenUpToFromFirestore]) is left out, so its chat stays listed.
  */
 internal fun listenToHiddenChats(
     auth: AuthRepository,
@@ -230,11 +230,11 @@ internal fun listenToHiddenChats(
     }
 
 /**
- * Hides a chat for the owner of the marker [marker] gives up to [upTo] (#437), after the caller
- * checked the ID, the user and the connection: one transaction tried once ([hideAttempt]), its
- * failures reported as [reportWriteFailures] does.
+ * Hides a chat for the owner of the marker [marker] gives up to [upTo], in either kind of chat
+ * (#437, #441), after the caller checked the IDs, the user and the connection: one transaction
+ * tried once ([hideAttempt]), its failures reported as [reportWriteFailures] does.
  *
- * The contract's "for any reason but being offline" is, exactly: an attempt that read the marker
+ * The contracts' "for any reason but being offline" is, exactly: an attempt that read the marker
  * and failed with a [FirebaseFirestoreException] whose code isn't `UNAVAILABLE` or
  * `DEADLINE_EXCEEDED` runs once more. Any other exception, the caller's cancellation included,
  * isn't rerun; nor is an attempt whose read failed (for example denied under a deletion marker).
