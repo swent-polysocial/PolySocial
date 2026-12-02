@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; hermetic event map in app flows, #389).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; #450 under Lucas Pinto Ricardo's supervision and
 // approval).
 // Contributors: Claude (shared-fake Hilt setup reused from #380);
@@ -104,6 +105,7 @@ import com.polysocial.ui.event.list.EventsTags
 import com.polysocial.ui.event.list.MyEventsTags
 import com.polysocial.ui.event.list.StudentEventsTags
 import com.polysocial.ui.group.FindGroupTags
+import com.polysocial.ui.map.localMapHttpRule
 import dagger.hilt.android.testing.BindValue
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -221,7 +223,8 @@ class OfflineRegisteredEventsEndToEndTest {
   @BindValue @JvmField val geocoding: GeocodingService = FakeGeocodingService()
 
   @get:Rule(order = 0) val hiltRule = HiltAndroidRule(this)
-  @get:Rule(order = 1) val compose = createAndroidComposeRule<MainActivity>()
+  @get:Rule(order = 1) val localMap = localMapHttpRule()
+  @get:Rule(order = 2) val compose = createAndroidComposeRule<MainActivity>()
 
   @Test
   fun registeredEventKeepsItsScheduleOfflineAndNetworkActionsExplainTheirLimit() {

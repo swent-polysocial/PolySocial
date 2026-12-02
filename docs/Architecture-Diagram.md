@@ -1,4 +1,5 @@
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (drafted the event album model, #421); Konstantinos Perdikeas (directed, reviewed and owns it). -->
+<!-- Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared renderer for the event location map, #389). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (group chat unsend's screen noted as built, #440). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (group chat unsend noted as built, #439). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (one-to-one unsend's screens noted as built, #436). -->
@@ -250,6 +251,7 @@ flowchart TB
 ```
 
 - **Map (#50, #51).** The map is centred on Lausanne. Location permission is requested once, on first entry to the Map tab. If it's denied, the map stays fully usable without distance badges. Distance is labelled *straight-line*, not walking time. Route-based distances are out of scope.
+- **Event location map (#389).** The event detail passes the already-authorized event to the same Mapbox renderer used by the Map tab, with one pin and a venue-centred camera. The preview disables map gestures. The full map stays in the detail destination and restores the detail's scroll position on Back. Neither surface runs the Map tab's public-event query.
 - **Association identity (#128, #386).** The map preview, Events cards and event detail share one observer of each publisher's public identity. Students see Verified when a server read confirms the identity. When offline, a cached association event can show its stored badge and any cached name until the connection returns. Server denial or an unreadable server response removes the badge and name, without removing the event. The observer uses the existing association rule and is scoped to the signed-in viewer.
 - **Upcoming events query (#49).** The query **must** include `isPrivate == false`. Security Rules are not filters, so a query that could return a private event is rejected as a whole. Combining equality on `isPrivate` with a range on `startTime` needs a composite index, which should be versioned in `firestore.indexes.json` next to the rules.
 

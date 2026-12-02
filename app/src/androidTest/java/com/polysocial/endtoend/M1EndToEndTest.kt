@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; hermetic event map in app flows, #389).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; #450 under Lucas Pinto Ricardo's supervision and
 // approval).
 // Contributors: Claude Opus 5.5 (a fake FriendRepository for the scanner's ViewModel, #359);
@@ -149,6 +150,7 @@ import com.polysocial.ui.event.list.StudentEventsTags
 import com.polysocial.ui.map.MapRenderStatus
 import com.polysocial.ui.map.MapRoute
 import com.polysocial.ui.map.MapTags
+import com.polysocial.ui.map.localMapHttpRule
 import com.polysocial.ui.navigation.AppShell
 import com.polysocial.ui.profile.DeleteAccountTags
 import com.polysocial.ui.profile.ProfileSetupTestTags
@@ -286,7 +288,8 @@ class M1EndToEndTest {
       FakeGeocodingService(searchResult = PlaceSearchResult.Found(listOf(ROLEX)))
 
   @get:Rule(order = 0) val hiltRule = HiltAndroidRule(this)
-  @get:Rule(order = 1) val compose = createAndroidComposeRule<MainActivity>()
+  @get:Rule(order = 1) val localMap = localMapHttpRule()
+  @get:Rule(order = 2) val compose = createAndroidComposeRule<MainActivity>()
 
   @Test
   fun m1Flow() {

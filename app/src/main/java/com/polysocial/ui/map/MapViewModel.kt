@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared map coordinate validation, #389).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; map preview verification state, #386).
 // Contributors: OpenAI Codex (rationale-aware results and review regressions, #278).
 // Contributors: OpenAI Codex (dismissal-aware location permission handling, #278).
@@ -17,6 +18,7 @@ import com.polysocial.model.event.Coordinates
 import com.polysocial.model.event.Event
 import com.polysocial.model.event.EventCategory
 import com.polysocial.model.event.filterEvents
+import com.polysocial.model.event.isGeographic
 import com.polysocial.model.location.LocationResult
 import com.polysocial.model.location.LocationService
 import com.polysocial.model.location.straightLineDistanceMeters
@@ -461,11 +463,6 @@ internal val MAP_TIME_ZONE: ZoneId = ZoneId.of("Europe/Zurich")
 internal fun mapEvents(events: List<Event>, keepPrivate: Boolean = false): List<Event> =
     events
         .filter {
-          (keepPrivate || !it.isPrivate) &&
-              it.id.isNotBlank() &&
-              it.location.latitude.isFinite() &&
-              it.location.latitude in -90.0..90.0 &&
-              it.location.longitude.isFinite() &&
-              it.location.longitude in -180.0..180.0
+          (keepPrivate || !it.isPrivate) && it.id.isNotBlank() && it.location.isGeographic()
         }
         .distinctBy { it.id }

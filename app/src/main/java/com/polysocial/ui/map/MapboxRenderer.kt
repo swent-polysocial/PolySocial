@@ -1,15 +1,21 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; reused map camera, pin and ornaments for an event,
+// #389).
 // Contributors: OpenAI Codex (Mapbox Compose renderer for #50).
 package com.polysocial.ui.map
 
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import com.google.gson.JsonPrimitive
@@ -17,6 +23,7 @@ import com.mapbox.annotation.MapboxDelicateApi
 import com.mapbox.annotation.MapboxExperimental
 import com.mapbox.geojson.Point
 import com.mapbox.maps.MapLoadingErrorType
+import com.mapbox.maps.MapboxExperimental as MapboxSdkExperimental
 import com.mapbox.maps.extension.compose.MapboxMap
 import com.mapbox.maps.extension.compose.MapboxMapComposable
 import com.mapbox.maps.extension.compose.MapboxMapScope
@@ -26,21 +33,40 @@ import com.mapbox.maps.extension.compose.annotation.generated.CircleAnnotationGr
 import com.mapbox.maps.extension.compose.ornaments.attribution.MapAttributionScope
 import com.mapbox.maps.extension.compose.rememberMapState
 import com.mapbox.maps.plugin.annotation.generated.CircleAnnotationOptions
+import com.mapbox.maps.plugin.gestures.generated.GesturesSettings
+import com.polysocial.model.event.Coordinates
 import com.polysocial.model.event.Event
 
 /**
- * The only map-SDK boundary. It shows public event coordinates without enabling a location puck.
- * Logo and attribution (including telemetry opt-out) stay above the event card.
+ * Renders authorized events supplied by the caller without reading data or enabling a location
+ * puck. [focus] centres the camera on an individual venue. Supplying [onOpenPreview] makes the map
+ * a still, tappable preview. The logo and attribution stay above the caller's bottom overlay.
  */
 @Composable
-@OptIn(MapboxExperimental::class, MapboxDelicateApi::class)
+@OptIn(MapboxExperimental::class, MapboxDelicateApi::class, MapboxSdkExperimental::class)
 internal fun MapboxRenderer(
     events: List<Event>,
     onSelectEvent: (String) -> Unit,
     onStatus: (MapRenderStatus) -> Unit,
     bottomInset: Dp,
+    focus: Coordinates? = null,
+    onOpenPreview: (() -> Unit)? = null,
 ) {
-  val mapState = rememberMapState()
+  val still = onOpenPreview != null
+  val mapState = rememberMapState {
+    if (still) {
+      gesturesState.gesturesSettings = GesturesSettings {
+        scrollEnabled = false
+        pinchScrollEnabled = false
+        pinchToZoomEnabled = false
+        doubleTapToZoomInEnabled = false
+        doubleTouchToZoomOutEnabled = false
+        quickZoomEnabled = false
+        rotateEnabled = false
+        pitchEnabled = false
+      }
+    }
+  }
   val currentStatus = rememberUpdatedState(onStatus)
   val currentSelect = rememberUpdatedState(onSelectEvent)
   val lifecycle = remember(mapState) { MapRenderLifecycle { currentStatus.value(it) } }
@@ -75,13 +101,27 @@ internal fun MapboxRenderer(
       mapViewportState =
           rememberMapViewportState {
             setCameraOptions {
-              center(Point.fromLngLat(6.6323, 46.5197))
-              zoom(12.0)
+              if (focus == null) {
+                center(Point.fromLngLat(6.6323, 46.5197))
+                zoom(12.0)
+              } else {
+                center(Point.fromLngLat(focus.longitude, focus.latitude))
+                zoom(16.0)
+              }
               pitch(0.0)
               bearing(0.0)
             }
           },
-      logo = { Logo(Modifier.padding(bottom = bottomInset)) },
+      compass = { if (focus == null) Compass() },
+      scaleBar = { if (focus == null) ScaleBar() },
+      logo = {
+        if (onOpenPreview != null) {
+          val open by rememberUpdatedState(onOpenPreview)
+          // Handle the still surface above the native view and below the attribution control.
+          Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { open() } })
+        }
+        Logo(Modifier.padding(bottom = bottomInset))
+      },
       attribution = {
         // Keep Mapbox's attribution/opt-out UI; initialize optional collection to disabled.
         val consent = remember {

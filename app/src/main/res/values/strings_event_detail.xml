@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Contributors: OpenAI Codex (GPT-6.2 Sol, high; event map labels, #389). -->
 <!-- Contributors: Claude (event detail texts from the Figma "Event detail" frames, #112; Edit
      and Cancel event from the Figma section 10 frames, #131; the association's name, #128;
      the association's manage event from the Figma "Association · manage event" frame, #131). -->
@@ -102,4 +103,6 @@
     <string name="manage_event_download_pdf">Download PDF</string>
     <string name="manage_event_album">Event album</string>
     <string name="manage_event_not_available">This isn\'t available yet.</string>
+    <string name="event_detail_open_map">Open map</string>
+    <string name="event_detail_map_offline">Offline · Showing saved map tiles</string>
 </resources>
