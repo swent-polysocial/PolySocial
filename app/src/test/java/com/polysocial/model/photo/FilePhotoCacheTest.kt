@@ -8,6 +8,7 @@ import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -80,6 +81,43 @@ class FilePhotoCacheTest {
       assertFalse(cache.store(photo("u1_1"), PhotoFile.THUMBNAIL, byteArrayOf(2)))
       assertNull(cache.read(photo("u1_1"), PhotoFile.THUMBNAIL))
       assertArrayEquals(byteArrayOf(1), cache.read(photo("u1_0"), PhotoFile.THUMBNAIL))
+    } finally {
+      eventFolder.setWritable(true)
+    }
+  }
+
+  @Test
+  fun aFileThatCantBeReplaced_isReported_andLeavesNoTemporaryFile() = runTest {
+    cache.store(photo(), PhotoFile.FULL, byteArrayOf(1))
+    val target = root.listFiles()!!.single().listFiles()!!.single()
+    // A folder with a file in it where the photo's file goes: renaming onto it fails.
+    target.delete()
+    File(target, "inside").apply { parentFile!!.mkdirs() }.writeText("x")
+
+    assertFalse(cache.store(photo(), PhotoFile.FULL, byteArrayOf(2)))
+    assertNull(cache.read(photo(), PhotoFile.FULL))
+    assertEquals(listOf(target.name), target.parentFile!!.list()!!.toList())
+  }
+
+  @Test
+  fun keepOnly_leavesAnotherEventsFilesItCantDate() = runTest {
+    cache.store(photo(eventId = "e2"), PhotoFile.THUMBNAIL, byteArrayOf(1))
+    val otherEvent = root.listFiles()!!.single()
+    val stray = File(otherEvent, "notes.txt").apply { writeText("x") }
+
+    assertTrue(cache.keepOnly("e1", emptyList(), now))
+    assertTrue(stray.exists())
+    assertArrayEquals(byteArrayOf(1), cache.read(photo(eventId = "e2"), PhotoFile.THUMBNAIL))
+  }
+
+  @Test
+  fun keepOnly_thatCantDeleteAFile_reportsIt() = runTest {
+    cache.store(photo("u1_0"), PhotoFile.THUMBNAIL, byteArrayOf(1))
+    val eventFolder = root.listFiles()!!.single()
+    // A read-only folder: its files can't be deleted.
+    eventFolder.setWritable(false)
+    try {
+      assertFalse(cache.keepOnly("e1", emptyList(), now))
     } finally {
       eventFolder.setWritable(true)
     }
