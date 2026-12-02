@@ -5,6 +5,7 @@ package com.polysocial.model.photo
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.FirebaseException
 import com.google.firebase.Timestamp
@@ -27,6 +28,7 @@ import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.Transaction
 import com.google.firebase.storage.FirebaseStorage
 import com.google.firebase.storage.StorageException
+import com.google.firebase.storage.StorageMetadata
 import com.google.firebase.storage.StorageReference
 import com.google.firebase.storage.UploadTask
 import com.polysocial.model.auth.AuthUser
@@ -49,9 +51,12 @@ import java.time.ZoneOffset
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -86,6 +91,9 @@ class FirestorePhotoRepositoryTest {
   /** The paths uploaded, in order. */
   private val uploads = mutableListOf<String>()
 
+  /** What each path was uploaded with: its bytes and its content type. */
+  private val uploaded = mutableMapOf<String, Pair<ByteArray, String?>>()
+
   /** What the next uploads fail with, in order: null succeeds. */
   private val uploadFailures = ArrayDeque<Exception?>()
 
@@ -116,6 +124,7 @@ class FirestorePhotoRepositoryTest {
       status: String = "ready",
       uploader: String = id.substringBeforeLast('_'),
       upload: String = uploadId,
+      expires: Instant = expiresAt,
   ) =
       mockk<QueryDocumentSnapshot>().also {
         every { it.id } returns id
@@ -125,7 +134,7 @@ class FirestorePhotoRepositoryTest {
                 "uploadId" to upload,
                 "createdAt" to Timestamp(now.epochSecond - 60, 0),
                 "status" to status,
-                "expiresAt" to Timestamp(expiresAt.epochSecond, expiresAt.nano),
+                "expiresAt" to Timestamp(expires.epochSecond, expires.nano),
             )
       }
 
@@ -179,6 +188,8 @@ class FirestorePhotoRepositoryTest {
               every { ref.putBytes(any(), any()) } answers
                   {
                     uploads += path
+                    uploaded[path] =
+                        firstArg<ByteArray>() to secondArg<StorageMetadata>().contentType
                     uploadTask(uploadFailures.removeFirstOrNull())
                   }
             }
@@ -257,6 +268,22 @@ class FirestorePhotoRepositoryTest {
 
     assertEquals(UploadPhotoResult.LimitReached, repository.upload("e1", prepared))
     noWrite()
+  }
+
+  @Test
+  fun upload_countsAMalformedDocumentsSlotAsTaken_soItNeverBlocksTheStudent() = runTest {
+    // The rules refuse creating over an existing document, malformed or not.
+    ownPhotosAre(stored("u1_0", status = "?"))
+
+    assertEquals(UploadPhotoResult.Uploaded("u1_1"), repository.upload("e1", prepared))
+  }
+
+  @Test
+  fun delete_ofAPhotoWhoseDocumentIsMalformed_stillDeletesIt() = runTest {
+    ownPhotosAre(stored("u1_0", status = "?"))
+
+    assertEquals(DeletePhotoResult.Deleted, repository.delete(mine))
+    verify { transaction.delete(documents.getValue("u1_0")) }
   }
 
   @Test
@@ -588,6 +615,8 @@ class FirestorePhotoRepositoryTest {
 
         assertEquals(listOf(AlbumPhotos.Error), emitted)
         assertTrue(job.isCompleted)
+        verify { readyRegistration.remove() }
+        verify { ownRegistration.remove() }
       }
 
   @Test
@@ -621,5 +650,151 @@ class FirestorePhotoRepositoryTest {
     verify { eventDocument.get(Source.SERVER) }
     verify { ownQuery.get(Source.SERVER) }
     verify(exactly = 0) { ownQuery.get() }
+  }
+
+  // -- gaps found by the testing audit --
+
+  @Test
+  fun upload_storesEachFileAsAJpeg_withItsOwnBytes() = runTest {
+    val full = byteArrayOf(1, 2, 3)
+    val thumbnail = byteArrayOf(4)
+
+    repository.upload("e1", PreparedPhoto(full, thumbnail))
+
+    val (thumbPath, fullPath) = uploads.toList()
+    assertArrayEquals(thumbnail, uploaded.getValue(thumbPath).first)
+    assertArrayEquals(full, uploaded.getValue(fullPath).first)
+    assertEquals("image/jpeg", uploaded.getValue(thumbPath).second)
+    assertEquals("image/jpeg", uploaded.getValue(fullPath).second)
+  }
+
+  @Test
+  fun upload_whoseCreateFailsOtherwiseThanARefusal_isClassified_withoutFiles() = runTest {
+    for ((failure, expected) in
+        listOf(
+            failed(UNAVAILABLE) to UploadPhotoResult.NetworkError,
+            failed(ABORTED) to UploadPhotoResult.UnexpectedError,
+        )) {
+      commits.addLast(failure)
+      assertEquals(failure.code.name, expected, repository.upload("e1", prepared))
+    }
+    assertTrue(uploads.isEmpty())
+  }
+
+  @Test
+  fun upload_checksTheUser_thenTheFiles_thenTheNetwork() = runTest {
+    val invalid = PreparedPhoto(ByteArray(0), ByteArray(1))
+    online = false
+    assertEquals(UploadPhotoResult.InvalidPhoto, repository.upload("e1", invalid))
+    assertEquals(UploadPhotoResult.InvalidPhoto, repository.retryUpload(pending, invalid))
+    auth.user = null
+    assertEquals(UploadPhotoResult.NotSignedIn, repository.upload("e1", invalid))
+    assertEquals(UploadPhotoResult.NotSignedIn, repository.retryUpload(pending, invalid))
+    noWrite()
+  }
+
+  @Test
+  fun eachUpload_hasANewUploadId_thatTheRulesAccept() = runTest {
+    repository.upload("e1", prepared)
+    repository.upload("e1", prepared)
+
+    // albums/e1/u1_0/<uploadId>/thumb.jpg, once per upload.
+    val ids = uploads.filter { it.endsWith("thumb.jpg") }.map { it.split('/')[3] }
+    assertEquals(2, ids.size)
+    assertNotEquals(ids[0], ids[1])
+    assertTrue(ids.toString(), ids.all { Regex("[A-Za-z0-9_-]{22}").matches(it) })
+  }
+
+  @Test
+  fun aCancelledCaller_isCancelled_insteadOfGettingAResult() =
+      runTest(UnconfinedTestDispatcher()) {
+        ownAnswers.clear()
+        ownAnswers.addLast(TaskCompletionSource<QuerySnapshot>().task)
+        fileAnswers("albums/e1/u2_0/$uploadId/thumb.jpg", TaskCompletionSource<ByteArray>().task)
+        val results = mutableListOf<Any>()
+
+        val jobs =
+            listOf(
+                launch { results += repository.upload("e1", prepared) },
+                launch { results += repository.retryUpload(pending, prepared) },
+                launch { results += repository.readThumbnail(ready) },
+                launch { results += repository.delete(mine) },
+            )
+        jobs.forEach { it.cancel() }
+        jobs.forEach { it.join() }
+
+        assertEquals(emptyList<Any>(), results)
+        assertTrue(jobs.all { it.isCancelled })
+      }
+
+  @Test
+  fun observePhotos_isFromCache_whenEitherQueryIs_andNotOnceBothAreFromTheServer() = runTest {
+    stubListeners()
+    val emitted = mutableListOf<AlbumPhotos>()
+    val job =
+        launch(UnconfinedTestDispatcher(testScheduler)) {
+          repository.observePhotos("e1").toList(emitted)
+        }
+
+    readyListener.captured.onEvent(answer(stored("u2_0"), fromCache = true), null)
+    ownListener.captured.onEvent(answer(), null)
+    readyListener.captured.onEvent(answer(stored("u2_0")), null)
+    job.cancel()
+
+    assertEquals(listOf(true, false), emitted.map { (it as AlbumPhotos.Photos).fromCache })
+  }
+
+  @Test
+  fun observePhotos_hidesPhotosWhoseExpiryHasPassed_byTheClock() =
+      runTest(UnconfinedTestDispatcher()) {
+        stubListeners()
+        val emitted = mutableListOf<AlbumPhotos>()
+        val job = launch { repository.observePhotos("e1").toList(emitted) }
+
+        readyListener.captured.onEvent(
+            answer(stored("u2_0"), stored("u3_0", expires = now.minusSeconds(1))),
+            null,
+        )
+        ownListener.captured.onEvent(answer(), null)
+        job.cancel()
+
+        assertEquals(listOf("u2_0"), (emitted.single() as AlbumPhotos.Photos).photos.map { it.id })
+      }
+
+  @Test
+  fun observePhotos_showsAPhotoInBothQueriesOnce_asTheOwnQueryHasIt() =
+      runTest(UnconfinedTestDispatcher()) {
+        stubListeners()
+        val emitted = mutableListOf<AlbumPhotos>()
+        val job = launch { repository.observePhotos("e1").toList(emitted) }
+
+        readyListener.captured.onEvent(answer(stored("u1_0")), null)
+        ownListener.captured.onEvent(answer(stored("u1_0", status = "uploading")), null)
+        job.cancel()
+
+        val photo = (emitted.single() as AlbumPhotos.Photos).photos.single()
+        assertEquals(PhotoStatus.UPLOADING, photo.status)
+      }
+
+  @Test
+  fun observePhotos_aSlowCollector_getsOnlyTheLatestAlbum() = runTest {
+    stubListeners()
+    val emitted = mutableListOf<AlbumPhotos>()
+    val job = launch { repository.observePhotos("e1").toList(emitted) }
+    runCurrent()
+
+    readyListener.captured.onEvent(answer(), null)
+    for (count in 1..4) {
+      ownListener.captured.onEvent(
+          answer(*(0 until count).map { stored("u1_$it", status = "uploading") }.toTypedArray()),
+          null,
+      )
+    }
+    runCurrent()
+    job.cancel()
+
+    val albums = emitted.map { (it as AlbumPhotos.Photos).photos.size }
+    assertEquals(4, albums.last())
+    assertFalse(albums.toString(), albums.containsAll(listOf(2, 3)))
   }
 }
