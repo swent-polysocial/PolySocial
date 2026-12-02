@@ -766,6 +766,19 @@ test("a failed photo deletion keeps the Auth user and the rest, and a retry fini
   assert.equal(backend.state.authUserExists, false);
 });
 
+// Until the transaction commits, the account and its photoUpdatedAt are still there, so the photo
+// must be too.
+test("a failed profile transaction keeps the profile photo, and a retry deletes it", async () => {
+  const backend = fakeBackend();
+  backend.fail.delete = { error: backendError(14), once: true };
+  await assertHttpsError(call(backend), "unavailable", undefined);
+  assert.ok(!backend.calls.some((c) => c.startsWith("deleteFile:")));
+  assert.ok(backend.state.photos.has(PHOTO));
+
+  assert.deepEqual(await call(backend), { deleted: true });
+  assert.deepEqual([...backend.state.photos], [OTHER_PHOTO]);
+});
+
 test("Cloud Storage's statuses worth retrying are unavailable, any other is internal", async () => {
   for (const [code, expected] of [
     [408, "unavailable"], [429, "unavailable"], [500, "unavailable"], [502, "unavailable"],
