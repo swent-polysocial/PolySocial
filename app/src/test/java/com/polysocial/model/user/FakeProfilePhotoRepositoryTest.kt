@@ -94,4 +94,42 @@ class FakeProfilePhotoRepositoryTest {
     repository.readFailure = null
     assertTrue(repository.readPhoto("u2", time) is ProfilePhotoResult.Photo)
   }
+
+  // The contract checks who is signed in before the connection, so a signed-out offline device
+  // gets UnexpectedError, not NetworkError.
+  @Test
+  fun nobodySignedIn_isAnUnexpectedError_beforeAnyFailureSwitch() = runTest {
+    repository.photos["u2"] = jpeg
+    repository.currentUid = null
+    repository.setFailure = SetProfilePhotoResult.NetworkError
+    repository.removeFailure = RemoveProfilePhotoResult.NetworkError
+    repository.readFailure = ProfilePhotoResult.NetworkError
+
+    assertEquals(SetProfilePhotoResult.UnexpectedError, repository.setPhoto(jpeg))
+    assertEquals(RemoveProfilePhotoResult.UnexpectedError, repository.removePhoto())
+    assertEquals(ProfilePhotoResult.UnexpectedError, repository.readPhoto("u2", time))
+  }
+
+  @Test
+  fun aClearedSetOrRemoveFailure_letsTheNextAttemptFinish() = runTest {
+    repository.setFailure = SetProfilePhotoResult.NetworkError
+    assertEquals(SetProfilePhotoResult.NetworkError, repository.setPhoto(jpeg))
+    repository.setFailure = null
+    assertEquals(SetProfilePhotoResult.Saved, repository.setPhoto(jpeg))
+
+    repository.removeFailure = RemoveProfilePhotoResult.UnexpectedError
+    assertEquals(RemoveProfilePhotoResult.UnexpectedError, repository.removePhoto())
+    assertTrue(repository.readPhoto("u1", time) is ProfilePhotoResult.Photo)
+    repository.removeFailure = null
+    assertEquals(RemoveProfilePhotoResult.Removed, repository.removePhoto())
+
+    assertEquals(ProfilePhotoResult.NoPhoto, repository.readPhoto("u1", time))
+  }
+
+  // A missing file counts as deleted, so trying again after a failure finishes it.
+  @Test
+  fun removePhoto_withoutAPhoto_isRemoved() = runTest {
+    assertEquals(RemoveProfilePhotoResult.Removed, repository.removePhoto())
+    assertTrue(repository.photos.isEmpty())
+  }
 }
