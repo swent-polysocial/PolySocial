@@ -4,6 +4,7 @@ package com.polysocial.model.photo
 
 import com.google.firebase.FirebaseException
 import com.google.firebase.firestore.CollectionReference
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
@@ -162,14 +163,15 @@ class FirestorePhotoRepository(
       val expiresAt = expiresAtOf(eventId) ?: return@uploading UploadPhotoResult.NotAllowed
       val uploadId = newRandomToken()
       repeat(MAX_PHOTOS_PER_STUDENT) {
+        val taken = ownDocumentIds(eventId, uid)
         val slot =
-            freeSlot(uid, ownPhotos(eventId, uid))
+            (0 until MAX_PHOTOS_PER_STUDENT).firstOrNull { photoId(uid, it) !in taken }
                 ?: return@uploading UploadPhotoResult.LimitReached
         val id = photoId(uid, slot)
         if (create(eventId, id, uid, uploadId, expiresAt)) {
           return@uploading finish(eventId, id, uploadId, photo)
         }
-        if (ownPhotos(eventId, uid).none { it.id == id }) {
+        if (id !in ownDocumentIds(eventId, uid)) {
           return@uploading UploadPhotoResult.NotAllowed
         }
       }
@@ -235,7 +237,7 @@ class FirestorePhotoRepository(
     }
     if (!network.isOnline()) return DeletePhotoResult.NetworkError
     return try {
-      if (ownPhotos(photo.eventId, uid).any { it.id == photo.id }) {
+      if (photo.id in ownDocumentIds(photo.eventId, uid)) {
         val document = photos(photo.eventId).document(photo.id)
         db.runTransaction { transaction -> transaction.delete(document) }.await()
       }
@@ -263,14 +265,23 @@ class FirestorePhotoRepository(
     return checkInWindow(event).expiresAt
   }
 
+  /** The student [uid]'s photo documents at [eventId], read on the server. */
+  private suspend fun ownDocuments(eventId: String, uid: String): List<DocumentSnapshot> =
+      photos(eventId).whereEqualTo(UPLOADER_ID_FIELD, uid).get(Source.SERVER).await().documents
+
+  /**
+   * The IDs of the student [uid]'s photo documents at [eventId], malformed ones included: a slot
+   * holding any document is taken (the rules refuse creating over it), and only its uploader can
+   * delete it.
+   */
+  private suspend fun ownDocumentIds(eventId: String, uid: String): Set<String> =
+      ownDocuments(eventId, uid).mapTo(mutableSetOf()) { it.id }
+
   /** The student [uid]'s photos at [eventId], read on the server, malformed ones left out. */
   private suspend fun ownPhotos(eventId: String, uid: String): List<Photo> =
-      photos(eventId)
-          .whereEqualTo(UPLOADER_ID_FIELD, uid)
-          .get(Source.SERVER)
-          .await()
-          .documents
-          .mapNotNull { photoFromFirestore(eventId, it.id, it.data.orEmpty()) }
+      ownDocuments(eventId, uid).mapNotNull {
+        photoFromFirestore(eventId, it.id, it.data.orEmpty())
+      }
 
   /** Creates the photo [id]'s document, or false when the rules refuse it. */
   private suspend fun create(
