@@ -212,9 +212,13 @@ service cloud.firestore {
               || (data.bio is string && data.bio.size() >= 1 && data.bio.size() <= 150));
     }
 
+    // The student details both profiles hold the same way: visibility and bio (#446), and the time
+    // of the profile photo (#453), which tells other devices to fetch the new photo; absent in
+    // both when there is none.
     function copiesProfileDetails(data, owner) {
       return data.get('profileVisibility', 'private') == owner.get('profileVisibility', 'private')
-          && data.get('bio', null) == owner.get('bio', null);
+          && data.get('bio', null) == owner.get('bio', null)
+          && data.get('photoUpdatedAt', null) == owner.get('photoUpdatedAt', null);
     }
 
     // Each account's private profile. Open to any verified email (most associations have no
@@ -238,10 +242,10 @@ service cloud.firestore {
                 && request.resource.data.displayName.size() <= 50);
       }
 
-      // A student setting either field needs the matching public copy after this write.
+      // A student holding any of these fields needs the matching public copy after this write.
       function hasMirroredStudentDetails() {
         let data = request.resource.data;
-        return !data.keys().hasAny(['profileVisibility', 'bio'])
+        return !data.keys().hasAny(['profileVisibility', 'bio', 'photoUpdatedAt'])
             || (isEpflUser() && data.get('accountType', 'student') == 'student'
                 && hasValidProfileDetails(data)
                 && copiesProfileDetails(
@@ -254,7 +258,7 @@ service cloud.firestore {
       // copied field fails the comparison too.
       function keepsPublicProfile() {
         let copied = ['displayName', 'section', 'year', 'interests', 'username',
-            'profileVisibility', 'bio'];
+            'profileVisibility', 'bio', 'photoUpdatedAt'];
         let publicProfile = /databases/$(database)/documents/publicProfiles/$(uid);
         let data = request.resource.data;
         return !data.diff(resource.data).affectedKeys().hasAny(copied)
@@ -266,6 +270,15 @@ service cloud.firestore {
                 && getAfter(publicProfile).data.get('username', null)
                     == data.get('username', null)
                 && copiesProfileDetails(getAfter(publicProfile).data, data));
+      }
+
+      // The profile photo's time (#453) is the server's whenever it is set or changed, so a
+      // device can't date a photo in the future or the past; removing it (no photo) is allowed.
+      function hasServerPhotoTime() {
+        let data = request.resource.data;
+        return !data.diff(resource.data).affectedKeys().hasAny(['photoUpdatedAt'])
+            || !('photoUpdatedAt' in data)
+            || data.photoUpdatedAt == request.time;
       }
 
       function usernameDocument(name) {
@@ -308,20 +321,23 @@ service cloud.firestore {
           && hasValidDisplayName()
           && hasKnownInterests(request.resource.data)
           && hasMirroredStudentDetails()
-          // A username is claimed once the profile exists (#448).
-          && !('username' in request.resource.data);
+          // A username is claimed (#448), and a photo uploaded (#453), once the profile exists.
+          && !('username' in request.resource.data)
+          && !('photoUpdatedAt' in request.resource.data);
       allow update: if isOwner()
           && !request.resource.data.diff(resource.data).affectedKeys()
               .hasAny(['uid', 'accountType', 'isAssociationVerified'])
           && hasValidDisplayName()
           && hasKnownInterests(request.resource.data)
           && hasMirroredStudentDetails()
+          && hasServerPhotoTime()
           && keepsPublicProfile()
           && keepsUsername();
     }
 
     // What other students see of a student (#229): exactly displayName, section, year and
-    // interests, plus username (#448), visibility and bio when set (#446), never the email.
+    // interests, plus username (#448), visibility and bio when set (#446) and the profile photo's
+    // photoUpdatedAt when there is one (#453), never the email.
     // Any student reads one by UID, to match with and show group members. Only a student owner
     // writes it. List queries and association reads are denied, so there is no student directory.
     // The public copy must match users/{uid} after the same write (getAfter), so it is
@@ -348,7 +364,7 @@ service cloud.firestore {
       function copiesPrivateProfile() {
         let data = request.resource.data;
         let fields = ['displayName', 'section', 'year', 'interests', 'username',
-            'profileVisibility', 'bio'];
+            'profileVisibility', 'bio', 'photoUpdatedAt'];
         let owner = privateProfileAfter().data;
         return data.keys().hasOnly(fields)
             && owner.get('accountType', 'student') == 'student'

@@ -3666,6 +3666,99 @@ test("a non-EPFL association cannot add a bio to its own private profile", async
   await assertFails(updateDoc(profile, { bio: "Test bio" }));
 });
 
+// -- the profile photo's time (#453) --
+// photoUpdatedAt is the server's time of the student's latest photo, in both profiles, so other
+// devices know to fetch the new photo; absent from both without a photo.
+
+/** Sets photoUpdatedAt in both profiles as one write: the server's time, unless given. */
+function setPhotoTime(db, uid, privateTime = serverTimestamp(), publicTime = privateTime) {
+  return editBothProfileDetails(db, uid, { photoUpdatedAt: privateTime }, { photoUpdatedAt: publicTime });
+}
+
+/** The photoUpdatedAt of users/[uid] and publicProfiles/[uid], read as [uid]. */
+async function photoTimes(uid) {
+  const db = studentDb(uid);
+  return Promise.all(["users", "publicProfiles"].map(async (collectionId) =>
+    (await getDoc(doc(db, `${collectionId}/${uid}`))).data().photoUpdatedAt));
+}
+
+test("a student sets the photo time in both profiles, the server's, and removes it from both", async () => {
+  await seedStudentWithPublicProfile("u5");
+  const db = studentDb("u5");
+  await assertSucceeds(setPhotoTime(db, "u5"));
+  const [own, shown] = await photoTimes("u5");
+  assert.ok(own instanceof Timestamp);
+  assert.ok(own.isEqual(shown));
+  // Another student reads it with the public profile.
+  const read = await assertSucceeds(getDoc(doc(studentDb("u1"), "publicProfiles/u5")));
+  assert.ok(read.data().photoUpdatedAt.isEqual(own));
+  // A new photo, then no photo.
+  await assertSucceeds(setPhotoTime(db, "u5"));
+  await assertSucceeds(setPhotoTime(db, "u5", deleteField()));
+  assert.deepEqual(await photoTimes("u5"), [undefined, undefined]);
+});
+
+test("the photo time is the server's, never one the device chose", async () => {
+  await seedStudentWithPublicProfile("u5");
+  const db = studentDb("u5");
+  for (const time of [
+    Timestamp.fromMillis(1_790_000_000_000),
+    FAR_FUTURE,
+    "2026-12-02T12:00:00Z",
+    1_790_000_000_000,
+    null,
+  ]) {
+    await assertFails(setPhotoTime(db, "u5", time));
+  }
+});
+
+test("neither profile sets or removes the photo time without the other", async () => {
+  await seedStudentWithPublicProfile("u5");
+  const db = studentDb("u5");
+  await assertFails(updateDoc(doc(db, "users/u5"), { photoUpdatedAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(db, "publicProfiles/u5"), { photoUpdatedAt: serverTimestamp() }));
+  await assertFails(setPhotoTime(db, "u5", serverTimestamp(), Timestamp.fromMillis(1_790_000_000_000)));
+  await assertSucceeds(setPhotoTime(db, "u5"));
+  await assertFails(updateDoc(doc(db, "users/u5"), { photoUpdatedAt: deleteField() }));
+  await assertFails(updateDoc(doc(db, "publicProfiles/u5"), { photoUpdatedAt: deleteField() }));
+});
+
+test("another edit keeps the stored photo time without setting it again", async () => {
+  await seedStudentWithPublicProfile("u5");
+  const db = studentDb("u5");
+  await assertSucceeds(setPhotoTime(db, "u5"));
+  const [before] = await photoTimes("u5");
+
+  await assertSucceeds(editBothProfileDetails(db, "u5", { displayName: "New Name" }));
+
+  const [own, shown] = await photoTimes("u5");
+  assert.ok(own.isEqual(before));
+  assert.ok(shown.isEqual(before));
+});
+
+test("a new profile holds no photo time: a photo is uploaded once the profile exists", async () => {
+  const time = { photoUpdatedAt: serverTimestamp() };
+  await assertFails(createBoth(studentDb("u5"), "u5", time, time));
+  await assertFails(setDoc(doc(studentDb("u6"), "users/u6"), privateProfile("u6", time)));
+});
+
+test("a student without a public profile can't set a photo time", async () => {
+  // Saved before #229: the upload needs the public profile too.
+  await seedUser("u5", privateProfile("u5"));
+  await assertFails(updateDoc(doc(studentDb("u5"), "users/u5"), { photoUpdatedAt: serverTimestamp() }));
+});
+
+test("only the student owner sets a photo time, never an association", async () => {
+  await seedStudentWithPublicProfile("u5");
+  await assertFails(setPhotoTime(studentDb("u1"), "u5"));
+  await assertFails(setPhotoTime(associationDb("verifiedClub"), "u5"));
+  for (const db of [associationDb("verifiedClub"), epflAssociationDb("verifiedClub")]) {
+    const profile = doc(db, "users/verifiedClub");
+    await assertSucceeds(updateDoc(profile, { displayName: "" }));
+    await assertFails(updateDoc(profile, { photoUpdatedAt: serverTimestamp() }));
+  }
+});
+
 // -- a private edit keeps the public copy in step (#229 review) --
 // Once a public profile exists, a change to a field it mirrors must update it in the same write,
 // or other students would keep seeing the old values.
