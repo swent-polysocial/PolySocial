@@ -58,6 +58,12 @@
       "indexes": []
     },
     {
+      "collectionGroup": "photos",
+      "fieldPath": "expiresAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
       "collectionGroup": "checkIns",
       "fieldPath": "uid",
       "indexes": [
