@@ -218,17 +218,21 @@ class FirestorePhotoRepositoryEmulatorTest {
   }
 
   @Test
-  fun aLostConnection_whileTheMonitorSaysOnline_isANetworkError_andNothingIsQueued() = runBlocking {
-    seedEvent()
-    val uid = checkedInStudent()
-    val event = emulator.firestore.collection(EVENTS_COLLECTION).document("live")
+  fun aLostConnection_whileTheMonitorSaysOnline_isANetworkError_andNothingIsWritten() =
+      runBlocking {
+        seedEvent()
+        val uid = checkedInStudent()
+        val event = emulator.firestore.collection(EVENTS_COLLECTION).document("live")
 
-    // Airplane mode: disableNetwork() isn't enough, transactions still reach the server.
-    val result = whileOffline(event) { repository().upload("live", prepared) }
+        // Airplane mode: disableNetwork() isn't enough, transactions still reach the server. The
+        // server reads before any write fail at once, so nothing is attempted.
+        val result = whileOffline(event) { repository().upload("live", prepared) }
 
-    assertEquals(UploadPhotoResult.NetworkError, result)
-    assertFalse(emulator.existsAsAdmin("$EVENTS_COLLECTION/live/$PHOTOS_COLLECTION", "${uid}_0"))
-  }
+        assertEquals(UploadPhotoResult.NetworkError, result)
+        assertFalse(
+            emulator.existsAsAdmin("$EVENTS_COLLECTION/live/$PHOTOS_COLLECTION", "${uid}_0")
+        )
+      }
 
   @Test
   fun theAlbum_showsOthersReadyPhotos_andOnlyTheStudentsOwnPendingOnes() = runBlocking {
