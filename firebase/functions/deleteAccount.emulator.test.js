@@ -16,14 +16,21 @@
 // (directed, reviewed and owns it).
 
 // Calls the deployed-to-emulator deleteAccount over HTTP, as the Android client does, against the
-// Auth, Firestore and Functions emulators. Run from the repository root (see the README):
-// firebase emulators:exec --project demo-polysocial --only firestore,auth,functions "node --test --test-concurrency=1 firebase/functions/*.emulator.test.js"
+// Auth, Firestore, Functions and Storage emulators (Storage for the profile photo, #453). Run from
+// the repository root (see the README):
+// firebase emulators:exec --project demo-polysocial --only firestore,auth,functions,storage "node --test --test-concurrency=1 firebase/functions/*.emulator.test.js"
 const { after, before, beforeEach, test } = require("node:test");
 const assert = require("node:assert/strict");
 const { deleteApp, initializeApp } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
 const { DocumentReference, getFirestore, Timestamp } = require("firebase-admin/firestore");
-const { DETAILS, REGION, deleteAccountHandler } = require("./deleteAccountHandler");
+const { getStorage } = require("firebase-admin/storage");
+const {
+  DETAILS,
+  REGION,
+  deleteAccountHandler,
+  profilePhotoPath,
+} = require("./deleteAccountHandler");
 const { setBackgroundTriggers, waitFor } = require("./testing/triggerEmulator");
 
 // A "demo-" project never reaches a real Firebase project.
@@ -31,20 +38,25 @@ const PROJECT_ID = "demo-polysocial";
 // emulators:exec sets these for the emulators it starts; the Functions port is in firebase.json.
 const FIRESTORE_HOST = process.env.FIRESTORE_EMULATOR_HOST;
 const AUTH_HOST = process.env.FIREBASE_AUTH_EMULATOR_HOST;
+const STORAGE_HOST = process.env.FIREBASE_STORAGE_EMULATOR_HOST;
+// The default bucket the Functions emulator gives deleteAccount for a demo project.
+const BUCKET = `${PROJECT_ID}.appspot.com`;
 const FUNCTIONS_ORIGIN = "http://127.0.0.1:5001";
 const DELETE_ACCOUNT_URL = `${FUNCTIONS_ORIGIN}/${PROJECT_ID}/${REGION}/deleteAccount`;
 const PASSWORD = "fictional-password";
 
-if (!FIRESTORE_HOST || !AUTH_HOST) {
+if (!FIRESTORE_HOST || !AUTH_HOST || !STORAGE_HOST) {
   throw new Error(
-    "FIRESTORE_EMULATOR_HOST and FIREBASE_AUTH_EMULATOR_HOST are not set: run this test inside " +
-      '`firebase emulators:exec --project demo-polysocial --only firestore,auth,functions "..."`.',
+    "FIRESTORE_EMULATOR_HOST, FIREBASE_AUTH_EMULATOR_HOST and FIREBASE_STORAGE_EMULATOR_HOST are " +
+      "not set: run this test inside `firebase emulators:exec --project demo-polysocial " +
+      '--only firestore,auth,functions,storage "..."`.',
   );
 }
 
 let app;
 let db;
 let auth;
+let storage;
 
 before(async () => {
   // These tests call deleteAccount alone. The deletion triggers (#275, #382) would otherwise run on
@@ -68,9 +80,10 @@ before(async () => {
       { cause: error },
     );
   }
-  app = initializeApp({ projectId: PROJECT_ID });
+  app = initializeApp({ projectId: PROJECT_ID, storageBucket: BUCKET });
   db = getFirestore(app);
   auth = getAuth(app);
+  storage = getStorage(app);
 });
 
 after(async () => {
@@ -204,6 +217,36 @@ test("calling again after the username was freed succeeds, and leaves a new hold
   assert.deepEqual((await db.doc("usernames/franek").get()).data(), { uid: "another-student" });
 });
 
+/** Stores a profile photo of `uid`, as the app uploads it (#453). */
+async function seedProfilePhoto(uid) {
+  await storage
+    .bucket()
+    .file(profilePhotoPath(uid))
+    .save(Buffer.from("fictional jpeg"), { contentType: "image/jpeg" });
+}
+
+async function profilePhotoExists(uid) {
+  const [exists] = await storage.bucket().file(profilePhotoPath(uid)).exists();
+  return exists;
+}
+
+test("a student's profile photo is deleted, another student's is kept, and a retry succeeds (#453)", async () => {
+  const uid = await seedUser("student@epfl.ch", { accountType: "student" });
+  const other = await seedUser("other@epfl.ch", { accountType: "student" });
+  await seedProfilePhoto(uid);
+  await seedProfilePhoto(other);
+  const idToken = await signIn("student@epfl.ch");
+
+  assert.equal((await callDeleteAccount(idToken)).status, 200);
+
+  assert.equal(await profilePhotoExists(uid), false);
+  assert.equal(await profilePhotoExists(other), true);
+  // The photo is gone, which isn't an error.
+  const { status, body } = await callDeleteAccount(idToken);
+  assert.equal(status, 200);
+  assert.deepEqual(body, { result: { deleted: true } });
+});
+
 /** Stores a registration `events/{eventId}/attendees/{uid}`, as the app writes it. */
 async function seedRegistration(eventId, uid) {
   await db.doc(`events/${eventId}/attendees/${uid}`).set({ uid, registeredAt: new Date() });
@@ -280,7 +323,7 @@ test("a deletion stopped at the check-ins keeps the Auth user, and a retry delet
   const logs = [];
 
   await assert.rejects(deleteAccountHandler({
-    auth: { uid, token: { auth_time: 1_000_000 } }, db: failingDb, adminAuth: auth,
+    auth: { uid, token: { auth_time: 1_000_000 } }, db: failingDb, adminAuth: auth, storage,
     now: () => 1_000_000_000, logger: { error: (...entry) => logs.push(entry) },
   }), (error) => error.code === "unavailable");
 
@@ -490,6 +533,7 @@ function deleteAs(uid, firestore = db) {
     auth: { uid, token: { auth_time: 1_000_000 } },
     db: firestore,
     adminAuth: auth,
+    storage,
     now: () => 1_000_000 * 1000,
     logger: { error() {}, warn() {} },
   });
@@ -700,6 +744,7 @@ test("a profile save between the cleanup and the Auth deletion is refused", asyn
     auth: { uid, token: { auth_time: 1_000_000 } },
     db,
     adminAuth,
+    storage,
     now: () => 1_000_000 * 1000,
     logger: { error: () => {} },
   });
@@ -770,7 +815,7 @@ test("chat cleanup covers former/orphaned groups and resumes after a partially c
     return typeof value === "function" ? value.bind(target) : value;
   }});
   await assert.rejects(deleteAccountHandler({
-    auth: {uid, token: {auth_time: 1_000_000}}, db: failingDb, adminAuth: auth,
+    auth: {uid, token: {auth_time: 1_000_000}}, db: failingDb, adminAuth: auth, storage,
     now: () => 1_000_000_000, logger: {error() {}},
   }), error => error.code === "unavailable");
   assert.equal(await authUserExists(uid), true);

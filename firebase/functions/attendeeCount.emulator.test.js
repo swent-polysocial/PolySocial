@@ -4,7 +4,7 @@
 
 // Runs registrations.js against the Firestore emulator, with the Admin SDK as the functions do. Run
 // from the repository root with the other emulator tests (see the README, "Cloud Functions"):
-// firebase emulators:exec --project demo-polysocial --only firestore,auth,functions "node --test --test-concurrency=1 firebase/functions/*.emulator.test.js"
+// firebase emulators:exec --project demo-polysocial --only firestore,auth,functions,storage "node --test --test-concurrency=1 firebase/functions/*.emulator.test.js"
 const { after, before, beforeEach, test } = require("node:test");
 const assert = require("node:assert/strict");
 const { deleteApp, initializeApp } = require("firebase-admin/app");
@@ -21,7 +21,7 @@ const FIRESTORE_HOST = process.env.FIRESTORE_EMULATOR_HOST;
 if (!FIRESTORE_HOST) {
   throw new Error(
     "FIRESTORE_EMULATOR_HOST is not set: run this test inside " +
-      '`firebase emulators:exec --project demo-polysocial --only firestore,auth,functions "..."`.',
+      '`firebase emulators:exec --project demo-polysocial --only firestore,auth,functions,storage "..."`.',
   );
 }
 

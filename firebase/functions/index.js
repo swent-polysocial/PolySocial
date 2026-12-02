@@ -9,6 +9,7 @@
 const { initializeApp } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
 const { getFirestore } = require("firebase-admin/firestore");
+const { getStorage } = require("firebase-admin/storage");
 const logger = require("firebase-functions/logger");
 const { onDocumentDeleted, onDocumentWritten } = require("firebase-functions/v2/firestore");
 const { onCall } = require("firebase-functions/v2/https");
@@ -27,6 +28,7 @@ exports.deleteAccount = onCall({ region: REGION }, (request) =>
     auth: request.auth,
     db: getFirestore(),
     adminAuth: getAuth(),
+    storage: getStorage(),
     now: Date.now,
     logger,
   }),

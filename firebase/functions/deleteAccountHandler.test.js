@@ -29,6 +29,7 @@ const {
   REGION,
   USERNAME_PATTERN,
   deleteAccountHandler,
+  profilePhotoPath,
 } = require("./deleteAccountHandler");
 const { appUsernameRules } = require("../appProfileOptions");
 
@@ -61,6 +62,9 @@ const CHECK_IN_CALLS = [
   `commit:events/e1/checkIns/${UID},events/e2/checkIns/${UID}`,
   `query:checkIns uid == ${UID}`,
 ];
+/** The student's profile photo (#453), and another student's, which deleting the student must keep. */
+const PHOTO = `profilePhotos/${UID}.jpg`;
+const OTHER_PHOTO = "profilePhotos/student-uid-2.jpg";
 /** Another pair's friendship, which deleting the student must keep. */
 const OTHER_FRIENDSHIP = "friendships/student-uid-2~student-uid-3";
 /** The calls deleting the student's two friendships, as the default fake backend holds them. */
@@ -93,8 +97,8 @@ function backendError(code) {
  * registrations (paths `events/{eventId}/attendees/{uid}`, also other students') with their events'
  * `attendeeCount` (`events`, by path), one-to-one chats (`chats`, by path, with their `uids`; their
  * messages in `messages` under `chats/{pairId}/messages/{id}`), other accounts' deletion markers
- * (`deletedUids`) and delete-for-me markers (`hidden`, by path, also other students'), and a fake
- * Auth.
+ * (`deletedUids`) and delete-for-me markers (`hidden`, by path, also other students'), a fake
+ * Auth, and a fake Cloud Storage holding profile photos (`photos`, by path, #453).
  * A transaction's writes are applied together at its end, or none of them when one fails, as in
  * Firestore. `calls` records every operation in order; a failure set in `fail`
  * makes that operation throw (once, when `once`; only after it succeeded `after` times, if set).
@@ -123,6 +127,8 @@ function fakeBackend({
   beforeAnonymise = () => {},
   // Username documents by path, with their data (#448).
   usernames = {},
+  // Profile photo files by path (#453).
+  photos = [PHOTO, OTHER_PHOTO],
 } = {}) {
   const calls = [];
   const fail = {};
@@ -140,6 +146,7 @@ function fakeBackend({
     deletedUids: new Set(deletedUids),
     hidden,
     usernames: { ...usernames },
+    photos: new Set(photos),
   };
   const failIfAsked = (operation) => {
     const error = fail[operation];
@@ -396,13 +403,29 @@ function fakeBackend({
       state.authUserExists = false;
     },
   };
+  // The default bucket (#453). As in the Admin SDK, deleting a missing file fails with HTTP 404,
+  // unless `ignoreNotFound` is set.
+  const storage = {
+    bucket() {
+      return {
+        file: (path) => ({
+          async delete(options = {}) {
+            calls.push(`deleteFile:${path}`);
+            failIfAsked("file-delete");
+            if (!state.photos.has(path) && options.ignoreNotFound !== true) throw backendError(404);
+            state.photos.delete(path);
+          },
+        }),
+      };
+    },
+  };
   // Records every log entry, at any level, so a test can check exactly what was logged.
   const logs = [];
   const logger = {};
   for (const level of ["debug", "log", "info", "warn", "error"]) {
     logger[level] = (...entry) => logs.push([level, ...entry]);
   }
-  return { db, adminAuth, logger, logs, calls, fail, state };
+  return { db, adminAuth, storage, logger, logs, calls, fail, state };
 }
 
 /** Calls the handler as `auth` (undefined: nobody signed in). */
@@ -411,6 +434,7 @@ function callAs(backend, auth) {
     auth,
     db: backend.db,
     adminAuth: backend.adminAuth,
+    storage: backend.storage,
     now: () => NOW,
     logger: backend.logger,
   });
@@ -489,7 +513,7 @@ test("an association is refused and keeps its profile and Auth user", async () =
   }
 });
 
-test("profiles deleted and marked deleted, then registrations, friendships and chats, then Auth", async () => {
+test("profiles deleted and marked deleted, then the photo, registrations, friendships and chats, then Auth", async () => {
   const backend = fakeBackend();
   assert.deepEqual(await call(backend), { deleted: true });
   assert.deepEqual(backend.calls, [
@@ -500,6 +524,7 @@ test("profiles deleted and marked deleted, then registrations, friendships and c
     `set:deletedAccounts/${UID}`,
     `delete:users/${UID}`,
     `delete:publicProfiles/${UID}`,
+    `deleteFile:${PHOTO}`,
     ...REGISTRATION_CALLS,
     ...CHECK_IN_CALLS,
     "collection:friendships",
@@ -697,6 +722,72 @@ test("a student without check-ins is deleted too", async () => {
   assert.deepEqual(await call(backend), { deleted: true });
   assert.ok(!backend.calls.some((c) => c.startsWith("commit:events/")));
   assert.equal(backend.state.authUserExists, false);
+});
+
+// ---- The profile photo (#453) ----
+
+test("the profile photo's path is the one the Storage rules give its owner", () => {
+  assert.equal(profilePhotoPath(UID), PHOTO);
+});
+
+// After the profile transaction, the Storage rules refuse a new upload from the deleted user's
+// still-valid token (no users/{uid}, a deletion marker), so this one deletion is final.
+test("the student's profile photo is deleted after the profile transaction, others' are kept", async () => {
+  const backend = fakeBackend();
+  assert.deepEqual(await call(backend), { deleted: true });
+  const photo = backend.calls.indexOf(`deleteFile:${PHOTO}`);
+  assert.equal(backend.calls[photo - 1], `delete:publicProfiles/${UID}`);
+  assert.equal(backend.calls[photo + 1], "collectionGroup:attendees");
+  assert.deepEqual([...backend.state.photos], [OTHER_PHOTO]);
+});
+
+test("a student without a profile photo is deleted too", async () => {
+  const backend = fakeBackend({ photos: [OTHER_PHOTO] });
+  assert.deepEqual(await call(backend), { deleted: true });
+  assert.deepEqual([...backend.state.photos], [OTHER_PHOTO]);
+  assert.equal(backend.state.authUserExists, false);
+});
+
+test("a failed photo deletion keeps the Auth user and the rest, and a retry finishes", async () => {
+  const backend = fakeBackend();
+  backend.fail["file-delete"] = { error: backendError(503), once: true };
+  await assertHttpsError(call(backend), "unavailable", undefined);
+  assert.deepEqual(backend.logs, [
+    ["error", "deleteAccount step failed", { step: "delete-profile-photo", code: 503 }],
+  ]);
+  assert.deepEqual(backend.state.deletionMarker, {});
+  assert.equal(backend.state.publicProfile, null);
+  assert.ok(backend.state.photos.has(PHOTO));
+  assert.equal(backend.state.registrations.size, 3);
+  assert.equal(backend.state.authUserExists, true);
+
+  assert.deepEqual(await call(backend), { deleted: true });
+  assert.deepEqual([...backend.state.photos], [OTHER_PHOTO]);
+  assert.equal(backend.state.authUserExists, false);
+});
+
+test("Cloud Storage's statuses worth retrying are unavailable, any other is internal", async () => {
+  for (const [code, expected] of [
+    [408, "unavailable"], [429, "unavailable"], [500, "unavailable"], [502, "unavailable"],
+    [503, "unavailable"], [504, "unavailable"], [403, "internal"], [400, "internal"],
+  ]) {
+    const backend = fakeBackend();
+    backend.fail["file-delete"] = { error: backendError(code) };
+    await assertHttpsError(call(backend), expected, undefined);
+    assert.equal(backend.state.authUserExists, true, `${code}`);
+  }
+});
+
+test("a bucket that can't be found fails the photo step, logged by its name", async () => {
+  const backend = fakeBackend();
+  backend.storage.bucket = () => {
+    throw new Error("Bucket name not specified or invalid.");
+  };
+  await assertHttpsError(call(backend), "internal", undefined);
+  assert.deepEqual(backend.logs, [
+    ["error", "deleteAccount step failed", { step: "delete-profile-photo", code: null }],
+  ]);
+  assert.equal(backend.state.authUserExists, true);
 });
 
 // The marker is what the Security Rules check to refuse recreating the profiles with the deleted

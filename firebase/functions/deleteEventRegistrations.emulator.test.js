@@ -7,7 +7,7 @@
 
 // Deletes events in the Firestore emulator and waits for the deleteEventRegistrations trigger,
 // running in the Functions emulator. Run from the repository root (see the README):
-// firebase emulators:exec --project demo-polysocial --only firestore,auth,functions "node --test --test-concurrency=1 firebase/functions/*.emulator.test.js"
+// firebase emulators:exec --project demo-polysocial --only firestore,auth,functions,storage "node --test --test-concurrency=1 firebase/functions/*.emulator.test.js"
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { deleteRegistrationsOfDeletedEvent } = require("./registrations");

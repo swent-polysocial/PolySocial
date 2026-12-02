@@ -8,7 +8,7 @@
 // emulator only runs a scheduled function through the Pub/Sub emulator, which isn't started. One
 // test calls the function index.js exports instead, in this process, the way Cloud Scheduler calls
 // it over HTTP. Run from the repository root (see the README):
-// firebase emulators:exec --project demo-polysocial --only firestore,auth,functions "node --test --test-concurrency=1 firebase/functions/*.emulator.test.js"
+// firebase emulators:exec --project demo-polysocial --only firestore,auth,functions,storage "node --test --test-concurrency=1 firebase/functions/*.emulator.test.js"
 const { after, before, beforeEach, test } = require("node:test");
 const assert = require("node:assert/strict");
 const { deleteApp, getApps, initializeApp } = require("firebase-admin/app");
@@ -30,7 +30,7 @@ const PASSWORD = "fictional-password";
 if (!FIRESTORE_HOST || !AUTH_HOST) {
   throw new Error(
     "FIRESTORE_EMULATOR_HOST and FIREBASE_AUTH_EMULATOR_HOST are not set: run this test inside " +
-      '`firebase emulators:exec --project demo-polysocial --only firestore,auth,functions "..."`.',
+      '`firebase emulators:exec --project demo-polysocial --only firestore,auth,functions,storage "..."`.',
   );
 }
 
