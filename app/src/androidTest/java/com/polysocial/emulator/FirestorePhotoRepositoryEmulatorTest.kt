@@ -304,6 +304,21 @@ class FirestorePhotoRepositoryEmulatorTest {
   }
 
   @Test
+  fun anUploaderOutOfTheCircle_stillDeletesTheirPhoto() = runBlocking {
+    seedEvent()
+    val uid = checkedInStudent()
+    val repository = repository()
+    repository.upload("live", prepared)
+    val photo = repository.albumWhere { it.isNotEmpty() }.single()
+    // Cancelling after the event deletes the check-in, so the student leaves the circle (#421).
+    emulator.deleteAsAdmin("$EVENTS_COLLECTION/live/$CHECK_INS_COLLECTION", uid)
+
+    assertEquals(DeletePhotoResult.Deleted, repository.delete(photo))
+
+    assertFalse(emulator.existsAsAdmin("$EVENTS_COLLECTION/live/$PHOTOS_COLLECTION", photo.id))
+  }
+
+  @Test
   fun readingFiles_followsTheRules() = runBlocking {
     seedEvent()
     val ready = seedPhoto(OTHER_UID, 0, ready = true)
