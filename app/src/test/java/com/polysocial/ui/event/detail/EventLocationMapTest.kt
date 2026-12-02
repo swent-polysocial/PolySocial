@@ -7,13 +7,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.polysocial.model.event.Coordinates
 import com.polysocial.model.event.Event
@@ -39,7 +42,13 @@ class EventLocationMapTest {
   private val venue = Coordinates(46.52, 6.56)
   private val event =
       validEvent(startTime = Instant.parse("2027-02-17T18:00:00Z"))
-          .copy(id = "event-389", isPrivate = true, location = venue, locationName = "Satellite")
+          .copy(
+              id = "event-389",
+              isPrivate = true,
+              location = venue,
+              locationName = "Satellite",
+              description = "Meet at the venue. ".repeat(55),
+          )
   private val loaded =
       EventDetailUiState.Loaded(eventDetails(event, ZoneId.of("Europe/Zurich")), isOffline = false)
   private val rendered = mutableListOf<Pair<Event, Boolean>>()
@@ -76,11 +85,18 @@ class EventLocationMapTest {
   fun theStillCardAndLocationOpenTheSamePrivateEventAndBackReturnsToItsDetail() {
     show()
 
-    node(EventLocationMapTags.CARD).performScrollTo().assertIsDisplayed().performClick()
+    val card = node(EventLocationMapTags.CARD).performScrollTo().assertIsDisplayed()
+    val initialCardY = card.fetchSemanticsNode().positionInRoot.y
+    compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) {
+      it(0f, 120f)
+    }
+    val scrolledCardY = card.assertIsDisplayed().fetchSemanticsNode().positionInRoot.y
+    assertTrue(scrolledCardY < initialCardY)
+    card.performClick()
     node(EventLocationMapTags.SCREEN).assertIsDisplayed()
     compose.runOnIdle { assertEquals(listOf(event to true, event to false), rendered) }
     node(EventLocationMapTags.BACK).performClick()
-    node(EventLocationMapTags.CARD).assertIsDisplayed()
+    assertEquals(scrolledCardY, card.assertIsDisplayed().fetchSemanticsNode().positionInRoot.y)
     node(EventLocationMapTags.SCREEN).assertDoesNotExist()
 
     node(EventDetailTags.LOCATION)
