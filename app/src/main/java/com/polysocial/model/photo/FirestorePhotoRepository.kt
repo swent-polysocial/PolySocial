@@ -303,11 +303,26 @@ class FirestorePhotoRepository(
       photos(eventId).whereEqualTo(UPLOADER_ID_FIELD, uid).get(Source.SERVER).await().documents
 
   /**
-   * Whether the student [uid]'s document [id] at [eventId] exists on the server with the upload ID
-   * [uploadId], malformed or not.
+   * The data of the student [uid]'s document [id] at [eventId] on the server if it holds the upload
+   * ID [uploadId], malformed or not, or null.
    */
+  private suspend fun storedData(eventId: String, uid: String, id: String, uploadId: String) =
+      ownDocuments(eventId, uid)
+          .find { it.id == id && uploadIdOf(it.data) == uploadId }
+          ?.let { it.data.orEmpty() }
+
+  /** Whether [storedData] finds the document. */
   private suspend fun isStored(eventId: String, uid: String, id: String, uploadId: String) =
-      ownDocuments(eventId, uid).any { it.id == id && uploadIdOf(it.data) == uploadId }
+      storedData(eventId, uid, id, uploadId) != null
+
+  /**
+   * Whether a commit that failed may still have been applied: its answer timed out, or the
+   * connection dropped after sending it (Lucas's review). The server's documents then tell, by the
+   * upload's own ID.
+   */
+  private fun FirebaseFirestoreException.mayHaveCommitted() =
+      code == FirebaseFirestoreException.Code.DEADLINE_EXCEEDED ||
+          code == FirebaseFirestoreException.Code.UNAVAILABLE
 
   /** The upload ID in a photo document's [data], or null when it has none. */
   private fun uploadIdOf(data: Map<String, Any?>?): String? = data?.get(UPLOAD_ID_FIELD) as? String
@@ -318,7 +333,11 @@ class FirestorePhotoRepository(
         photoFromFirestore(eventId, it.id, it.data.orEmpty())
       }
 
-  /** Creates the photo [id]'s document, or false when the rules refuse it. */
+  /**
+   * Creates the photo [id]'s document, or false when the rules refuse it. A commit whose answer is
+   * lost counts as created when the server holds the document with this [uploadId], so Add never
+   * takes a second slot for it.
+   */
   private suspend fun create(
       eventId: String,
       id: String,
@@ -334,7 +353,11 @@ class FirestorePhotoRepository(
           .await()
       true
     } catch (e: FirebaseFirestoreException) {
-      if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) false else throw e
+      when {
+        e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED -> false
+        e.mayHaveCommitted() && isStored(eventId, uid, id, uploadId) -> true
+        else -> throw e
+      }
     }
   }
 
@@ -384,13 +407,14 @@ class FirestorePhotoRepository(
           }
           .await()
     } catch (e: FirebaseFirestoreException) {
-      if (
-          e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED &&
-              !isStored(eventId, uid, id, uploadId)
-      ) {
-        UploadPhotoResult.NotFound
-      } else {
-        throw e
+      when {
+        e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED &&
+            !isStored(eventId, uid, id, uploadId) -> UploadPhotoResult.NotFound
+        // The answer was lost: `ready` on the server, for this upload, means it was applied.
+        e.mayHaveCommitted() &&
+            storedData(eventId, uid, id, uploadId)?.get(STATUS_FIELD) == READY_STATUS ->
+            UploadPhotoResult.Uploaded(id)
+        else -> throw e
       }
     }
   }
