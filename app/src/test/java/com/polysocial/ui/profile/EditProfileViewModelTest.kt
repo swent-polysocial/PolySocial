@@ -99,6 +99,30 @@ class EditProfileViewModelTest {
   }
 
   @Test
+  fun blankBioClearsTheOldValueAndTrimmingPreservesTheDraft() {
+    profiles.getProfileResult = ProfileResult.Found(profile.copy(bio = "Old bio"))
+    val vm = viewModel()
+    vm.bio(" Old bio ")
+    assertFalse(vm.form().changed)
+    vm.bio("   ")
+    vm.save()
+    settle()
+    assertEquals(null, profiles.updatedProfiles.single().bio)
+    assertEquals("   ", vm.form().bio)
+  }
+
+  @Test
+  fun editingAnotherFieldPreservesAnUntouchedLegacyBio() {
+    val original = profile.copy(bio = " Existing bio ")
+    profiles.getProfileResult = ProfileResult.Found(original)
+    val vm = viewModel()
+    vm.year("MA1")
+    vm.save()
+    settle()
+    assertEquals(original.copy(year = "MA1"), profiles.updatedProfiles.single())
+  }
+
+  @Test
   fun bioAtTheLimitIsAcceptedAndLongerInputLeavesTheValidDraft() {
     val vm = viewModel()
     val limit = "x".repeat(MAX_PROFILE_BIO_LENGTH)

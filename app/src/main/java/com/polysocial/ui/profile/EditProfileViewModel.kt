@@ -23,6 +23,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
+internal const val PROFILE_EDITOR_READ_TIMEOUT_MILLIS = 10_000L
+
 /** The editor retains all values after a failed write; only a confirmed update closes it. */
 sealed interface EditProfileState {
   data object Loading : EditProfileState
@@ -45,12 +47,16 @@ sealed interface EditProfileState {
     val valid
       get() = section in SECTIONS && year in YEARS
 
+    // Preserve an untouched legacy bio when a different field is edited.
+    val editedBio: String?
+      get() = if (bio == original.bio.orEmpty()) original.bio else bio.trim().ifEmpty { null }
+
     val changed
       get() =
           section != original.section ||
               year != original.year ||
               interests != original.interests ||
-              bio != original.bio.orEmpty()
+              editedBio != original.bio
   }
 
   enum class Failure {
@@ -114,7 +120,7 @@ constructor(
             section = form.section,
             year = form.year,
             interests = form.interests,
-            bio = form.bio.ifEmpty { null },
+            bio = form.editedBio,
         ),
     )
   }
@@ -155,7 +161,7 @@ constructor(
           try {
             if (uid == null || !sameAccount()) null
             else
-                withTimeoutOrNull(10_000) {
+                withTimeoutOrNull(PROFILE_EDITOR_READ_TIMEOUT_MILLIS) {
                   (profiles.getProfile(uid) as? ProfileResult.Found)?.profile
                 }
           } catch (cancelled: CancellationException) {

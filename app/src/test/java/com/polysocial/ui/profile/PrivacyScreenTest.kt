@@ -29,15 +29,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
@@ -49,7 +51,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
@@ -61,9 +62,14 @@ import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.polysocial.MainActivity
 import com.polysocial.R
+import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.privacy.PrivacyContactLauncher
 import com.polysocial.model.user.FakeUserProfileRepository
+import com.polysocial.model.user.ProfileResult
+import com.polysocial.model.user.ProfileVisibility
+import com.polysocial.model.user.UpdateProfileResult
+import com.polysocial.model.user.UserProfile
 import com.polysocial.resources.C
 import com.polysocial.ui.navigation.AppShell
 import com.polysocial.ui.navigation.Tab
@@ -74,6 +80,7 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -90,6 +97,109 @@ class PrivacyScreenTest {
   @get:Rule(order = 2) val rule = createAndroidComposeRule<MainActivity>()
   private val context = ApplicationProvider.getApplicationContext<Context>()
   private lateinit var navController: NavHostController
+
+  private val profile =
+      UserProfile(
+          uid = "u1",
+          email = "a@epfl.ch",
+          displayName = "Test Student",
+          section = "IN",
+          year = "BA3",
+      )
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  @Config(sdk = [35], qualifiers = "w360dp-h800dp-mdpi")
+  fun defaultPrivateChoiceKeepsItsAudienceDuringAnOfflineFailure() {
+    val auth = FakeAuthRepository(AuthUser(profile.uid, profile.email, isEmailVerified = true))
+    val profiles = FakeUserProfileRepository(ProfileResult.Found(profile))
+    profiles.updateProfileResult = UpdateProfileResult.NetworkError
+    val viewModel = PrivacyViewModel("", PrivacyContactLauncher { _, _ -> false }, auth, profiles)
+    showVisibility(viewModel)
+    rule.waitForIdle()
+    val private = rule.onNodeWithTag(ProfileVisibilityTags.PRIVATE)
+    val public = rule.onNodeWithTag(ProfileVisibilityTags.PUBLIC)
+    private.assertIsSelected()
+    capture(C.Tag.privacy_screen, "profile-visibility")
+    public.assertIsNotSelected().performClick()
+    rule.waitForIdle()
+    private.assertIsSelected()
+    rule
+        .onNodeWithTag(ProfileVisibilityTags.ERROR)
+        .assertTextEquals(text(R.string.profile_visibility_offline))
+    profiles.updateProfileResult = UpdateProfileResult.Updated
+    rule.onNodeWithTag(ProfileVisibilityTags.RETRY).performClick()
+    rule.waitForIdle()
+    public.assertIsSelected()
+    assertEquals(2, profiles.updatedProfiles.size)
+  }
+
+  @Test
+  fun visibilityLoadFailureOffersRetryWithoutClaimingTheDefaultIsSaved() {
+    val auth = FakeAuthRepository(AuthUser(profile.uid, profile.email, isEmailVerified = true))
+    val profiles = FakeUserProfileRepository(ProfileResult.NetworkError)
+    val viewModel = PrivacyViewModel("", PrivacyContactLauncher { _, _ -> false }, auth, profiles)
+    showVisibility(viewModel)
+    rule.waitForIdle()
+    rule.onNodeWithTag(ProfileVisibilityTags.PRIVATE).assertDoesNotExist()
+    rule
+        .onNodeWithTag(ProfileVisibilityTags.ERROR)
+        .assertTextEquals(text(R.string.edit_profile_load_failed))
+    profiles.getProfileResult = ProfileResult.Found(profile)
+    rule.onNodeWithTag(ProfileVisibilityTags.RETRY).performClick()
+    rule.waitForIdle()
+    rule.onNodeWithTag(ProfileVisibilityTags.PRIVATE).assertIsSelected()
+    rule.onNodeWithTag(ProfileVisibilityTags.ERROR).assertDoesNotExist()
+  }
+
+  @Test
+  fun privateChoiceIsConfirmedOnlyAfterTheFailedSaveIsRetried() {
+    val auth = FakeAuthRepository(AuthUser(profile.uid, profile.email, isEmailVerified = true))
+    val profiles =
+        FakeUserProfileRepository(
+            ProfileResult.Found(profile.copy(profileVisibility = ProfileVisibility.PUBLIC))
+        )
+    profiles.updateProfileResult = UpdateProfileResult.UnexpectedError
+    val viewModel = PrivacyViewModel("", PrivacyContactLauncher { _, _ -> false }, auth, profiles)
+    showVisibility(viewModel)
+    rule.waitForIdle()
+    val private = rule.onNodeWithTag(ProfileVisibilityTags.PRIVATE)
+    val public = rule.onNodeWithTag(ProfileVisibilityTags.PUBLIC)
+    public.assertIsSelected()
+    private.assertIsNotSelected().performClick()
+    rule.waitForIdle()
+    rule
+        .onNodeWithTag(ProfileVisibilityTags.ERROR)
+        .assertTextEquals(text(R.string.profile_visibility_failed))
+    public.assertIsSelected()
+    private.assertIsNotSelected()
+    profiles.updateProfileResult = UpdateProfileResult.Updated
+    rule.onNodeWithTag(ProfileVisibilityTags.RETRY).performClick()
+    rule.waitForIdle()
+    private.assertIsSelected()
+    public.assertIsNotSelected()
+    assertEquals(listOf(profile, profile), profiles.updatedProfiles)
+    rule.onNodeWithTag(ProfileVisibilityTags.ERROR).assertDoesNotExist()
+  }
+
+  private fun showVisibility(viewModel: PrivacyViewModel) {
+    viewModel.enableVisibility(true)
+    rule.activity.setContent {
+      val state by viewModel.uiState.collectAsState()
+      PolySocialTheme {
+        PrivacyScreen(
+            state,
+            {},
+            {},
+            {},
+            {},
+            {},
+            onVisibilityRetry = viewModel::retryVisibility,
+            onVisibilityChoice = viewModel::setVisibility,
+        )
+      }
+    }
+  }
 
   private fun text(id: Int) = context.getString(id)
 
@@ -202,6 +312,10 @@ class PrivacyScreenTest {
         .onNodeWithText(text(R.string.privacy_notice_account_body))
         .assertTextContains(
             "You can appear in a public friend’s list even if your own profile is private.",
+            substring = true,
+        )
+        .assertTextContains(
+            "Any verified EPFL student can read your public profile by your account identifier",
             substring = true,
         )
         .assertTextContains(
@@ -560,10 +674,9 @@ class PrivacyScreenTest {
   fun openingTheFullNoticeClearsFeedbackOnTheSummaryBackStack() {
     openFromProfile()
     rule.onNodeWithTag(C.Tag.privacy_download).performScrollTo().performClick()
-    rule
-        .onNodeWithTag(C.Tag.privacy_full_notice)
-        .performScrollTo()
-        .performSemanticsAction(SemanticsActions.OnClick)
+    // Scroll the final row into view so the notice above it clears the transient snackbar.
+    rule.onNodeWithTag(C.Tag.privacy_delete).performScrollTo()
+    rule.onNodeWithTag(C.Tag.privacy_full_notice).assertIsDisplayed().performClick()
     rule.onNodeWithTag(C.Tag.privacy_notice_heading).assertIsDisplayed()
     rule.onNodeWithTag(C.Tag.privacy_back).performClick()
     rule.onNodeWithTag(C.Tag.privacy_heading).performScrollTo().assertIsDisplayed()
@@ -585,7 +698,7 @@ class PrivacyScreenTest {
         )
     rule.activity.setContent { PolySocialTheme { FullPrivacyNoticeRoute({}, model) } }
     rule.onNodeWithTag(C.Tag.privacy_contact).performScrollTo().performClick()
-    org.junit.Assert.assertEquals(
+    assertEquals(
         "team@example.invalid" to text(R.string.privacy_contact_subject),
         draft,
     )
@@ -615,7 +728,7 @@ class PrivacyScreenTest {
     rule.onNodeWithText(text(R.string.privacy_contact_no_app)).assertDoesNotExist()
     canOpen = true
     rule.onNodeWithTag(C.Tag.privacy_contact).performClick()
-    org.junit.Assert.assertEquals(2, attempts)
+    assertEquals(2, attempts)
     rule.onNodeWithTag(C.Tag.privacy_notice_screen).assertIsDisplayed()
     rule.onNodeWithText(text(R.string.privacy_contact_no_app)).assertDoesNotExist()
   }
@@ -645,7 +758,7 @@ class PrivacyScreenTest {
     rule.onNodeWithTag(C.Tag.privacy_back).performScrollTo().performClick()
     rule.onNodeWithText("Returned").assertIsDisplayed()
     org.junit.Assert.assertNull(model.uiState.value.contactMessage)
-    org.junit.Assert.assertEquals(1, opened)
+    assertEquals(1, opened)
   }
 
   @Test
@@ -723,11 +836,11 @@ class PrivacyScreenTest {
       }
     }
     rule.onNodeWithTag(C.Tag.privacy_full_notice).performScrollTo().performClick()
-    org.junit.Assert.assertEquals(1, noticeCalls)
+    assertEquals(1, noticeCalls)
     rule.onNodeWithTag(C.Tag.privacy_delete).performScrollTo().performClick()
-    org.junit.Assert.assertEquals(1, deleteCalls)
+    assertEquals(1, deleteCalls)
     rule.onNodeWithTag(C.Tag.privacy_back).performScrollTo().performClick()
-    org.junit.Assert.assertEquals(1, backCalls)
+    assertEquals(1, backCalls)
   }
 
   @Test
@@ -748,8 +861,12 @@ class PrivacyScreenTest {
     rule.onNodeWithText(text(R.string.privacy_attendance_title)).assertIsDisplayed()
     rule.onNodeWithTag(C.Tag.privacy_matching).assertIsOff()
     rule.onNodeWithTag(C.Tag.privacy_full_notice).performScrollTo().assertIsDisplayed()
-    val image = rule.onNodeWithTag(C.Tag.privacy_screen).captureToImage().asAndroidBitmap()
-    val output = File("build/reports/privacy/privacy-summary.png")
+    capture(C.Tag.privacy_screen, "privacy-summary")
+  }
+
+  private fun capture(tag: String, name: String) {
+    val image = rule.onNodeWithTag(tag).captureToImage().asAndroidBitmap()
+    val output = File("build/reports/privacy/$name.png")
     output.parentFile?.mkdirs()
     output.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
   }

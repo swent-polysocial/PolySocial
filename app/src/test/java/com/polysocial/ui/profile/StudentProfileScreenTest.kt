@@ -87,7 +87,7 @@ class StudentProfileScreenTest {
     compose.onNodeWithTag(C.Tag.student_profile_bio).assertTextEquals("Hiking and board games")
     compose.runOnIdle { profile = profile.copy(profileVisibility = ProfileVisibility.PRIVATE) }
     compose.onNodeWithTag(C.Tag.student_profile_bio).assertTextEquals("Hiking and board games")
-    compose.runOnIdle { profile = profile.copy(bio = "") }
+    compose.runOnIdle { profile = profile.copy(bio = "   ") }
     compose.onNodeWithTag(C.Tag.student_profile_bio).assertDoesNotExist()
   }
 

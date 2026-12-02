@@ -51,7 +51,7 @@ fun StudentProfileCard(profile: PublicProfile, modifier: Modifier = Modifier) {
   Column(modifier) {
     ProfileHeader(profile)
     profile.bio
-        ?.takeIf { it.isNotEmpty() }
+        ?.takeIf { it.isNotBlank() }
         ?.let { bio ->
           Spacer(Modifier.height(16.dp))
           Text(
