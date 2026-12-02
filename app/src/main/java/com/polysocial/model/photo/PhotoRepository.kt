@@ -33,7 +33,10 @@ sealed interface UploadPhotoResult {
   /** The student already has [MAX_PHOTOS_PER_STUDENT] photos here. Nothing was written. */
   data object LimitReached : UploadPhotoResult
 
-  /** [PhotoRepository.retryUpload]'s photo no longer exists, for example deleted meanwhile. */
+  /**
+   * The photo no longer exists as this upload: it was deleted, or a new photo took its slot, before
+   * [PhotoRepository.retryUpload] or while the files uploaded. The new photo is untouched.
+   */
   data object NotFound : UploadPhotoResult
 
   /**
@@ -111,8 +114,10 @@ interface PhotoRepository {
   fun observePhotos(eventId: String): Flow<AlbumPhotos>
 
   /**
-   * Adds [photo] to the album of the event [eventId], in the signed-in student's first free slot
-   * ([freeSlot]) as the server has them, with a new random upload ID.
+   * Adds [photo] to the album of the event [eventId], in the signed-in student's first free slot as
+   * the server has their documents (like [freeSlot], a malformed one holding its slot too), with a
+   * new random upload ID. A lost answer never adds the photo twice: the upload ID tells this
+   * upload's own document from another's.
    *
    * A missing user is [UploadPhotoResult.NotSignedIn], files outside the limits
    * [UploadPhotoResult.InvalidPhoto], and an offline device [UploadPhotoResult.NetworkError], all
