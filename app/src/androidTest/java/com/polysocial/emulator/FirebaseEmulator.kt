@@ -7,8 +7,7 @@
 // Mohamed Khellaf (reviewed and revised).
 // Contributors: Claude (Opus 5.5, Anthropic) (the wipe also retries a cancelled answer, #363).
 // Contributors: Claude (Opus 5.5, Anthropic) (Cloud Storage for the album's tests, #424);
-// Konstantinos
-// Perdikeas (directed, reviewed and owns it).
+// Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.emulator
 
 import android.net.Uri

@@ -2,8 +2,7 @@
 // injection, #156).
 // Contributors: Claude (drafted the shared Firestore provider, #45).
 // Contributors: Claude (Opus 5.5, Anthropic) (the Cloud Storage provider and its retry limit,
-// #424);
-// Konstantinos Perdikeas (directed, reviewed and owns it).
+// #424); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.firebase
 
 import com.google.firebase.firestore.FirebaseFirestore

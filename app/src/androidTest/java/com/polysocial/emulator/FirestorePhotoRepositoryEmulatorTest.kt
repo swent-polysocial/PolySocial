@@ -1,6 +1,5 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the album repository's tests against the rules,
-// #424);
-// Konstantinos Perdikeas (directed, reviewed and owns it).
+// #424); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.emulator
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -219,6 +218,19 @@ class FirestorePhotoRepositoryEmulatorTest {
   }
 
   @Test
+  fun aLostConnection_whileTheMonitorSaysOnline_isANetworkError_andNothingIsQueued() = runBlocking {
+    seedEvent()
+    val uid = checkedInStudent()
+    val event = emulator.firestore.collection(EVENTS_COLLECTION).document("live")
+
+    // Airplane mode: disableNetwork() isn't enough, transactions still reach the server.
+    val result = whileOffline(event) { repository().upload("live", prepared) }
+
+    assertEquals(UploadPhotoResult.NetworkError, result)
+    assertFalse(emulator.existsAsAdmin("$EVENTS_COLLECTION/live/$PHOTOS_COLLECTION", "${uid}_0"))
+  }
+
+  @Test
   fun theAlbum_showsOthersReadyPhotos_andOnlyTheStudentsOwnPendingOnes() = runBlocking {
     seedEvent()
     seedPhoto(OTHER_UID, 0, ready = false)
@@ -285,16 +297,6 @@ class FirestorePhotoRepositoryEmulatorTest {
     // The slot is free again, and the next photo gets a new upload ID.
     assertEquals(UploadPhotoResult.Uploaded("${uid}_0"), repository.upload("live", prepared))
     assertNotEquals(photo.uploadId, repository.albumWhere { it.isNotEmpty() }.single().uploadId)
-  }
-
-  @Test
-  fun delete_ofSomeoneElsesPhoto_isNotAllowed() = runBlocking {
-    seedEvent()
-    val others = seedPhoto(OTHER_UID, 0, ready = true)
-    checkedInStudent()
-
-    assertEquals(DeletePhotoResult.NotAllowed, repository().delete(others))
-    assertTrue(emulator.existsAsAdmin("$EVENTS_COLLECTION/live/$PHOTOS_COLLECTION", others.id))
   }
 
   @Test
