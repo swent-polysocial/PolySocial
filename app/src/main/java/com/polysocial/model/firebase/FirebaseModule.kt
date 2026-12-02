@@ -1,9 +1,13 @@
 // Contributors: OpenAI Codex (replace terminated Firestore instances and document provider
 // injection, #156).
 // Contributors: Claude (drafted the shared Firestore provider, #45).
+// Contributors: Claude (Opus 5.5, Anthropic) (the Cloud Storage provider and its retry limit,
+// #424);
+// Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.firebase
 
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.storage.FirebaseStorage
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -21,4 +25,21 @@ object FirebaseModule {
   @Provides fun firestore(session: FirestoreSession): FirebaseFirestore = session.database
 
   @Provides fun sessionCache(session: FirestoreSession): SessionCache = session
+
+  /**
+   * The app's [FirebaseStorage], for the album's photos (#424). Storage retries an upload or a
+   * download for 10 minutes by default; [STORAGE_RETRY_MILLIS] bounds it, so a lost connection
+   * shows Try again within half a minute instead. Inject `Provider<FirebaseStorage>`, so nothing
+   * builds it before it is used.
+   */
+  @Provides
+  fun storage(): FirebaseStorage =
+      FirebaseStorage.getInstance().apply {
+        maxUploadRetryTimeMillis = STORAGE_RETRY_MILLIS
+        maxDownloadRetryTimeMillis = STORAGE_RETRY_MILLIS
+        maxOperationRetryTimeMillis = STORAGE_RETRY_MILLIS
+      }
+
+  /** How long Cloud Storage retries one upload, download or other operation: 30 s. */
+  const val STORAGE_RETRY_MILLIS = 30_000L
 }
