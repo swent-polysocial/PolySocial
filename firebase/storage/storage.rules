@@ -46,9 +46,16 @@ service firebase.storage {
         return request.auth.uid in event().get('organizerIds', []);
       }
 
-      // 2 reads: the event, then the organizer's own profile.
+      // 2 reads: the event, then the organizer's own profile. An association organizes only an
+      // association event it created, as the event's read rule says: one still listed on a
+      // student's event, once its profile became an association's, is refused (Lucas's review of
+      // #572).
       function isActiveOrganizer() {
-        return isOrganizer() && isActiveAccount();
+        return isOrganizer()
+            && isActiveAccount()
+            && (profile().data.get('accountType', 'student') != 'association'
+                || (event().get('isAssociationEvent', false) == true
+                    && event().get('createdBy', null) == request.auth.uid));
       }
 
       // 2 reads: the event, then the student's check-in. A check-in exists only for a registered
