@@ -1,7 +1,9 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; reused geographic coordinate validation, #389).
 // Contributors: Claude (Sonnet 5.5, Anthropic) (the public-transport directions link, #391).
 package com.polysocial.model.directions
 
 import com.polysocial.model.event.Coordinates
+import com.polysocial.model.event.isGeographic
 import java.util.Locale
 
 /**
@@ -16,8 +18,7 @@ import java.util.Locale
  */
 fun transitDirectionsLink(destination: Coordinates): String? {
   val (latitude, longitude) = destination
-  if (!latitude.isFinite() || !longitude.isFinite()) return null
-  if (latitude !in -90.0..90.0 || longitude !in -180.0..180.0) return null
+  if (!destination.isGeographic()) return null
   return "https://www.google.com/maps/dir/?api=1&destination=" +
       "${degrees(latitude)},${degrees(longitude)}&travelmode=transit"
 }

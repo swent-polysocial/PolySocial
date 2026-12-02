@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; hermetic event map in app flows, #389).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; #450 under Lucas Pinto Ricardo's supervision and
 // approval).
 // Contributors: Claude Opus 5.5 (a fake FriendRepository for the scanner's ViewModel, #359);
@@ -113,6 +114,7 @@ import com.polysocial.typeText
 import com.polysocial.ui.event.create.LocationPickerTags
 import com.polysocial.ui.event.detail.EventDetailTags
 import com.polysocial.ui.event.list.EventsTags
+import com.polysocial.ui.map.localMapHttpRule
 import dagger.hilt.android.testing.BindValue
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -144,7 +146,7 @@ import org.junit.runner.RunWith
  *    lists it, while another organizer's event stays (#130, #131).
  *
  * Every data source is a fake bound through Hilt (no Firebase, no network, no real user data) and
- * the clock is fixed, as in [M1EndToEndTest]. The Map tab is never opened, so Mapbox isn't drawn.
+ * the clock is fixed, as in [M1EndToEndTest]. The embedded map's SDK requests are intercepted.
  */
 @HiltAndroidTest
 @UninstallModules(
@@ -228,7 +230,8 @@ class ManageEventEndToEndTest {
       FakeGeocodingService(searchResult = PlaceSearchResult.Found(listOf(ROLEX)))
 
   @get:Rule(order = 0) val hiltRule = HiltAndroidRule(this)
-  @get:Rule(order = 1) val compose = createAndroidComposeRule<MainActivity>()
+  @get:Rule(order = 1) val localMap = localMapHttpRule()
+  @get:Rule(order = 2) val compose = createAndroidComposeRule<MainActivity>()
 
   @Test
   fun organizerManagesTheirEvent() {

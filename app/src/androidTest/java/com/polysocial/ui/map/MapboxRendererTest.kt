@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; hermetic venue renderer and gesture test, #389).
 // Contributors: OpenAI Codex (hermetic native marker, failure and consent tests for #50).
 package com.polysocial.ui.map
 
@@ -12,7 +13,10 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeUp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.mapbox.bindgen.ExpectedFactory
 import com.mapbox.bindgen.Value
@@ -41,13 +45,21 @@ import com.mapbox.maps.plugin.MapPlugin
 import com.mapbox.maps.plugin.Plugin
 import com.mapbox.maps.plugin.delegates.MapAttributionDelegate
 import com.mapbox.maps.plugin.delegates.MapDelegateProvider
+import com.mapbox.maps.plugin.gestures.gestures
 import com.polysocial.model.event.Coordinates
 import com.polysocial.model.event.Event
 import com.polysocial.model.event.EventCategory
+import com.polysocial.ui.event.detail.EventDetailScreen
+import com.polysocial.ui.event.detail.EventDetailTags
+import com.polysocial.ui.event.detail.EventDetailUiState
+import com.polysocial.ui.event.detail.EventLocationMapTags
+import com.polysocial.ui.event.detail.eventDetails
+import com.polysocial.ui.event.detail.eventLocationMaps
 import com.polysocial.ui.theme.PolySocialTheme
 import java.io.File
 import java.net.URI
 import java.time.Instant
+import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -59,6 +71,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
 
 /** Exercises the actual native renderer with an empty local style and no live HTTP requests. */
@@ -244,6 +257,68 @@ class MapboxRendererTest {
     }
   }
 
+  @Test
+  fun detailPreviewCentersOneVenueAndTheFullMapAllowsPanning() {
+    val venue =
+        event("venue", "Private meetup", 6.5668, 46.5191)
+            .copy(isPrivate = true, description = "Try a new game with friends. ".repeat(16))
+    val detail =
+        EventDetailUiState.Loaded(
+            eventDetails(venue, ZoneId.of("Europe/Zurich")),
+            isOffline = false,
+        )
+    contentInstalled = true
+    compose.setContent {
+      if (visible.value) {
+        PolySocialTheme {
+          EventDetailScreen(
+              detail,
+              onBack = {},
+              onRetry = {},
+              locationMaps = eventLocationMaps(tokenConfigured = true),
+          )
+        }
+      }
+    }
+    val card = compose.onNodeWithTag(EventLocationMapTags.CARD)
+    card.performScrollTo().assertIsDisplayed()
+    val preview = nativeMap()
+    assertEquals(1, renderedPoints(preview, 1).size)
+    val expected = Point.fromLngLat(venue.location.longitude, venue.location.latitude)
+    compose.runOnIdle {
+      assertEquals(expected.longitude(), preview.mapboxMap.cameraState.center.longitude(), 0.000001)
+      assertEquals(expected.latitude(), preview.mapboxMap.cameraState.center.latitude(), 0.000001)
+      assertFalse(preview.gestures.scrollEnabled)
+      assertFalse(preview.gestures.pinchToZoomEnabled)
+    }
+    val cardY = card.fetchSemanticsNode().positionInRoot.y
+    card.performTouchInput { swipeUp(startY = height * .85f, endY = height * .15f) }
+    compose.waitUntil(TIMEOUT) { card.fetchSemanticsNode().positionInRoot.y < cardY }
+    compose.runOnIdle {
+      assertEquals(expected.longitude(), preview.mapboxMap.cameraState.center.longitude(), 0.000001)
+      assertEquals(expected.latitude(), preview.mapboxMap.cameraState.center.latitude(), 0.000001)
+    }
+    card.performScrollTo().performTouchInput { click(Offset(width * .75f, height * .35f)) }
+    compose.onNodeWithTag(EventLocationMapTags.SCREEN).assertIsDisplayed()
+
+    val full = nativeMap()
+    assertEquals(1, renderedPoints(full, 1).size)
+    val fullCenter = compose.runOnIdle {
+      val center = full.mapboxMap.cameraState.center
+      assertEquals(expected.longitude(), center.longitude(), 0.000001)
+      assertEquals(expected.latitude(), center.latitude(), 0.000001)
+      assertTrue(full.gestures.scrollEnabled)
+      assertTrue(full.gestures.pinchToZoomEnabled)
+      center
+    }
+    compose.onNodeWithTag(MapTags.CANVAS).performTouchInput { swipeLeft() }
+    compose.waitUntil(TIMEOUT) {
+      compose.runOnUiThread { full.mapboxMap.cameraState.center != fullCenter }
+    }
+    compose.onNodeWithTag(EventLocationMapTags.BACK).performClick()
+    compose.onNodeWithTag(EventDetailTags.TITLE).assertTextEquals(venue.title)
+  }
+
   private fun show(events: List<Event>) {
     state.value = MapUiState(status = MapContentStatus.READY, events = events)
     contentInstalled = true
@@ -386,7 +461,7 @@ class MapboxRendererTest {
     }
   }
 
-  private class LocalMapHttp : HttpServiceInterceptorInterface {
+  internal class LocalMapHttp : HttpServiceInterceptorInterface {
     val rejectStyle = AtomicBoolean(false)
     val styleRequests = AtomicInteger(0)
 
@@ -449,3 +524,15 @@ class MapboxRendererTest {
     const val OFFLINE_LAYER = """{"id":"uncached-layer","type":"raster","source":"uncached"}"""
   }
 }
+
+/** Blocks real SDK requests during app flows that can open the inline event map. */
+internal fun localMapHttpRule() =
+    object : ExternalResource() {
+      override fun before() {
+        HttpServiceFactory.setHttpServiceInterceptor(MapboxRendererTest.LocalMapHttp())
+      }
+
+      override fun after() {
+        HttpServiceFactory.setHttpServiceInterceptor(null)
+      }
+    }

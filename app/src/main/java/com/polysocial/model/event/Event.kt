@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared coordinate validation, #389).
 // Contributors: Claude (drafted the Event model and withCreator; the place name, #112); Mohamed
 // Khellaf (reviewed). Claude (keeping the stored organizers on update, #130); Franciszek Najda
 // (reviewed).
@@ -10,6 +11,10 @@ import java.time.Instant
 
 /** A point on the map in degrees (WGS 84), independent of the map SDK. */
 data class Coordinates(val latitude: Double, val longitude: Double)
+
+/** Rejects non-finite and out-of-range values before displaying or sharing a stored place. */
+internal fun Coordinates.isGeographic(): Boolean =
+    latitude in -90.0..90.0 && longitude in -180.0..180.0
 
 /**
  * The kind of event, picked from the chips on the Create Event form. [OTHER] is for events that fit

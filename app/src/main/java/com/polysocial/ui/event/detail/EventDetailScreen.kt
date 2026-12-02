@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; single-event map in detail, #389).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; render actual detail verification, #386).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; venue check-in for #469 under Lucas Pinto
 // Ricardo’s supervision and approval).
@@ -46,6 +47,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -135,6 +137,7 @@ import com.polysocial.model.association.badgeFor
 import com.polysocial.model.directions.transitDirectionsLink
 import com.polysocial.model.event.Coordinates
 import com.polysocial.model.event.EventCategory
+import com.polysocial.model.event.isGeographic
 import com.polysocial.model.event.isOpenToAllSections
 import com.polysocial.ui.common.ConfirmationSheet
 import com.polysocial.ui.common.LoadingState
@@ -155,6 +158,7 @@ import com.polysocial.ui.theme.AccentText
 import com.polysocial.ui.theme.Bg
 import com.polysocial.ui.theme.Border
 import com.polysocial.ui.theme.Disabled
+import com.polysocial.ui.theme.Info
 import com.polysocial.ui.theme.Ink
 import com.polysocial.ui.theme.Ink2
 import com.polysocial.ui.theme.Ink3
@@ -273,6 +277,7 @@ fun EventDetailRoute(
     viewModel: EventDetailViewModel = hiltViewModel(),
     isStudent: Boolean = false,
     directions: DirectionsViewModel = rememberDirectionsViewModel(),
+    locationMaps: EventLocationMaps? = null,
 ) {
   val state by viewModel.uiState.collectAsStateWithLifecycle()
   val cancelState by viewModel.cancelState.collectAsStateWithLifecycle()
@@ -354,6 +359,7 @@ fun EventDetailRoute(
           onKeepEvent = viewModel::onKeepEvent,
       ),
       onRetryGoing = viewModel::retryGoingCount,
+      locationMaps = locationMaps,
       onFindGroup = onFindGroup,
       onOpenGroup = onOpenGroup,
       checkInPrompt = { entry?.let { CheckInPrompt(it, onOpen = { checkInOpen = true }) } },
@@ -427,7 +433,10 @@ fun EventDetailScreen(
     onOpenGroup: () -> Unit = {},
     checkInPrompt: @Composable () -> Unit = {},
     directions: EventDirections = EventDirections(),
+    locationMaps: EventLocationMaps? = null,
 ) {
+  var showLocationMap by rememberSaveable { mutableStateOf(false) }
+  val detailScroll = rememberScrollState()
   val snackbarHostState = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
   val manageUnavailable = stringResource(R.string.manage_event_not_available)
@@ -456,17 +465,27 @@ fun EventDetailScreen(
                 onUnavailable = { showSnackbar(manageUnavailable) },
             )
           } else {
-            EventContent(
-                state,
-                onBack,
-                snackbarHostState,
-                organizer,
-                onFindGroup = onFindGroup,
-                onOpenGroup = onOpenGroup,
-                attendance = attendance,
-                checkInPrompt = checkInPrompt,
-                onDirections = directions.onOpen,
-            )
+            val maps = locationMaps?.takeIf { state.details.event.location.isGeographic() }
+            if (showLocationMap && maps != null) {
+              FullEventLocationMap(state, maps, snackbarHostState, directions.onOpen) {
+                showLocationMap = false
+              }
+            } else {
+              EventContent(
+                  state,
+                  onBack,
+                  snackbarHostState,
+                  organizer,
+                  onFindGroup = onFindGroup,
+                  onOpenGroup = onOpenGroup,
+                  attendance = attendance,
+                  checkInPrompt = checkInPrompt,
+                  onDirections = directions.onOpen,
+                  scrollState = detailScroll,
+                  locationMaps = maps,
+                  onOpenMap = { showLocationMap = true },
+              )
+            }
           }
       EventDetailUiState.NotFound ->
           MessageState(
@@ -536,13 +555,16 @@ private fun EventContent(
     attendance: EventAttendanceActions,
     checkInPrompt: @Composable () -> Unit,
     onDirections: (Coordinates) -> Unit,
+    scrollState: ScrollState,
+    locationMaps: EventLocationMaps?,
+    onOpenMap: () -> Unit,
 ) {
   val details = state.details
   val event = details.event
   val category = event.category.style
   Column(Modifier.fillMaxSize()) {
     Box(Modifier.weight(1f)) {
-      Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+      Column(Modifier.fillMaxSize().verticalScroll(scrollState)) {
         // The category tile overlaps the bottom of the header, as in Figma.
         Box {
           Header(category.tileColor, onBack, onEdit = organizer.onEdit.takeIf { state.isOrganizer })
@@ -619,6 +641,7 @@ private fun EventContent(
               subtitleTag = EventDetailTags.TIME,
           )
           Spacer(Modifier.height(12.dp))
+          val openMapLabel = locationMaps?.let { stringResource(R.string.event_detail_open_map) }
           InfoRow(
               icon = R.drawable.ic_pin,
               title =
@@ -626,7 +649,23 @@ private fun EventContent(
                     stringResource(R.string.event_detail_unnamed_location)
                   },
               titleTag = EventDetailTags.LOCATION,
+              trailingLabel = openMapLabel,
+              modifier =
+                  if (openMapLabel == null) Modifier
+                  else
+                      Modifier.fillMaxWidth()
+                          .heightIn(min = 48.dp)
+                          .clickable(
+                              onClickLabel = openMapLabel,
+                              role = Role.Button,
+                              onClick = onOpenMap,
+                          )
+                          .testTag(EventDetailTags.LOCATION),
           )
+          if (locationMaps != null) {
+            Spacer(Modifier.height(12.dp))
+            EventLocationCard(event, locationMaps, onOpenMap)
+          }
           // Nobody plans a trip to an event that is over, nor to a place with no usable
           // coordinates.
           if (!state.hasEnded && transitDirectionsLink(event.location) != null) {
@@ -1263,8 +1302,11 @@ private fun InfoRow(
     titleTag: String,
     subtitle: String? = null,
     subtitleTag: String? = null,
+    trailingLabel: String? = null,
+    modifier: Modifier = Modifier,
 ) {
   Row(
+      modifier = modifier,
       horizontalArrangement = Arrangement.spacedBy(12.dp),
       verticalAlignment = Alignment.CenterVertically,
   ) {
@@ -1279,8 +1321,13 @@ private fun InfoRow(
           modifier = Modifier.size(18.dp),
       )
     }
-    Column {
-      Text(title, style = ROW_TITLE_STYLE, color = Ink, modifier = Modifier.testTag(titleTag))
+    Column(if (trailingLabel == null) Modifier else Modifier.weight(1f)) {
+      Text(
+          title,
+          style = ROW_TITLE_STYLE,
+          color = Ink,
+          modifier = if (trailingLabel == null) Modifier.testTag(titleTag) else Modifier,
+      )
       if (subtitle != null) {
         Text(
             subtitle,
@@ -1289,6 +1336,14 @@ private fun InfoRow(
             modifier = subtitleTag?.let { Modifier.testTag(it) } ?: Modifier,
         )
       }
+    }
+    if (trailingLabel != null) {
+      Text(
+          trailingLabel,
+          Modifier.clearAndSetSemantics {},
+          style = ROW_SUBTITLE_STYLE,
+          color = Info,
+      )
     }
   }
 }

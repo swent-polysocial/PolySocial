@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared Map tab setup and error states, #389).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; render actual preview verification, #386).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared outlined actions, #475).
 // Contributors: OpenAI Codex (map overlays and event preview for #50; reuse shared category
@@ -213,12 +214,7 @@ fun MapScreen(
         renderer(state.events, onSelectEvent, onRenderStatus, bottomInset)
       }
     } else {
-      MapNotice(
-          R.string.map_setup_title,
-          R.string.map_setup_message,
-          MapTags.SETUP,
-          Modifier.align(Alignment.Center).padding(24.dp),
-      )
+      MapSetupNotice(Modifier.align(Alignment.Center).padding(24.dp))
     }
     when {
       tokenConfigured && state.renderStatus == MapRenderStatus.ERROR ->
@@ -415,6 +411,11 @@ fun MapScreen(
 }
 
 @Composable
+internal fun MapSetupNotice(modifier: Modifier) {
+  MapNotice(R.string.map_setup_title, R.string.map_setup_message, MapTags.SETUP, modifier)
+}
+
+@Composable
 private fun MapNotice(
     @StringRes title: Int,
     @StringRes message: Int,
@@ -463,7 +464,7 @@ private fun MapNotice(
 }
 
 @Composable
-private fun MapError(@StringRes message: Int, onRetry: () -> Unit, modifier: Modifier) {
+internal fun MapError(@StringRes message: Int, onRetry: () -> Unit, modifier: Modifier) {
   Card(modifier.testTag(MapTags.ERROR), shape = RoundedCornerShape(20.dp)) {
     Column(Modifier.padding(16.dp)) {
       Text(stringResource(message))

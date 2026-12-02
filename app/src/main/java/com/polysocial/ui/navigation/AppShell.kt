@@ -1,3 +1,5 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; wired the event location map into the tab detail,
+// #389).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; venue check-in for #469 under Lucas Pinto
 // Ricardo’s supervision and approval).
 // Contributors: OpenAI Codex (6.2 Sol, high; student Friends navigation, #360).
@@ -111,6 +113,7 @@ import com.polysocial.ui.event.create.CreateEventScreen
 import com.polysocial.ui.event.create.EditEventScreen
 import com.polysocial.ui.event.detail.EventDetailRoute
 import com.polysocial.ui.event.detail.EventDetailViewModel
+import com.polysocial.ui.event.detail.eventLocationMaps
 import com.polysocial.ui.event.entrance.EntranceQrRoute
 import com.polysocial.ui.event.list.EventsTabRoute
 import com.polysocial.ui.friend.FriendsRoute
@@ -245,6 +248,7 @@ fun AppShell(
           onOpenGroup = navigation.onOpenGroup,
           onShowEntranceQr = navigation.onShowEntranceQr,
           isStudent = accountType == AccountType.STUDENT,
+          locationMaps = eventLocationMaps(),
       )
     },
     entranceQrContent: @Composable (onBack: () -> Unit) -> Unit = { EntranceQrRoute(it) },
