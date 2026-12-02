@@ -358,12 +358,40 @@ async function seedPublicProfile(uid) {
   });
 }
 
-/** An association account [uid] with an @epfl.ch email (#161): still an association. */
-async function epflAssociationStorage(uid) {
+/**
+ * An association account [uid] with an @epfl.ch email (#161): still an association. Verified
+ * unless [verified] is false.
+ */
+async function epflAssociationStorage(uid, verified = true) {
   await seedFirestore({
-    [`users/${uid}`]: { uid, accountType: "association", isAssociationVerified: true },
+    [`users/${uid}`]: { uid, accountType: "association", isAssociationVerified: verified },
   });
   return storageAs(uid, "club@epfl.ch");
+}
+
+/**
+ * Storage as each kind of association account, by UID: verified or pending, with its own email
+ * or an @epfl.ch one.
+ */
+async function everyAssociationStorage() {
+  await seedFirestore({
+    "users/pendingClub": {
+      uid: "pendingClub", accountType: "association", isAssociationVerified: false,
+    },
+  });
+  return {
+    verifiedClub: associationStorage("verifiedClub"),
+    pendingClub: associationStorage("pendingClub"),
+    epflClub: await epflAssociationStorage("epflClub"),
+    pendingEpflClub: await epflAssociationStorage("pendingEpflClub", false),
+  };
+}
+
+/** Deletes the file at [filePathToDelete] with the rules off, as deleteAccount does. */
+async function deleteStoredFile(filePathToDelete) {
+  await env.withSecurityRulesDisabled(async (context) => {
+    await context.storage().ref(filePathToDelete).delete();
+  });
 }
 
 test("a student uploads their own profile photo, up to 500 KB, and replaces it", async () => {
@@ -383,7 +411,9 @@ test("a student writes only their own profile photo's path", async () => {
   await seedPublicProfile("u1");
   await seedPublicProfile("u2");
   await assertFails(upload(storageAs("u1"), photoPath("u2")));
-  for (const name of ["u1", "u1.png", "u1.jpeg", "xu1.jpg", "u1.jpg.jpg", "u1/photo.jpg"]) {
+  for (const name of [
+    "u1", "u1.png", "u1.jpeg", "xu1.jpg", "u1.jpg.jpg", "u1/photo.jpg", "u1.jpg/x",
+  ]) {
     await assertFails(upload(storageAs("u1"), `profilePhotos/${name}`));
   }
 });
@@ -424,6 +454,25 @@ test("a deleted account's still-valid token can't upload a profile photo again",
   await deleteFirestore("users/u1");
   await deleteFirestore("publicProfiles/u1");
   await assertFails(upload(storageAs("u1"), photoPath("u1")));
+});
+
+// The case the #445 review asked for: once deleteAccount has also deleted the photo, uploading
+// one again is a new file, not a replacement.
+test("after deleteAccount, a fresh upload with the still-valid token is denied", async () => {
+  await seedPublicProfile("u1");
+  await seedFile(photoPath("u1"));
+  await seedFirestore({ "deletedAccounts/u1": {} });
+  await deleteFirestore("users/u1");
+  await deleteFirestore("publicProfiles/u1");
+  await deleteStoredFile(photoPath("u1"));
+  await assertFails(upload(storageAs("u1"), photoPath("u1")));
+});
+
+// An association never has a public profile (only a student writes one), whatever its email.
+test("no association uploads a profile photo, verified or not, @epfl.ch or not", async () => {
+  for (const [uid, storage] of Object.entries(await everyAssociationStorage())) {
+    await assertFails(upload(storage, photoPath(uid)));
+  }
 });
 
 test("uploading a profile photo needs a verified @epfl.ch account", async () => {
@@ -469,4 +518,23 @@ test("only its owner deletes a profile photo", async () => {
 test("an association can't delete a profile photo, not even at its own UID", async () => {
   await seedFile(photoPath("epflClub"));
   await assertFails((await epflAssociationStorage("epflClub")).ref(photoPath("epflClub")).delete());
+});
+
+test("a pending association can't read or delete a profile photo either", async () => {
+  await seedFile(photoPath("u1"));
+  const associations = await everyAssociationStorage();
+  for (const uid of ["pendingClub", "pendingEpflClub"]) {
+    await seedFile(photoPath(uid));
+    await assertFails(read(associations[uid], photoPath("u1")));
+    await assertFails(associations[uid].ref(photoPath(uid)).delete());
+  }
+});
+
+test("deleting a profile photo needs a signed-in @epfl.ch student", async () => {
+  await seedFile(photoPath("u1"));
+  // u1's UID, but signed in with another email: no longer an EPFL account.
+  await assertFails(storageAs("u1", "someone@gmail.com").ref(photoPath("u1")).delete());
+  await assertFails(env.unauthenticatedContext().storage().ref(photoPath("u1")).delete());
+  // Still there, so both were refused by the rules, not for a missing file.
+  await assertSucceeds(read(storageAs("u2"), photoPath("u1")));
 });
