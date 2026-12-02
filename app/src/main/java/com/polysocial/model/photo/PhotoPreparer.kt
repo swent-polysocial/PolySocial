@@ -7,6 +7,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
+import androidx.core.graphics.scale
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -91,8 +92,7 @@ class AndroidPhotoPreparer(
       val thumbnailSize =
           scaledSize(full.width, full.height, THUMBNAIL_MAX_SIDE)
               ?: return PreparePhotoResult.Unreadable
-      val thumbnail =
-          Bitmap.createScaledBitmap(full, thumbnailSize.width, thumbnailSize.height, true)
+      val thumbnail = full.scale(thumbnailSize.width, thumbnailSize.height)
       try {
         val fullBytes =
             compressWithin(FULL_PHOTO_MAX_BYTES, FULL_PHOTO_QUALITIES) { full.jpeg(it) }
