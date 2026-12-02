@@ -57,6 +57,8 @@ class FirestorePhotoMappingTest {
             stored + ("uploaderId" to ""),
             stored - "uploadId",
             stored + ("uploadId" to "short"),
+            stored + ("uploadId" to uploadId.drop(1)),
+            stored + ("uploadId" to "${uploadId}A"),
             stored + ("uploadId" to "$uploadId/"),
             stored + ("uploadId" to "AbCdEfGhIjKlMnOpQr_/09"),
             stored - "status",
