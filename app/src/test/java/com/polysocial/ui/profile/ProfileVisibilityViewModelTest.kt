@@ -1,9 +1,10 @@
 // Contributors: OpenAI Codex (student audience loading, saves and session isolation, #449).
+// Contributors: Claude (Opus 5.5, Anthropic) (moved to the student-only ViewModel after review,
+// #449).
 package com.polysocial.ui.profile
 
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
-import com.polysocial.model.privacy.PrivacyContactLauncher
 import com.polysocial.model.user.AccountType
 import com.polysocial.model.user.FakeUserProfileRepository
 import com.polysocial.model.user.ProfileResult
@@ -20,7 +21,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
-class PrivacyVisibilityViewModelTest {
+class ProfileVisibilityViewModelTest {
   @get:Rule val main = MainDispatcherRule()
   private val profile = UserProfile("u1", "student@epfl.ch", "Test Student", "IN", "BA3")
   private val user = AuthUser(profile.uid, profile.email, isEmailVerified = true)
@@ -28,34 +29,30 @@ class PrivacyVisibilityViewModelTest {
   private val profiles = FakeUserProfileRepository(ProfileResult.Found(profile))
 
   private fun model(repository: UserProfileRepository = profiles) =
-      PrivacyViewModel("", PrivacyContactLauncher { _, _ -> false }, auth, repository)
+      ProfileVisibilityViewModel(auth, repository)
 
   private fun settle() = main.dispatcher.scheduler.advanceUntilIdle()
 
-  private fun PrivacyViewModel.form() = uiState.value.visibility as ProfileVisibilityState.Ready
+  private fun ProfileVisibilityViewModel.form() = uiState.value as ProfileVisibilityState.Ready
 
   private fun loaded(repository: UserProfileRepository = profiles) =
-      model(repository).also {
-        it.enableVisibility(true)
-        settle()
-      }
+      model(repository).also { settle() }
 
   @Test
-  fun noticeAndAssociationPrivacyNeverReadAStudentProfile() {
+  fun choicesBeforeTheProfileLoadsAreIgnored() {
     val vm = model()
-    vm.enableVisibility(false)
-    vm.retryVisibility()
+    assertEquals(ProfileVisibilityState.Loading, vm.uiState.value)
     vm.setVisibility(ProfileVisibility.PUBLIC)
+    vm.retry()
     settle()
-    assertEquals(ProfileVisibilityState.Hidden, vm.uiState.value.visibility)
-    assertEquals(0, profiles.getProfileCalls)
+    assertEquals(1, profiles.getProfileCalls)
     assertTrue(profiles.updatedProfiles.isEmpty())
+    assertEquals(ProfileVisibility.PRIVATE, vm.form().original.profileVisibility)
   }
 
   @Test
   fun audiencesShowOnlyConfirmedChoicesAndOfflineRetryKeepsTheBaseline() {
     val vm = loaded()
-    vm.enableVisibility(true)
     vm.setVisibility(ProfileVisibility.PRIVATE)
     assertEquals(1, profiles.getProfileCalls)
     assertTrue(profiles.updatedProfiles.isEmpty())
@@ -71,7 +68,7 @@ class PrivacyVisibilityViewModelTest {
     assertEquals(1, profiles.updatedProfiles.size)
 
     profiles.updateProfileResult = UpdateProfileResult.Updated
-    vm.retryVisibility()
+    vm.retry()
     settle()
     assertEquals(ProfileVisibility.PUBLIC, vm.form().original.profileVisibility)
     assertEquals(null, vm.form().requested)
@@ -93,7 +90,7 @@ class PrivacyVisibilityViewModelTest {
     settle()
     assertEquals(ProfileVisibilityState.Failure.UNEXPECTED, vm.form().failure)
     vm.setVisibility(ProfileVisibility.PRIVATE)
-    vm.retryVisibility()
+    vm.retry()
     settle()
     assertEquals(null, vm.form().failure)
     assertEquals(null, vm.form().requested)
@@ -113,13 +110,12 @@ class PrivacyVisibilityViewModelTest {
         )
     for (result in failures) {
       profiles.getProfileResult = result
-      vm.enableVisibility(true)
-      vm.retryVisibility()
+      vm.retry()
       settle()
-      assertEquals(ProfileVisibilityState.CouldNotLoad, vm.uiState.value.visibility)
+      assertEquals(ProfileVisibilityState.CouldNotLoad, vm.uiState.value)
     }
     profiles.getProfileResult = ProfileResult.Found(profile)
-    vm.retryVisibility()
+    vm.retry()
     settle()
     assertEquals(profile, vm.form().original)
   }
@@ -128,28 +124,14 @@ class PrivacyVisibilityViewModelTest {
   fun stalledReadEndsLoadingAndCanBeRetried() {
     profiles.gate = CompletableDeferred()
     val vm = model()
-    vm.enableVisibility(true)
     main.dispatcher.scheduler.runCurrent()
-    assertEquals(ProfileVisibilityState.Loading, vm.uiState.value.visibility)
+    assertEquals(ProfileVisibilityState.Loading, vm.uiState.value)
     settle()
-    assertEquals(ProfileVisibilityState.CouldNotLoad, vm.uiState.value.visibility)
+    assertEquals(ProfileVisibilityState.CouldNotLoad, vm.uiState.value)
     profiles.gate = null
-    vm.retryVisibility()
+    vm.retry()
     settle()
     assertEquals(profile, vm.form().original)
-  }
-
-  @Test
-  fun disablingVisibilityCancelsTheReadAndKeepsTheNoticeHidden() {
-    val gate = CompletableDeferred<Unit>()
-    profiles.gate = gate
-    val vm = model()
-    vm.enableVisibility(true)
-    main.dispatcher.scheduler.runCurrent()
-    vm.enableVisibility(false)
-    gate.complete(Unit)
-    settle()
-    assertEquals(ProfileVisibilityState.Hidden, vm.uiState.value.visibility)
   }
 
   @Test
@@ -157,7 +139,7 @@ class PrivacyVisibilityViewModelTest {
     for (account in listOf(null, user.copy(isEmailVerified = false))) {
       auth.user = account
       val vm = loaded()
-      assertEquals(ProfileVisibilityState.CouldNotLoad, vm.uiState.value.visibility)
+      assertEquals(ProfileVisibilityState.CouldNotLoad, vm.uiState.value)
     }
     assertEquals(0, profiles.getProfileCalls)
   }
@@ -177,12 +159,11 @@ class PrivacyVisibilityViewModelTest {
     val gate = CompletableDeferred<Unit>()
     profiles.gate = gate
     val vm = model()
-    vm.enableVisibility(true)
     main.dispatcher.scheduler.runCurrent()
     auth.user = user.copy(uid = "other")
     gate.complete(Unit)
     settle()
-    assertEquals(ProfileVisibilityState.CouldNotLoad, vm.uiState.value.visibility)
+    assertEquals(ProfileVisibilityState.CouldNotLoad, vm.uiState.value)
   }
 
   @Test
@@ -201,15 +182,15 @@ class PrivacyVisibilityViewModelTest {
           }
         }
     val vm = loaded(repository)
-    assertEquals(ProfileVisibilityState.CouldNotLoad, vm.uiState.value.visibility)
+    assertEquals(ProfileVisibilityState.CouldNotLoad, vm.uiState.value)
     profiles.gate = null
-    vm.retryVisibility()
+    vm.retry()
     settle()
     vm.setVisibility(ProfileVisibility.PUBLIC)
     settle()
     assertEquals(ProfileVisibilityState.Failure.UNEXPECTED, vm.form().failure)
     fails = false
-    vm.retryVisibility()
+    vm.retry()
     settle()
     assertEquals(ProfileVisibility.PUBLIC, vm.form().original.profileVisibility)
   }
@@ -233,7 +214,7 @@ class PrivacyVisibilityViewModelTest {
     assertFalse(vm.form().saving)
     assertEquals(ProfileVisibility.PRIVATE, vm.form().original.profileVisibility)
     cancels = false
-    vm.retryVisibility()
+    vm.retry()
     settle()
     assertEquals(ProfileVisibility.PUBLIC, vm.form().original.profileVisibility)
   }

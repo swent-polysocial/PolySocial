@@ -1,4 +1,5 @@
 // Contributors: OpenAI Codex (friends list audience controls and recovery, #449).
+// Contributors: Claude (Opus 5.5, Anthropic) (pointed the controls at their own ViewModel, #449).
 package com.polysocial.ui.profile
 
 import androidx.annotation.StringRes
@@ -30,7 +31,7 @@ internal object ProfileVisibilityTags {
   const val ERROR = "profile_visibility_error"
 }
 
-/** View-only friends-list audience controls; PrivacyViewModel owns loading and saving. */
+/** View-only friends-list audience controls; [ProfileVisibilityViewModel] loads and saves. */
 @Composable
 internal fun ProfileVisibilitySettings(
     state: ProfileVisibilityState,
