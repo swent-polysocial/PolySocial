@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.polysocial.R
+import com.polysocial.model.user.MIN_USERNAME_LENGTH
 import com.polysocial.ui.common.UsernameField
 import com.polysocial.ui.common.screenTextStyle
 import com.polysocial.ui.theme.Accent
@@ -30,17 +31,27 @@ import com.polysocial.ui.theme.Surface
 
 @Composable
 internal fun EditUsernameField(form: EditProfileState.Editing, onUsername: (String) -> Unit) {
-  val label = stringResource(R.string.edit_profile_username)
+  val label =
+      stringResource(
+          if (form.original.username == null) R.string.edit_profile_username
+          else R.string.edit_profile_existing_username
+      )
   val message =
-      form.usernameProblem?.let {
-        stringResource(
-            when (it) {
-              EditProfileState.UsernameProblem.FORMAT -> R.string.edit_profile_username_format
-              EditProfileState.UsernameProblem.RESERVED -> R.string.edit_profile_username_reserved
-              EditProfileState.UsernameProblem.TAKEN -> R.string.edit_profile_username_taken
-            }
-        )
-      }
+      form.usernameProblem
+          ?.takeUnless {
+            it == EditProfileState.UsernameProblem.FORMAT &&
+                form.username.length in 1 until MIN_USERNAME_LENGTH
+          }
+          ?.let {
+            stringResource(
+                when (it) {
+                  EditProfileState.UsernameProblem.FORMAT -> R.string.edit_profile_username_format
+                  EditProfileState.UsernameProblem.RESERVED ->
+                      R.string.edit_profile_username_reserved
+                  EditProfileState.UsernameProblem.TAKEN -> R.string.edit_profile_username_taken
+                }
+            )
+          }
   val shape = RoundedCornerShape(12.dp)
   Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     Text(label, style = screenTextStyle(13, 16f, FontWeight.Bold), color = Ink)

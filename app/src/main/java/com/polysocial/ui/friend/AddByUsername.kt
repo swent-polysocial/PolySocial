@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.polysocial.R
 import com.polysocial.model.user.normalizeUsername
+import com.polysocial.ui.common.UsernameField
 import com.polysocial.ui.common.screenTextStyle
 import com.polysocial.ui.theme.Bg
 import com.polysocial.ui.theme.Border
