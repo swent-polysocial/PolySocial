@@ -280,22 +280,18 @@ test("nobody writes another student's photo, or one with no document", async () 
   await assertFails(upload(storageAs("u1"), filePath("live", "u1_1")));
 });
 
-test("a deleted account can't write its photo's files", async () => {
+test("uploads stop at the deletion marker, while the profile is still there", async () => {
+  // deleteAccount writes the marker first, then deletes the check-ins, then the profile (#425).
+  await seedFirestore({ "deletedAccounts/u1": {} });
+  await assertFails(upload(storageAs("u1"), filePath("live", "u1_0", "thumb.jpg")));
+  await assertFails(upload(storageAs("u1"), filePath("live", "u1_0")));
   await deleteFirestore("users/u1");
   await assertFails(upload(storageAs("u1"), filePath("live", "u1_0")));
 });
 
-test("writing needs a verified EPFL account, or a verified association", async () => {
+test("writing needs a verified email", async () => {
   await assertFails(upload(storageAs("u1", "student@epfl.ch", false), filePath("live", "u1_0")));
-  await assertFails(upload(storageAs("u1", "someone@gmail.com"), filePath("live", "u1_0")));
   await assertFails(upload(env.unauthenticatedContext().storage(), filePath("live", "u1_0")));
-  await seedFirestore({
-    "users/verifiedClub": {
-      uid: "verifiedClub", accountType: "association", isAssociationVerified: false,
-    },
-    "events/club/photos/verifiedClub_1": photo("verifiedClub"),
-  });
-  await assertFails(upload(associationStorage("verifiedClub"), filePath("club", "verifiedClub_1")));
 });
 
 test("only full.jpg and thumb.jpg, as JPEG", async () => {

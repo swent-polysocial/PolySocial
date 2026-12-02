@@ -77,12 +77,13 @@ service firebase.storage {
                 || (file == 'thumb.jpg' && request.resource.size <= 100 * 1024));
       }
 
-      // 2 reads: the photo's document, then the caller's profile. Only while the document is the
-      // caller's, still uploading, with this uploadId, and the adding window is open: it closes 7
-      // days after the check-in window, and expiresAt is that window's end + 30 days, so this needs
-      // no read of the event. Uploading again (Retry) overwrites. Whether the uploader is still in
-      // the circle would need a third read: files written after leaving it never become `ready`
-      // (the Firestore update checks the circle) and are deleted with their document.
+      // Only while the document is the caller's, still uploading, with this uploadId, and the
+      // adding window is open: it closes 7 days after the check-in window, and expiresAt is that
+      // window's end + 30 days, so this needs no read of the event. Uploading again (Retry)
+      // overwrites. Whether the uploader is still in the circle would need a third read: files
+      // written after leaving it never become `ready` (the Firestore update checks the circle),
+      // nobody else can find them (only a ready document gives its uploadId to the others), and
+      // they are deleted with their document.
       function isOwnUpload() {
         let data = photo().data;
         return data.uploaderId == request.auth.uid
@@ -92,13 +93,19 @@ service firebase.storage {
       }
 
       // Read by path only, no listing. The app never asks for download URLs, which would keep
-      // working after the reader leaves the circle; rules can't stop a reader from fetching one.
+      // working after the reader leaves the circle; rules can't stop a reader from fetching one,
+      // which gives no more than a saved copy and stops working with the file (accepted in #566).
+      // A checked-in student whose profile became an association's is refused by Firestore, but
+      // not here (no third read): it can only fetch again a file whose uploadId it was shown.
       allow get: if hasVerifiedEmail() && (isActiveOrganizer() || isCheckedInStudent());
 
+      // 2 reads: the photo's document and the deletion marker. The marker, not the profile, so
+      // uploads stop as soon as deleteAccount starts, while it deletes the check-ins and the
+      // profile is still there (#425, Lucas's review of #566).
       allow create, update: if hasVerifiedEmail()
           && isValidFile()
           && isOwnUpload()
-          && isActiveAccount();
+          && !firestore.exists(/databases/(default)/documents/deletedAccounts/$(request.auth.uid));
 
       // No client deletes a file: deletePhotoFiles (#425) deletes them with their document.
     }
