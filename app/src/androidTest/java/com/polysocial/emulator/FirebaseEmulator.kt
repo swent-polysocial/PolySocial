@@ -6,6 +6,9 @@
 // Contributors: Claude (Opus 5.5, Anthropic) let a test sign in on its own Firebase app, #198;
 // Mohamed Khellaf (reviewed and revised).
 // Contributors: Claude (Opus 5.5, Anthropic) (the wipe also retries a cancelled answer, #363).
+// Contributors: Claude (Opus 5.5, Anthropic) (Cloud Storage for the album's tests, #424);
+// Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.emulator
 
 import android.net.Uri
@@ -20,6 +23,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.GeoPoint
 import com.google.firebase.firestore.firestoreSettings
 import com.google.firebase.firestore.memoryCacheSettings
+import com.google.firebase.storage.FirebaseStorage
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -35,7 +39,9 @@ import org.junit.rules.ExternalResource
 
 /**
  * Connects Firestore and Auth to the Firebase Local Emulator Suite and clears both before each
- * test, so every test starts from an empty database with no signed-in user.
+ * test, so every test starts from an empty database with no signed-in user. [withStorage] also
+ * clears Cloud Storage's emulator (#424), which only those tests need running, so the others still
+ * run with `--only firestore,auth`.
  *
  * It uses its own [FirebaseApp] for the `demo-polysocial` project, never the app's default one: a
  * `demo-` project exists only on the emulator, so a test can't reach the real backend even if the
@@ -47,7 +53,7 @@ import org.junit.rules.ExternalResource
  * nobody listens to, but a snapshot listener left open would keep receiving the next test's data,
  * so a test removes every listener it adds.
  */
-class FirebaseEmulator : ExternalResource() {
+class FirebaseEmulator(private val withStorage: Boolean = false) : ExternalResource() {
 
   val firestore: FirebaseFirestore
     get() = Connection.firestore
@@ -55,11 +61,22 @@ class FirebaseEmulator : ExternalResource() {
   val auth: FirebaseAuth
     get() = Connection.auth
 
+  /** Cloud Storage on its emulator, through the Storage rules. Needs `withStorage = true`. */
+  val storage: FirebaseStorage
+    get() {
+      requireStorage()
+      return Connection.storage
+    }
+
+  private fun requireStorage() =
+      check(withStorage) { "Create this rule with FirebaseEmulator(withStorage = true)." }
+
   override fun before() = runBlocking {
     allowLocalNetwork()
     auth.signOut()
     wipe("$FIRESTORE_URL/emulator/v1/projects/$PROJECT_ID/databases/(default)/documents")
     wipe("$AUTH_URL/emulator/v1/projects/$PROJECT_ID/accounts")
+    if (withStorage) wipeStorage()
   }
 
   override fun after() {
@@ -153,6 +170,43 @@ class FirebaseEmulator : ExternalResource() {
       ) != HTTP_NOT_FOUND
 
   /**
+   * Stores [bytes] as a JPEG at [path] in Cloud Storage as an administrator would, bypassing the
+   * Storage rules (for example another student's photo). Needs `withStorage = true`.
+   */
+  suspend fun uploadAsAdmin(path: String, bytes: ByteArray) {
+    requireStorage()
+    request(
+        "POST",
+        "$STORAGE_URL/v0/b/$BUCKET/o?name=${Uri.encode(path)}",
+        bytes = bytes,
+        contentType = "image/jpeg",
+    )
+  }
+
+  /**
+   * Whether a file exists at [path] in Cloud Storage, read as an administrator would, bypassing the
+   * Storage rules (for example to check that a refused upload stored nothing).
+   */
+  suspend fun existsInStorageAsAdmin(path: String): Boolean {
+    requireStorage()
+    return request(
+        "GET",
+        "$STORAGE_URL/v0/b/$BUCKET/o/${Uri.encode(path)}",
+        missingAllowed = true,
+    ) != HTTP_NOT_FOUND
+  }
+
+  /** Deletes every file of the Storage emulator's bucket, listed as an administrator. */
+  private suspend fun wipeStorage() {
+    val listing = JSONObject(requestText("GET", "$STORAGE_URL/v0/b/$BUCKET/o"))
+    val items = listing.optJSONArray("items") ?: JSONArray()
+    for (i in 0 until items.length()) {
+      val name = items.getJSONObject(i).getString("name")
+      request("DELETE", "$STORAGE_URL/v0/b/$BUCKET/o/${Uri.encode(name)}", missingAllowed = true)
+    }
+  }
+
+  /**
    * [collection] for a REST URL, each segment encoded, so a subcollection such as
    * `events/{id}/attendees` keeps its slashes.
    */
@@ -229,7 +283,24 @@ class FirebaseEmulator : ExternalResource() {
       url: String,
       body: String? = null,
       missingAllowed: Boolean = false,
-  ): Int =
+      bytes: ByteArray? = body?.toByteArray(),
+      contentType: String = "application/json",
+  ): Int = exchange(method, url, bytes, contentType, missingAllowed) { code, _ -> code }
+
+  /** Sends one request like [request] and returns the body of its successful answer. */
+  private suspend fun requestText(method: String, url: String): String =
+      exchange(method, url, null, "application/json", missingAllowed = false) { _, connection ->
+        connection.inputStream.bufferedReader().use { it.readText() }
+      }
+
+  private suspend fun <T> exchange(
+      method: String,
+      url: String,
+      bytes: ByteArray?,
+      contentType: String,
+      missingAllowed: Boolean,
+      answer: (Int, HttpURLConnection) -> T,
+  ): T =
       withContext(Dispatchers.IO) {
         val connection = URL(url).openConnection() as HttpURLConnection
         try {
@@ -238,10 +309,10 @@ class FirebaseEmulator : ExternalResource() {
           connection.connectTimeout = TIMEOUT_MS
           connection.readTimeout = TIMEOUT_MS
           connection.setRequestProperty("Authorization", "Bearer owner")
-          if (body != null) {
+          if (bytes != null) {
             connection.doOutput = true
-            connection.setRequestProperty("Content-Type", "application/json")
-            connection.outputStream.use { it.write(body.toByteArray()) }
+            connection.setRequestProperty("Content-Type", contentType)
+            connection.outputStream.use { it.write(bytes) }
           }
           val code =
               try {
@@ -259,7 +330,7 @@ class FirebaseEmulator : ExternalResource() {
                 "$method $url failed with HTTP $code: ${connection.errorBody()}",
             )
           }
-          code
+          answer(code, connection)
         } finally {
           connection.disconnect()
         }
@@ -286,6 +357,7 @@ class FirebaseEmulator : ExternalResource() {
                 .setProjectId(PROJECT_ID)
                 .setApplicationId("1:000000000000:android:0000000000000000")
                 .setApiKey("demo-api-key")
+                .setStorageBucket(BUCKET)
                 .build(),
             "emulator",
         )
@@ -298,6 +370,17 @@ class FirebaseEmulator : ExternalResource() {
         }
 
     val auth: FirebaseAuth = FirebaseAuth.getInstance(app).apply { useEmulator(HOST, AUTH_PORT) }
+
+    /** Built on first use, so tests that don't need Storage never touch it. */
+    val storage: FirebaseStorage by lazy {
+      FirebaseStorage.getInstance(app).apply {
+        useEmulator(HOST, STORAGE_PORT)
+        // A refused or failed request fails within seconds rather than after the default retries.
+        maxUploadRetryTimeMillis = STORAGE_RETRY_MS
+        maxDownloadRetryTimeMillis = STORAGE_RETRY_MS
+        maxOperationRetryTimeMillis = STORAGE_RETRY_MS
+      }
+    }
   }
 
   companion object {
@@ -308,6 +391,12 @@ class FirebaseEmulator : ExternalResource() {
     const val HOST = "10.0.2.2"
     const val FIRESTORE_PORT = 8080
     const val AUTH_PORT = 9099
+    const val STORAGE_PORT = 9199
+
+    /** The Storage emulator's bucket for [PROJECT_ID]. */
+    const val BUCKET = "$PROJECT_ID.appspot.com"
+    private const val STORAGE_URL = "http://$HOST:$STORAGE_PORT"
+    private const val STORAGE_RETRY_MS = 5_000L
     private const val FIRESTORE_URL = "http://$HOST:$FIRESTORE_PORT"
     private const val AUTH_URL = "http://$HOST:$AUTH_PORT"
     const val TEST_PASSWORD = "fictional-password-1"

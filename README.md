@@ -31,6 +31,7 @@
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (check-ins deleted with the account and the event, and their deploy, #472); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 <!-- Contributors: Claude (Sonnet 5.5, Anthropic) (the allowedSections backfill and the deploy order of #369). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (Cloud Storage's setup, its rules tests and deploy, #423); Konstantinos Perdikeas (directed, reviewed and owns it). -->
+<!-- Contributors: Claude (Opus 5.5, Anthropic) (the Storage emulator in the repository tests' command, #424); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 
 # PolySocial
 
@@ -194,16 +195,16 @@ firebase emulators:exec --project demo-polysocial --only firestore,storage "node
 
 The `demo-` project ID keeps everything on the local emulator, never a real Firebase project. CI runs both rules tests too, but still paste their local output in any PR that changes the rules.
 
-Repository tests that need the real Firestore and Auth (queries, listeners, transactions, and the Security Rules on top) run against the same emulators. They are instrumented tests marked `@EmulatorTest`, in `app/src/androidTest/java/com/polysocial/emulator`. Start an Android emulator, then run from the repository root:
+Repository tests that need the real Firestore, Auth and Cloud Storage (queries, listeners, transactions, files, and the Security Rules on top) run against the same emulators; the album's tests (#424) also need the Storage emulator, on port 9199. They are instrumented tests marked `@EmulatorTest`, in `app/src/androidTest/java/com/polysocial/emulator`. Start an Android emulator, then run from the repository root:
 
 ```bash
-firebase emulators:exec --project demo-polysocial --only firestore,auth "./gradlew connectedDebugAndroidTest -Pemulator"
+firebase emulators:exec --project demo-polysocial --only firestore,auth,storage "./gradlew connectedDebugAndroidTest -Pemulator"
 ```
 
 On Windows, `emulators:exec` runs the script with `cmd.exe`, which doesn't understand `./gradlew`. Use `gradlew.bat` without `./`:
 
 ```powershell
-firebase emulators:exec --project demo-polysocial --only firestore,auth "gradlew.bat connectedDebugAndroidTest -Pemulator"
+firebase emulators:exec --project demo-polysocial --only firestore,auth,storage "gradlew.bat connectedDebugAndroidTest -Pemulator"
 ```
 
 `-Pemulator` runs **only** the emulator tests, in place of the regular instrumented tests, so run `./gradlew connectedCheck` separately for those. Without the flag, `connectedCheck` skips the emulator tests. `-Pemulator=all` runs both, which is what CI does inside `firebase emulators:exec`. The tests reach the host machine at `10.0.2.2`, which only works from an Android emulator, not from a physical device.
