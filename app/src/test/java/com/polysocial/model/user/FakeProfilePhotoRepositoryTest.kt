@@ -1,0 +1,97 @@
+// Contributors: Claude
+package com.polysocial.model.user
+
+import java.time.Instant
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The fake follows [ProfilePhotoRepository]'s contract, which the screens' tests rely on. */
+class FakeProfilePhotoRepositoryTest {
+  private val repository = FakeProfilePhotoRepository(currentUid = "u1")
+  private val jpeg = byteArrayOf(1, 2, 3)
+  private val time = Instant.ofEpochSecond(1_790_000_000)
+
+  @Test
+  fun setPhoto_storesTheSignedInStudentsPhoto_andReplacesIt() = runTest {
+    assertEquals(SetProfilePhotoResult.Saved, repository.setPhoto(jpeg))
+    val replacement = byteArrayOf(4)
+    assertEquals(SetProfilePhotoResult.Saved, repository.setPhoto(replacement))
+
+    val read = repository.readPhoto("u1", time)
+
+    assertArrayEquals(replacement, (read as ProfilePhotoResult.Photo).jpeg)
+    assertEquals(listOf("u1" to time), repository.reads)
+  }
+
+  @Test
+  fun setPhoto_anEmptyOrTooLargePhoto_isInvalid_beforeAnythingElse() = runTest {
+    repository.currentUid = null
+    repository.setFailure = SetProfilePhotoResult.NetworkError
+
+    assertEquals(SetProfilePhotoResult.Invalid, repository.setPhoto(ByteArray(0)))
+    assertEquals(
+        SetProfilePhotoResult.Invalid,
+        repository.setPhoto(ByteArray(PROFILE_PHOTO_MAX_BYTES + 1)),
+    )
+    assertTrue(repository.photos.isEmpty())
+  }
+
+  @Test
+  fun setPhoto_atTheLimit_isSaved() = runTest {
+    assertEquals(
+        SetProfilePhotoResult.Saved,
+        repository.setPhoto(ByteArray(PROFILE_PHOTO_MAX_BYTES)),
+    )
+  }
+
+  @Test
+  fun setPhoto_nobodySignedIn_orAFailure_storesNothing() = runTest {
+    repository.currentUid = null
+    assertEquals(SetProfilePhotoResult.UnexpectedError, repository.setPhoto(jpeg))
+
+    repository.currentUid = "u1"
+    repository.setFailure = SetProfilePhotoResult.NetworkError
+    assertEquals(SetProfilePhotoResult.NetworkError, repository.setPhoto(jpeg))
+
+    assertTrue(repository.photos.isEmpty())
+    assertEquals(2, repository.setPhotos.size)
+  }
+
+  @Test
+  fun removePhoto_removesOnlyTheSignedInStudentsPhoto() = runTest {
+    repository.photos["u1"] = jpeg
+    repository.photos["u2"] = jpeg
+
+    assertEquals(RemoveProfilePhotoResult.Removed, repository.removePhoto())
+
+    assertEquals(ProfilePhotoResult.NoPhoto, repository.readPhoto("u1", time))
+    assertTrue(repository.readPhoto("u2", time) is ProfilePhotoResult.Photo)
+  }
+
+  @Test
+  fun removePhoto_nobodySignedIn_orAFailure_keepsThePhoto() = runTest {
+    repository.photos["u1"] = jpeg
+    repository.currentUid = null
+    assertEquals(RemoveProfilePhotoResult.UnexpectedError, repository.removePhoto())
+
+    repository.currentUid = "u1"
+    repository.removeFailure = RemoveProfilePhotoResult.NetworkError
+    assertEquals(RemoveProfilePhotoResult.NetworkError, repository.removePhoto())
+
+    assertEquals(setOf("u1"), repository.photos.keys)
+  }
+
+  @Test
+  fun readPhoto_aFailure_isReturned_andTheNextReadAfterItsCleared_findsThePhoto() = runTest {
+    repository.photos["u2"] = jpeg
+    repository.readFailure = ProfilePhotoResult.NetworkError
+
+    assertEquals(ProfilePhotoResult.NetworkError, repository.readPhoto("u2", time))
+
+    repository.readFailure = null
+    assertTrue(repository.readPhoto("u2", time) is ProfilePhotoResult.Photo)
+  }
+}

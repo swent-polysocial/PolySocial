@@ -1,0 +1,64 @@
+// Contributors: Claude
+package com.polysocial.model.user
+
+import java.time.Instant
+
+/**
+ * In-memory [ProfilePhotoRepository] for tests. It follows the [ProfilePhotoRepository] contract
+ * and checks in the order the real repository must: the photo's size, then the signed-in student,
+ * then [setFailure], [removeFailure] or [readFailure] (like an offline device or a refused write).
+ *
+ * It doesn't change any profile: a screen test that shows a new photo time also sets
+ * [UserProfile.photoUpdatedAt] in its [FakeUserProfileRepository], or
+ * [PublicProfile.photoUpdatedAt] in its [FakePublicProfileRepository].
+ *
+ * @property currentUid the signed-in student, or null when nobody is signed in.
+ */
+class FakeProfilePhotoRepository(var currentUid: String? = "test-student") :
+    ProfilePhotoRepository {
+  /** The stored photos, by their student's UID. */
+  val photos: MutableMap<String, ByteArray> = mutableMapOf()
+
+  /** When set, [setPhoto] returns this result instead of storing, like a failed upload. */
+  var setFailure: SetProfilePhotoResult? = null
+
+  /** When set, [removePhoto] returns this result instead of deleting, like a failed delete. */
+  var removeFailure: RemoveProfilePhotoResult? = null
+
+  /** When set, [readPhoto] returns this result instead of reading, like a failed read. */
+  var readFailure: ProfilePhotoResult? = null
+
+  /** The photos passed to [setPhoto], in call order. */
+  val setPhotos = mutableListOf<ByteArray>()
+
+  /** The student and time of each [readPhoto] call, in call order. */
+  val reads = mutableListOf<Pair<String, Instant>>()
+
+  override suspend fun setPhoto(jpeg: ByteArray): SetProfilePhotoResult {
+    setPhotos += jpeg
+    if (jpeg.isEmpty() || jpeg.size > PROFILE_PHOTO_MAX_BYTES) return SetProfilePhotoResult.Invalid
+    val uid = currentUid ?: return SetProfilePhotoResult.UnexpectedError
+    setFailure?.let {
+      return it
+    }
+    photos[uid] = jpeg
+    return SetProfilePhotoResult.Saved
+  }
+
+  override suspend fun removePhoto(): RemoveProfilePhotoResult {
+    val uid = currentUid ?: return RemoveProfilePhotoResult.UnexpectedError
+    removeFailure?.let {
+      return it
+    }
+    photos.remove(uid)
+    return RemoveProfilePhotoResult.Removed
+  }
+
+  override suspend fun readPhoto(uid: String, updatedAt: Instant): ProfilePhotoResult {
+    reads += uid to updatedAt
+    readFailure?.let {
+      return it
+    }
+    return photos[uid]?.let { ProfilePhotoResult.Photo(it) } ?: ProfilePhotoResult.NoPhoto
+  }
+}
