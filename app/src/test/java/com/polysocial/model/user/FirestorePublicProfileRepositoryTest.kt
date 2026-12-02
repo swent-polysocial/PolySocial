@@ -11,6 +11,7 @@ package com.polysocial.model.user
 
 import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
+import com.google.firebase.Timestamp
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
@@ -25,6 +26,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import java.time.Instant
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.toList
@@ -162,6 +164,28 @@ class FirestorePublicProfileRepositoryTest {
     documentsSee("u1", stored = mapOf("u1" to storedFields + ("username" to 42L)))
 
     assertEquals(PublicProfileResult.Found(profile), repository.getPublicProfile("u1"))
+  }
+
+  // ---- the profile photo's time (#453) ----
+
+  @Test
+  fun getPublicProfile_readsThePhotoTime_toTheNanosecond() = runTest {
+    val time = Instant.ofEpochSecond(1_790_000_000, 123_456_000)
+    documentsSee("u1", stored = mapOf("u1" to storedFields + ("photoUpdatedAt" to Timestamp(time))))
+
+    assertEquals(
+        PublicProfileResult.Found(profile.copy(photoUpdatedAt = time)),
+        repository.getPublicProfile("u1"),
+    )
+  }
+
+  @Test
+  fun getPublicProfile_aPhotoTimeThatIsntATimestamp_readsAsNoPhoto() = runTest {
+    for (stored in listOf("2026-12-02T12:00:00Z", 1_790_000_000L)) {
+      documentsSee("u1", stored = mapOf("u1" to storedFields + ("photoUpdatedAt" to stored)))
+
+      assertEquals(PublicProfileResult.Found(profile), repository.getPublicProfile("u1"))
+    }
   }
 
   // ---- getCachedPublicProfile ----

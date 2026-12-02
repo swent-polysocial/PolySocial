@@ -39,6 +39,10 @@ const val MAX_PROFILE_BIO_LENGTH = 150
  * [username] is the student's username without the `@`, or null if they have none (#448). Only
  * [UsernameRepository.setUsername] changes it; [UserProfileRepository.updateProfile] keeps it.
  * [profileVisibility] defaults to private. [bio] is optional and copied to the public profile.
+ *
+ * [photoUpdatedAt] is the server's time of the student's current profile photo (#453), or null if
+ * they have none. Only [ProfilePhotoRepository] sets or removes it; [UserProfileRepository] copies
+ * the stored one to the public profile and never writes the caller's, like the username.
  */
 data class UserProfile(
     val uid: String,
@@ -53,6 +57,7 @@ data class UserProfile(
     val username: String? = null,
     val profileVisibility: ProfileVisibility = ProfileVisibility.PRIVATE,
     val bio: String? = null,
+    val photoUpdatedAt: Instant? = null,
 ) {
   /** Whether this account may publish events under its association's name, with the badge. */
   val isVerifiedAssociation: Boolean
@@ -135,8 +140,9 @@ interface UserProfileRepository {
    * unchanged and [CreateProfileResult.AlreadyExists] is returned. The server sets
    * [UserProfile.createdAt]. A student's public profile (`publicProfiles/{uid}`, see
    * [PublicProfile]) is created in the same write; an association's isn't. [UserProfile.username]
-   * isn't saved: a username is claimed once the profile exists. Offline, nothing is queued and
-   * [CreateProfileResult.NetworkError] is returned, so a profile is never left half-created.
+   * and [UserProfile.photoUpdatedAt] aren't saved: a username is claimed, and a photo uploaded,
+   * once the profile exists. Offline, nothing is queued and [CreateProfileResult.NetworkError] is
+   * returned, so a profile is never left half-created.
    */
   suspend fun createProfile(profile: UserProfile): CreateProfileResult
 
@@ -147,11 +153,11 @@ interface UserProfileRepository {
    * [original] to update only the fields changed since loading it, preserving concurrent changes to
    * the others in the transaction. A caller deliberately replacing all editable fields must
    * explicitly pass null and a profile from [getProfile]. The other fields never change after
-   * creation, except the username, which only [UsernameRepository.setUsername] changes: the stored
-   * one is kept. Unless the stored profile is an association's, the public profile is saved with
-   * the same values and the stored username in the same write, and created if it is missing (a
-   * profile saved before #229). Offline, nothing is queued and [UpdateProfileResult.NetworkError]
-   * is returned.
+   * creation, except the username and the photo time, which only [UsernameRepository.setUsername]
+   * and [ProfilePhotoRepository] change: the stored ones are kept, never the caller's. Unless the
+   * stored profile is an association's, the public profile is saved with the same values and the
+   * stored username and photo time in the same write, and created if it is missing (a profile saved
+   * before #229). Offline, nothing is queued and [UpdateProfileResult.NetworkError] is returned.
    */
   suspend fun updateProfile(
       profile: UserProfile,

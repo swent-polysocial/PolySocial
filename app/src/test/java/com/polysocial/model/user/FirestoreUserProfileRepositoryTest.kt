@@ -163,6 +163,26 @@ class FirestoreUserProfileRepositoryTest {
   }
 
   @Test
+  fun getProfile_readsThePhotoTime() = runTest {
+    val time = Instant.ofEpochSecond(1_790_000_000, 123_456_000)
+    every { ref.get() } returns
+        Tasks.forResult(snapshot(storedFields + ("photoUpdatedAt" to Timestamp(time))))
+
+    val result = repository.getProfile("u1") as ProfileResult.Found
+
+    assertEquals(time, result.profile.photoUpdatedAt)
+  }
+
+  @Test
+  fun getProfile_aPhotoTimeThatIsntATimestamp_readsAsNoPhoto() = runTest {
+    every { ref.get() } returns Tasks.forResult(snapshot(storedFields + ("photoUpdatedAt" to "x")))
+
+    val result = repository.getProfile("u1") as ProfileResult.Found
+
+    assertEquals(null, result.profile.photoUpdatedAt)
+  }
+
+  @Test
   fun getProfile_readsTheDocumentOfTheGivenUid() = runTest {
     every { ref.get() } returns Tasks.forResult(snapshot(storedFields))
 
@@ -422,6 +442,20 @@ class FirestoreUserProfileRepositoryTest {
     assertEquals(publicFieldsOf(profile), public.captured)
   }
 
+  @Test
+  fun createProfile_neverWritesAPhotoTime_evenOneTheCallerGives() = runTest {
+    transactionsSee(snapshot(null))
+    val private = slot<Map<String, Any>>()
+    val public = slot<Any>()
+    every { transaction.set(ref, capture(private)) } returns transaction
+    every { transaction.set(publicRef, capture(public)) } returns transaction
+
+    repository.createProfile(profile.copy(photoUpdatedAt = PHOTO_TIME))
+
+    assertFalse("photoUpdatedAt" in private.captured)
+    assertEquals(publicFieldsOf(profile), public.captured)
+  }
+
   // ---- updateProfile ----
 
   @Test
@@ -504,6 +538,40 @@ class FirestoreUserProfileRepositoryTest {
         repository.updateProfile(profile, profile.copy(uid = "other")),
     )
     verify(exactly = 0) { transaction.update(ref, any<Map<String, Any>>()) }
+  }
+
+  @Test
+  fun updateProfile_keepsTheStoredPhotoTimeInThePublicCopy_whateverTheCallerSays() = runTest {
+    // The caller's copy can be older than the photo, or say there is none.
+    for ((callers, original) in
+        listOf(null, Instant.ofEpochSecond(1_700_000_000)).flatMap { time ->
+          listOf(time to profile, time to null)
+        }) {
+      transactionsSee(snapshot(storedFields + ("photoUpdatedAt" to Timestamp(PHOTO_TIME))))
+      val private = slot<Map<String, Any>>()
+      val public = slot<Any>()
+      every { transaction.update(ref, capture(private)) } returns transaction
+      every { transaction.set(publicRef, capture(public)) } returns transaction
+      val edited = profile.copy(displayName = "New Name", photoUpdatedAt = callers)
+
+      assertEquals(UpdateProfileResult.Updated, repository.updateProfile(edited, original))
+
+      assertFalse("photoUpdatedAt" in private.captured)
+      assertEquals(
+          publicFieldsOf(edited) + ("photoUpdatedAt" to Timestamp(PHOTO_TIME)),
+          public.captured,
+      )
+    }
+  }
+
+  @Test
+  fun updateProfile_withoutAStoredPhotoTime_writesNoneToThePublicCopy() = runTest {
+    transactionsSee(snapshot(storedFields))
+
+    // A null original writes the caller's profile as it is: still not its photo time.
+    repository.updateProfile(profile.copy(photoUpdatedAt = PHOTO_TIME), null)
+
+    verify(exactly = 1) { transaction.set(publicRef, publicFieldsOf(profile)) }
   }
 
   @Test
@@ -890,6 +958,20 @@ class FirestoreUserProfileRepositoryTest {
   }
 
   @Test
+  fun ensurePublicProfile_copiesTheStoredPhotoTime() = runTest {
+    ensureTransactionsSee(snapshot(storedFields + ("photoUpdatedAt" to Timestamp(PHOTO_TIME))))
+
+    repository.ensurePublicProfile("u1")
+
+    verify(exactly = 1) {
+      transaction.set(
+          publicRef,
+          publicFieldsOf(profile) + ("photoUpdatedAt" to Timestamp(PHOTO_TIME)),
+      )
+    }
+  }
+
+  @Test
   fun ensurePublicProfile_repairsMissingCopyWithStoredVisibilityAndBio() = runTest {
     val details = mapOf("profileVisibility" to "public", "bio" to "Test bio")
     ensureTransactionsSee(snapshot(storedFields + details))
@@ -1049,3 +1131,6 @@ class FirestoreUserProfileRepositoryTest {
     assertEquals(null, result)
   }
 }
+
+/** A fictional profile photo time (#453), to the microsecond as Firestore stores it. */
+private val PHOTO_TIME = Instant.ofEpochSecond(1_790_000_000, 123_456_000)
