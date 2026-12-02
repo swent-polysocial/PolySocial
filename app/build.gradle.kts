@@ -9,7 +9,8 @@
 // Claude Opus 5.5 (WorkManager for event reminders, #123).
 // Contributors: Claude (Opus 5.5, Anthropic) made unit tests rerun when the Cloud Function source
 // changes, #206; Mohamed Khellaf (reviewed and revised).
-// Contributors: Claude (Opus 5.5, Anthropic) (the Firebase Storage dependency for the album, #424).
+// Contributors: Claude (Opus 5.5, Anthropic) (the Firebase Storage dependency for the album,
+// #424); Konstantinos Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude Opus 5.5 (ZXing core for drawing the friend QR code, #339); Konstantinos
 // Perdikeas (directed, reviewed and owns it).
 import java.util.Properties
