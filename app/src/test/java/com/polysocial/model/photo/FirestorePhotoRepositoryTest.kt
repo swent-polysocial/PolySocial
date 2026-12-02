@@ -3,6 +3,7 @@
 package com.polysocial.model.photo
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.google.android.gms.tasks.OnCompleteListener
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
@@ -49,6 +50,7 @@ import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.concurrent.Executor
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -128,6 +130,12 @@ class FirestorePhotoRepositoryTest {
    * with the given exception, as a commit whose response times out.
    */
   private val failAfterCommitOn = mutableMapOf<Int, Exception>()
+
+  /** When true, the next uploads never finish, like a transfer still running. */
+  private var uploadsHang = false
+
+  /** The upload tasks that never finish, in order. */
+  private val hangingUploads = mutableListOf<UploadTask>()
 
   /** How many transactions have run. */
   private var transactionsRun = 0
@@ -223,6 +231,7 @@ class FirestorePhotoRepositoryTest {
   private fun uploadTask(size: Int, failure: Exception?): UploadTask =
       mockk<UploadTask>().also { task ->
         every { task.isComplete } returns true
+        every { task.removeOnProgressListener(any()) } returns task
         every { task.exception } returns failure
         every { task.isCanceled } returns false
         every { task.result } returns mockk()
@@ -243,6 +252,23 @@ class FirestorePhotoRepositoryTest {
               }
               task
             }
+      }
+
+  /** An upload still running: it hears no progress and never completes, until it is cancelled. */
+  private fun hangingTask(): UploadTask =
+      mockk<UploadTask>().also { task ->
+        every { task.isComplete } returns false
+        every {
+          task.addOnProgressListener(any<OnProgressListener<UploadTask.TaskSnapshot>>())
+        } returns task
+        every { task.removeOnProgressListener(any()) } returns task
+        every {
+          task.addOnCompleteListener(
+              any<Executor>(),
+              any<OnCompleteListener<UploadTask.TaskSnapshot>>(),
+          )
+        } returns task
+        every { task.cancel() } returns true
       }
 
   @Before
@@ -313,7 +339,8 @@ class FirestorePhotoRepositoryTest {
                     uploads += path
                     uploaded[path] =
                         firstArg<ByteArray>() to secondArg<StorageMetadata>().contentType
-                    uploadTask(firstArg<ByteArray>().size, uploadFailures.removeFirstOrNull())
+                    if (uploadsHang) hangingTask().also { hangingUploads += it }
+                    else uploadTask(firstArg<ByteArray>().size, uploadFailures.removeFirstOrNull())
                   }
             }
           }
@@ -446,6 +473,25 @@ class FirestorePhotoRepositoryTest {
 
     assertEquals(UploadPhotoResult.NetworkError, repository.upload("e1", prepared))
     assertEquals("uploading", server.getValue("u1_0")["status"])
+  }
+
+  @Test
+  fun cancellingTheCaller_cancelsTheFileTransfer_andStopsListeningToIt() = runTest {
+    uploadsHang = true
+    val progress = mutableListOf<Float>()
+    val caller = launch { repository.upload("e1", sized) { progress += it } }
+    runCurrent()
+    val transfer = hangingUploads.single()
+
+    caller.cancel()
+    caller.join()
+
+    verify { transfer.cancel() }
+    verify { transfer.removeOnProgressListener(any()) }
+    // Only the thumbnail started, and the photo stays `uploading`, for a Retry.
+    assertEquals(1, uploads.size)
+    assertEquals("uploading", server.getValue("u1_0")["status"])
+    assertEquals(listOf(0f), progress)
   }
 
   @Test
