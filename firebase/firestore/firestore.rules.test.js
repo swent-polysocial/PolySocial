@@ -7771,9 +7771,19 @@ function addPhoto(db, eventId, photoId, data) {
   return setDoc(doc(db, `events/${eventId}/photos/${photoId}`), data);
 }
 
-/** [db] lists [eventId]'s album, as the app's listener does. */
+/** [db] lists all of [eventId]'s album, which only filtered queries may do. */
 function listAlbum(db, eventId) {
   return getDocs(collection(db, `events/${eventId}/photos`));
+}
+
+/** [db] lists [eventId]'s ready photos, the app's first album query (#424). */
+function readyPhotos(db, eventId) {
+  return getDocs(query(collection(db, `events/${eventId}/photos`), where("status", "==", "ready")));
+}
+
+/** [db] lists [uid]'s own photos at [eventId], in any status, the app's second album query. */
+function ownPhotos(db, eventId, uid) {
+  return getDocs(query(collection(db, `events/${eventId}/photos`), where("uploaderId", "==", uid)));
 }
 
 /** Deletes [uid]'s check-in at [eventId] (rules off). */
@@ -8005,7 +8015,7 @@ test("an association with an @epfl.ch email can't add a photo through a check-in
   await seedCheckIn("live", "epflClub", times);
   await assertFails(addPhoto(epflAssociationDb("epflClub"), "live", "epflClub_0",
     newPhoto("epflClub", times)));
-  await assertFails(listAlbum(epflAssociationDb("epflClub"), "live"));
+  await assertFails(readyPhotos(epflAssociationDb("epflClub"), "live"));
 });
 
 test("a deleted account or an unverified email can't mark a photo ready", async () => {
@@ -8044,11 +8054,45 @@ test("a checked-in student and the organizers read the album", async () => {
   await seedAlbumEvent();
   await seedPhoto("live", "u1", "ready");
   for (const uid of ["u1", "u2"]) {
-    await assertSucceeds(listAlbum(studentDb(uid), "live"));
+    await assertSucceeds(readyPhotos(studentDb(uid), "live"));
+    await assertSucceeds(ownPhotos(studentDb(uid), "live", uid));
     await assertSucceeds(getDoc(doc(studentDb(uid), photoPath("live"))));
   }
+  const listed = await readyPhotos(studentDb("u2"), "live");
+  assert.deepEqual(listed.docs.map((photo) => photo.id), ["u1_0"]);
   await seedClubAlbumEvent("verifiedClub");
-  await assertSucceeds(listAlbum(associationDb("verifiedClub"), "club"));
+  await assertSucceeds(readyPhotos(associationDb("verifiedClub"), "club"));
+});
+
+test("only the uploader sees a photo before it is ready", async () => {
+  await seedAlbumEvent();
+  await seedCheckIn("live", "u3");
+  await seedPhoto("live", "u1", "uploading");
+  await seedPhoto("live", "u1", "ready", 1);
+  await assertSucceeds(getDoc(doc(studentDb("u1"), photoPath("live"))));
+  const own = await ownPhotos(studentDb("u1"), "live", "u1");
+  assert.deepEqual(own.docs.map((photo) => photo.id), ["u1_0", "u1_1"]);
+  // u2 organizes the event and u3 checked in: both are in the circle.
+  for (const uid of ["u2", "u3"]) {
+    await assertFails(getDoc(doc(studentDb(uid), photoPath("live"))));
+    await assertSucceeds(getDoc(doc(studentDb(uid), photoPath("live", "u1", 1))));
+    await assertFails(ownPhotos(studentDb(uid), "live", "u1"));
+    // Rules are not filters: a query that could return a pending photo is refused whole.
+    await assertFails(listAlbum(studentDb(uid), "live"));
+    const ready = await readyPhotos(studentDb(uid), "live");
+    assert.deepEqual(ready.docs.map((photo) => photo.id), ["u1_1"]);
+  }
+});
+
+test("a student whose profile was created again as an association loses the album", async () => {
+  await seedAlbumEvent();
+  await seedPhoto("live", "u2", "ready");
+  await assertSucceeds(readyPhotos(studentDb("u1"), "live"));
+  // u1 had no username, deleted their profile and created it as an association; the check-in stays.
+  await seedUser("u1", { accountType: "association", isAssociationVerified: false });
+  await assertFails(readyPhotos(studentDb("u1"), "live"));
+  await assertFails(ownPhotos(studentDb("u1"), "live", "u1"));
+  await assertFails(getDoc(doc(studentDb("u1"), photoPath("live", "u2"))));
 });
 
 test("outside the circle, the album can't be read", async () => {
@@ -8056,22 +8100,22 @@ test("outside the circle, the album can't be read", async () => {
   await seedPhoto("p", "u2", "ready");
   // u1 checked in but was removed from the private event, u3 only registered, u4 never came.
   for (const uid of ["u1", "u3", "u4"]) {
-    await assertFails(listAlbum(studentDb(uid), "p"));
+    await assertFails(readyPhotos(studentDb(uid), "p"));
     await assertFails(getDoc(doc(studentDb(uid), photoPath("p", "u2"))));
   }
-  await assertFails(listAlbum(firestoreAs("student@epfl.ch", false, "u2"), "p"));
-  await assertFails(listAlbum(env.unauthenticatedContext().firestore(), "p"));
+  await assertFails(readyPhotos(firestoreAs("student@epfl.ch", false, "u2"), "p"));
+  await assertFails(readyPhotos(env.unauthenticatedContext().firestore(), "p"));
   await seedClubAlbumEvent("club");
-  await assertFails(listAlbum(associationDb("club"), "club"));
+  await assertFails(readyPhotos(associationDb("club"), "club"));
 });
 
 test("a student whose check-in is gone, or a deleted account, can't read the album", async () => {
   await seedAlbumEvent();
   await seedCheckIn("live", "u3");
   await deleteCheckIn("live", "u3");
-  await assertFails(listAlbum(studentDb("u3"), "live"));
+  await assertFails(readyPhotos(studentDb("u3"), "live"));
   await seedDeletedAccount("u1");
   await seedDeletedAccount("u2");
-  await assertFails(listAlbum(studentDb("u1"), "live"));
-  await assertFails(listAlbum(studentDb("u2"), "live"));
+  await assertFails(readyPhotos(studentDb("u1"), "live"));
+  await assertFails(readyPhotos(studentDb("u2"), "live"));
 });

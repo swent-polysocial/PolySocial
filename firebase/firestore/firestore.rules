@@ -841,7 +841,10 @@ service cloud.firestore {
               && request.time < checkInWindowEnd() + duration.value(7, 'd');
         }
 
-        allow get, list: if canUseAlbum();
+        // Only its uploader sees a photo before it is ready (Lucas's review of #566). Rules are
+        // not filters: the app lists `status == 'ready'` and its own `uploaderId` (#424).
+        allow get, list: if canUseAlbum()
+            && (resource.data.status == 'ready' || resource.data.uploaderId == request.auth.uid);
 
         allow create: if canUseAlbum()
             && isOwnSlot()
