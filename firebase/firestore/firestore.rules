@@ -841,10 +841,13 @@ service cloud.firestore {
               && request.time < checkInWindowEnd() + duration.value(7, 'd');
         }
 
-        // Only its uploader sees a photo before it is ready (Lucas's review of #566). Rules are
-        // not filters: the app lists `status == 'ready'` and its own `uploaderId` (#424).
-        allow get, list: if canUseAlbum()
-            && (resource.data.status == 'ready' || resource.data.uploaderId == request.auth.uid);
+        // The circle sees ready photos; only its uploader sees a photo before it is ready (Lucas's
+        // review of #566). The uploader reads their own photos even out of the circle, so they can
+        // still delete them, as #421 decided (#580's review); nobody else's. Rules are not
+        // filters: the app lists `status == 'ready'` and its own `uploaderId` (#424).
+        allow get, list: if hasVerifiedEmail() && !isDeletedAccount(request.auth.uid)
+            && (resource.data.uploaderId == request.auth.uid
+                || (inCircle() && resource.data.status == 'ready'));
 
         allow create: if canUseAlbum()
             && isOwnSlot()
