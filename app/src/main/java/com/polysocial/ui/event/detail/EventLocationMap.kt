@@ -55,6 +55,7 @@ import com.polysocial.ui.map.MapError
 import com.polysocial.ui.map.MapRenderStatus
 import com.polysocial.ui.map.MapSetupNotice
 import com.polysocial.ui.map.MapboxRenderer
+import com.polysocial.ui.map.mapboxTokenConfigured
 import com.polysocial.ui.theme.Ink
 import com.polysocial.ui.theme.Ink2
 import com.polysocial.ui.theme.MapLand
@@ -72,24 +73,24 @@ typealias EventLocationMapRenderer =
     @Composable (Event, Dp, (MapRenderStatus) -> Unit, (() -> Unit)?) -> Unit
 
 /** Supplies the SDK-backed renderer or a test renderer for both surfaces. */
-class EventLocationMaps(tokenConfigured: Boolean, render: EventLocationMapRenderer) {
-  internal val tokenConfigured = tokenConfigured
-  internal val render = render
-}
+class EventLocationMaps(
+    internal val tokenConfigured: Boolean,
+    internal val render: EventLocationMapRenderer,
+)
 
 @Composable
-internal fun eventLocationMaps(
-    tokenConfigured: Boolean = stringResource(R.string.mapbox_access_token).startsWith("pk.")
-) =
-    EventLocationMaps(tokenConfigured) { event, bottomInset, status, open ->
-      MapboxRenderer(
-          listOf(event),
-          {},
-          status,
-          bottomInset,
-          focus = event.location,
-          onOpenPreview = open,
-      )
+internal fun eventLocationMaps(tokenConfigured: Boolean = mapboxTokenConfigured()) =
+    remember(tokenConfigured) {
+      EventLocationMaps(tokenConfigured) { event, bottomInset, status, open ->
+        MapboxRenderer(
+            listOf(event),
+            {},
+            status,
+            bottomInset,
+            focus = event.location,
+            onOpenPreview = open,
+        )
+      }
     }
 
 private val previewHeight = 148.dp

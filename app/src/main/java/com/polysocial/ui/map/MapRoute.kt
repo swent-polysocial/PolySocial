@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high, shared Mapbox token check for #389).
 // Contributors: OpenAI Codex (rationale-aware results and review regressions, #278).
 // Contributors: OpenAI Codex (dismissal-aware location permission handling, #278).
 // Contributors: OpenAI Codex (permission launcher and foreground location lifecycle for #51).
@@ -17,7 +18,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.core.app.ActivityCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -25,7 +25,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.polysocial.R
 import com.polysocial.model.event.Event
 import com.polysocial.model.user.AccountType
 
@@ -44,7 +43,7 @@ fun MapRoute(
     onViewDetails: (String) -> Unit,
     onCreateEvent: (() -> Unit)? = null,
     viewModel: MapViewModel = hiltViewModel<StudentMapViewModel>(),
-    tokenConfigured: Boolean = stringResource(R.string.mapbox_access_token).startsWith("pk."),
+    tokenConfigured: Boolean = mapboxTokenConfigured(),
     permissionRationale: (() -> Boolean)? = null,
     renderer: @Composable (List<Event>, (String) -> Unit, (MapRenderStatus) -> Unit, Dp) -> Unit =
         defaultMapRenderer,

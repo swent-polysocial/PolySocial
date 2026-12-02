@@ -162,7 +162,7 @@ fun MapScreen(
     onTurnOnLocation: () -> Unit = {},
     // Opens Create Event from the "+"; null leaves the "+" out.
     onCreateEvent: (() -> Unit)? = null,
-    tokenConfigured: Boolean = stringResource(R.string.mapbox_access_token).startsWith("pk."),
+    tokenConfigured: Boolean = mapboxTokenConfigured(),
     renderer: @Composable (List<Event>, (String) -> Unit, (MapRenderStatus) -> Unit, Dp) -> Unit =
         defaultMapRenderer,
     filters: MapFilterActions = MapFilterActions(),

@@ -7,10 +7,13 @@ import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -258,10 +261,10 @@ class MapboxRendererTest {
   }
 
   @Test
-  fun detailPreviewCentersOneVenueAndTheFullMapAllowsPanning() {
+  fun detailPreviewCentersOneVenueAndTheFullMapPansNorthUp() {
     val venue =
         event("venue", "Private meetup", 6.5668, 46.5191)
-            .copy(isPrivate = true, description = "Try a new game with friends. ".repeat(16))
+            .copy(isPrivate = true, description = "Try a new game with friends.\n".repeat(32))
     val detail =
         EventDetailUiState.Loaded(
             eventDetails(venue, ZoneId.of("Europe/Zurich")),
@@ -291,6 +294,12 @@ class MapboxRendererTest {
       assertFalse(preview.gestures.scrollEnabled)
       assertFalse(preview.gestures.pinchToZoomEnabled)
     }
+    val scroll =
+        compose
+            .onNode(hasScrollAction())
+            .fetchSemanticsNode()
+            .config[SemanticsProperties.VerticalScrollAxisRange]
+    assertTrue("The detail fixture must have room to scroll", scroll.value() < scroll.maxValue())
     val cardY = card.fetchSemanticsNode().positionInRoot.y
     card.performTouchInput { swipeUp(startY = height * .85f, endY = height * .15f) }
     compose.waitUntil(TIMEOUT) { card.fetchSemanticsNode().positionInRoot.y < cardY }
@@ -299,7 +308,7 @@ class MapboxRendererTest {
       assertEquals(expected.latitude(), preview.mapboxMap.cameraState.center.latitude(), 0.000001)
     }
     card.performScrollTo().performTouchInput { click(Offset(width * .75f, height * .35f)) }
-    compose.onNodeWithTag(EventLocationMapTags.SCREEN).assertIsDisplayed()
+    awaitFullEventMap()
 
     val full = nativeMap()
     assertEquals(1, renderedPoints(full, 1).size)
@@ -309,6 +318,8 @@ class MapboxRendererTest {
       assertEquals(expected.latitude(), center.latitude(), 0.000001)
       assertTrue(full.gestures.scrollEnabled)
       assertTrue(full.gestures.pinchToZoomEnabled)
+      assertFalse(full.gestures.rotateEnabled)
+      assertFalse(full.gestures.pitchEnabled)
       center
     }
     compose.onNodeWithTag(MapTags.CANVAS).performTouchInput { swipeLeft() }
@@ -317,6 +328,19 @@ class MapboxRendererTest {
     }
     compose.onNodeWithTag(EventLocationMapTags.BACK).performClick()
     compose.onNodeWithTag(EventDetailTags.TITLE).assertTextEquals(venue.title)
+    card.performScrollTo()
+    renderedPoints(nativeMap(), 1)
+    compose.onNodeWithTag(MapTags.CANVAS, useUnmergedTree = true).performTouchInput {
+      click(center)
+    }
+    awaitFullEventMap()
+  }
+
+  private fun awaitFullEventMap() {
+    compose.waitUntil(TIMEOUT) {
+      compose.onAllNodesWithTag(EventLocationMapTags.SCREEN).fetchSemanticsNodes().isNotEmpty()
+    }
+    compose.onNodeWithTag(EventLocationMapTags.SCREEN).assertIsDisplayed()
   }
 
   private fun show(events: List<Event>) {

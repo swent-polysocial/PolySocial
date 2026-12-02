@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high, shared Mapbox token check for #389).
 // Contributors: Claude (location picker screen from the Figma "Pick location" frames, section 04,
 // #111; pin tip on the map center and scrollable results after review; the shared primary button,
 // #251).
@@ -84,6 +85,7 @@ import com.polysocial.R
 import com.polysocial.model.event.Coordinates
 import com.polysocial.model.geocoding.Place
 import com.polysocial.ui.common.PrimaryButton
+import com.polysocial.ui.map.mapboxTokenConfigured
 import com.polysocial.ui.theme.AccentSoft
 import com.polysocial.ui.theme.AccentText
 import com.polysocial.ui.theme.Bg
@@ -205,9 +207,7 @@ fun LocationPickerRoute(
 
 /** The Mapbox map, or a plain background when this build has no Mapbox token ([hasToken]). */
 @Composable
-internal fun defaultPickerRenderer(
-    hasToken: Boolean = stringResource(R.string.mapbox_access_token).startsWith("pk.")
-): PickerMapRenderer =
+internal fun defaultPickerRenderer(hasToken: Boolean = mapboxTokenConfigured()): PickerMapRenderer =
     if (hasToken) {
       { camera, onCenterSettled, onMapTap, bottomInset ->
         PickerMapboxRenderer(camera, onCenterSettled, onMapTap, bottomInset)
