@@ -1,6 +1,8 @@
 // Contributors: OpenAI Codex (optional bio and retryable saves, #449).
 // Contributors: OpenAI Codex (student profile editing and retryable saves, #235).
 // Contributors: OpenAI Codex (optional username validation, claims and retry, #451).
+// Contributors: Claude (Opus 5.5, Anthropic) (documented which fields the claim-then-save
+// path writes, #451 review).
 package com.polysocial.ui.profile
 
 import androidx.lifecycle.ViewModel
@@ -66,6 +68,11 @@ sealed interface EditProfileState {
     val changed
       get() = usernameChanged || detailsChanged
 
+    /**
+     * Every edited field except the username, all saved by `updateProfile` after the claim. A new
+     * profile field belongs here, not only in [changed]: otherwise a save that also renames would
+     * claim the name and skip writing that field.
+     */
     val detailsChanged
       get() =
           section != original.section ||
