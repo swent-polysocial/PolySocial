@@ -8488,6 +8488,48 @@ test("only the uploader sees a photo before it is ready", async () => {
   }
 });
 
+test("an uploader out of the circle still reads and deletes their own photos, and only theirs", async () => {
+  await seedAlbumEvent();
+  await seedPhoto("live", "u1", "ready");
+  await seedPhoto("live", "u1", "uploading", 1);
+  await seedPhoto("live", "u2", "ready");
+  // u1 cancelled after the event: their check-in is gone, so they left the circle (#421: the
+  // uploader still deletes their photos).
+  await deleteCheckIn("live", "u1");
+  const db = studentDb("u1");
+
+  const own = await ownPhotos(db, "live", "u1");
+  assert.deepEqual(own.docs.map((photo) => photo.id).sort(), ["u1_0", "u1_1"]);
+  await assertSucceeds(getDoc(doc(db, photoPath("live"))));
+  // Nobody else's photo, ready or not, and no album.
+  await assertFails(readyPhotos(db, "live"));
+  await assertFails(getDoc(doc(db, photoPath("live", "u2"))));
+  await assertFails(listAlbum(db, "live"));
+  await assertSucceeds(deleteDoc(doc(db, photoPath("live"))));
+  assert.equal(await storedPhoto("live"), undefined);
+});
+
+test("nobody else reads a student's own photos query, in or out of the circle", async () => {
+  await seedAlbumEvent();
+  await seedPhoto("live", "u1", "uploading");
+  for (const uid of ["u2", "u3", "u4"]) {
+    await assertFails(ownPhotos(studentDb(uid), "live", "u1"));
+    await assertFails(getDoc(doc(studentDb(uid), photoPath("live"))));
+  }
+  await assertFails(ownPhotos(firestoreAs("student@epfl.ch", false, "u1"), "live", "u1"));
+  await assertFails(ownPhotos(env.unauthenticatedContext().firestore(), "live", "u1"));
+});
+
+test("an uploader being deleted no longer reads their own photos", async () => {
+  await seedAlbumEvent();
+  await seedPhoto("live", "u1", "uploading");
+  await deleteCheckIn("live", "u1");
+  await seedDeletedAccount("u1");
+
+  await assertFails(ownPhotos(studentDb("u1"), "live", "u1"));
+  await assertFails(getDoc(doc(studentDb("u1"), photoPath("live"))));
+});
+
 test("a student whose profile was created again as an association loses the album", async () => {
   await seedAlbumEvent();
   await seedPhoto("live", "u2", "ready");
@@ -8495,8 +8537,9 @@ test("a student whose profile was created again as an association loses the albu
   // u1 had no username, deleted their profile and created it as an association; the check-in stays.
   await seedUser("u1", { accountType: "association", isAssociationVerified: false });
   await assertFails(readyPhotos(studentDb("u1"), "live"));
-  await assertFails(ownPhotos(studentDb("u1"), "live", "u1"));
   await assertFails(getDoc(doc(studentDb("u1"), photoPath("live", "u2"))));
+  // Their own photos stay theirs to see and delete (#580's review), never anyone else's.
+  await assertSucceeds(ownPhotos(studentDb("u1"), "live", "u1"));
 });
 
 test("outside the circle, the album can't be read", async () => {
