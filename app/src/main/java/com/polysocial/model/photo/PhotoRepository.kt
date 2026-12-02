@@ -119,28 +119,49 @@ interface PhotoRepository {
    * before anything is written. Then, in this order: the document (`uploading`), the thumbnail, the
    * full photo, and `ready`. The upload's retries are bounded, so a lost connection ends in
    * [UploadPhotoResult.NetworkError] instead of waiting for minutes.
+   *
+   * [onProgress] gets the share of the two files' bytes sent so far, from 0 to 1, never decreasing,
+   * for #388's progress on each photo: 0 once the document is written, and 1 only once both files
+   * are stored. It is never called for a refusal before anything is written.
    */
-  suspend fun upload(eventId: String, photo: PreparedPhoto): UploadPhotoResult
+  suspend fun upload(
+      eventId: String,
+      photo: PreparedPhoto,
+      onProgress: (Float) -> Unit = {},
+  ): UploadPhotoResult
 
   /**
    * Finishes the signed-in student's [pending] upload with [photo]: the same document and upload
    * ID, so the files land where the first attempt's did and the photo is never added twice. Someone
    * else's photo is [UploadPhotoResult.NotAllowed] before anything is read; already `ready` is
    * [UploadPhotoResult.Uploaded] without writing again, and a document that no longer exists
-   * [UploadPhotoResult.NotFound].
+   * [UploadPhotoResult.NotFound]. So is a stale [pending]: its slot now holds another upload (a
+   * different upload ID), which is never written to.
+   *
+   * [onProgress] reports the files' upload as for [upload], from 0 when they start; it isn't called
+   * when nothing is written.
    */
-  suspend fun retryUpload(pending: Photo, photo: PreparedPhoto): UploadPhotoResult
+  suspend fun retryUpload(
+      pending: Photo,
+      photo: PreparedPhoto,
+      onProgress: (Float) -> Unit = {},
+  ): UploadPhotoResult
 
-  /** Reads [photo]'s thumbnail from Cloud Storage, through the Security Rules. */
+  /**
+   * Reads [photo]'s thumbnail from Cloud Storage, through the Security Rules. A stale [photo],
+   * whose slot now holds another upload, is [PhotoBytesResult.NotFound]: its files are its own
+   * upload ID's, never the replacement's.
+   */
   suspend fun readThumbnail(photo: Photo): PhotoBytesResult
 
-  /** Reads [photo]'s full photo from Cloud Storage, through the Security Rules. */
+  /** Reads [photo]'s full photo, as [readThumbnail] does. */
   suspend fun readFullPhoto(photo: Photo): PhotoBytesResult
 
   /**
    * Deletes the signed-in student's own [photo]: its document, which frees its slot. The
    * `deletePhotoFiles` function then deletes its files (#425); no client deletes a file. Refused
-   * offline ([DeletePhotoResult.NetworkError]) rather than queued.
+   * offline ([DeletePhotoResult.NetworkError]) rather than queued. A stale [photo], whose slot now
+   * holds another upload, is already [DeletePhotoResult.Deleted]: the replacement stays.
    */
   suspend fun delete(photo: Photo): DeletePhotoResult
 }

@@ -17,7 +17,9 @@ import kotlinx.coroutines.flow.map
  * user, then the files' limits, then [uploadFailure], then a free slot; a stored photo gets [now]
  * as its time and expires [PHOTO_LIFETIME] later. Like the other fakes, it doesn't check who may
  * see an album: set [observeFailure], [uploadFailure], [readFailure] or [deleteFailure] for what the
- * rules or the network refuse.
+ * rules or the network refuse. Like the real repository, a stale photo, whose slot now holds another
+ * upload (a different upload ID), never reads, finishes or deletes the replacement. An upload
+ * reports its progress as 0 once the document is written, then after the thumbnail, then 1.
  *
  * @property currentUid the signed-in student, or null when nobody is signed in.
  * @property now the time the fake uses as the server's, and to hide expired photos.
@@ -90,7 +92,11 @@ class FakePhotoRepository(
         .distinctUntilChanged()
   }
 
-  override suspend fun upload(eventId: String, photo: PreparedPhoto): UploadPhotoResult {
+  override suspend fun upload(
+      eventId: String,
+      photo: PreparedPhoto,
+      onProgress: (Float) -> Unit,
+  ): UploadPhotoResult {
     val uid = currentUid ?: return UploadPhotoResult.NotSignedIn
     if (!photo.fitsLimits) return UploadPhotoResult.InvalidPhoto
     uploadFailure?.let {
@@ -110,12 +116,24 @@ class FakePhotoRepository(
             now + PHOTO_LIFETIME,
         )
     seedPhoto(pending)
+    onProgress(0f)
     if (failAfterDocument) return UploadPhotoResult.NetworkError
-    seedPhoto(pending.copy(status = PhotoStatus.READY), photo)
+    finish(pending, photo, onProgress)
     return UploadPhotoResult.Uploaded(pending.id)
   }
 
-  override suspend fun retryUpload(pending: Photo, photo: PreparedPhoto): UploadPhotoResult {
+  /** Stores [photo]'s files for [pending] and marks it ready, reporting the files' progress. */
+  private fun finish(pending: Photo, photo: PreparedPhoto, onProgress: (Float) -> Unit) {
+    onProgress(photo.thumbnail.size.toFloat() / (photo.thumbnail.size + photo.full.size))
+    seedPhoto(pending.copy(status = PhotoStatus.READY), photo)
+    onProgress(1f)
+  }
+
+  override suspend fun retryUpload(
+      pending: Photo,
+      photo: PreparedPhoto,
+      onProgress: (Float) -> Unit,
+  ): UploadPhotoResult {
     val uid = currentUid ?: return UploadPhotoResult.NotSignedIn
     if (!photo.fitsLimits) return UploadPhotoResult.InvalidPhoto
     // Like the real repository: someone else's photo is refused before it is looked for.
@@ -124,9 +142,10 @@ class FakePhotoRepository(
       return it
     }
     uploadGate?.await()
-    val stored = photoOf(pending.eventId, pending.id) ?: return UploadPhotoResult.NotFound
+    val stored = current(pending) ?: return UploadPhotoResult.NotFound
     if (stored.status == PhotoStatus.UPLOADING) {
-      seedPhoto(stored.copy(status = PhotoStatus.READY), photo)
+      onProgress(0f)
+      finish(stored, photo, onProgress)
     }
     return UploadPhotoResult.Uploaded(stored.id)
   }
@@ -141,17 +160,23 @@ class FakePhotoRepository(
       return it
     }
     reads++
+    if (current(photo) == null) return PhotoBytesResult.NotFound
     val stored = filesOf(photo.eventId, photo.id) ?: return PhotoBytesResult.NotFound
     return PhotoBytesResult.Bytes(file(stored))
   }
 
+  /** The stored photo in [photo]'s slot if it is still [photo]'s upload, or null. */
+  private fun current(photo: Photo): Photo? =
+      photoOf(photo.eventId, photo.id)?.takeIf { it.uploadId == photo.uploadId }
+
   override suspend fun delete(photo: Photo): DeletePhotoResult {
     val uid = currentUid ?: return DeletePhotoResult.NotSignedIn
+    // Like the real repository: someone else's photo is refused before it is looked for.
+    if (photo.uploaderId != uid) return DeletePhotoResult.NotAllowed
     deleteFailure?.let {
       return it
     }
-    val stored = photoOf(photo.eventId, photo.id) ?: return DeletePhotoResult.Deleted
-    if (stored.uploaderId != uid) return DeletePhotoResult.NotAllowed
+    if (current(photo) == null) return DeletePhotoResult.Deleted
     photos.value -= photo.eventId to photo.id
     files -= photo.eventId to photo.id
     return DeletePhotoResult.Deleted
