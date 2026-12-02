@@ -12,8 +12,11 @@ import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Source
 import com.google.firebase.storage.FirebaseStorage
+import com.google.firebase.storage.OnProgressListener
 import com.google.firebase.storage.StorageException
 import com.google.firebase.storage.StorageMetadata
+import com.google.firebase.storage.StorageReference
+import com.google.firebase.storage.UploadTask
 import com.polysocial.model.auth.AuthRepository
 import com.polysocial.model.chat.isOffline
 import com.polysocial.model.checkin.checkInWindow
@@ -382,16 +385,12 @@ class FirestorePhotoRepository(
     val root = files().reference
     val metadata = StorageMetadata.Builder().setContentType(JPEG).build()
     val progress = UploadProgress(photo.thumbnail.size + photo.full.size, onProgress)
-    root
-        .child(thumbnailPath(eventId, id, uploadId))
-        .putBytes(photo.thumbnail, metadata)
-        .addOnProgressListener { progress.sent(it.bytesTransferred) }
-        .await()
-    root
-        .child(fullPhotoPath(eventId, id, uploadId))
-        .putBytes(photo.full, metadata)
-        .addOnProgressListener { progress.sent(photo.thumbnail.size + it.bytesTransferred) }
-        .await()
+    transfer(root.child(thumbnailPath(eventId, id, uploadId)), photo.thumbnail, metadata) {
+      progress.sent(it)
+    }
+    transfer(root.child(fullPhotoPath(eventId, id, uploadId)), photo.full, metadata) {
+      progress.sent(photo.thumbnail.size + it)
+    }
     val document = photos(eventId).document(id)
     return try {
       db.runTransaction { transaction ->
@@ -416,6 +415,30 @@ class FirestorePhotoRepository(
             UploadPhotoResult.Uploaded(id)
         else -> throw e
       }
+    }
+  }
+
+  /**
+   * Uploads [bytes] to [file], reporting the bytes sent to [onSent]. Cancelling the caller cancels
+   * the transfer itself, not only the wait for it (Lucas's review), and the progress listener is
+   * removed however the wait ends.
+   */
+  private suspend fun transfer(
+      file: StorageReference,
+      bytes: ByteArray,
+      metadata: StorageMetadata,
+      onSent: (Long) -> Unit,
+  ) {
+    val task = file.putBytes(bytes, metadata)
+    val listener = OnProgressListener<UploadTask.TaskSnapshot> { onSent(it.bytesTransferred) }
+    task.addOnProgressListener(listener)
+    try {
+      task.await()
+    } catch (e: CancellationException) {
+      task.cancel()
+      throw e
+    } finally {
+      task.removeOnProgressListener(listener)
     }
   }
 
