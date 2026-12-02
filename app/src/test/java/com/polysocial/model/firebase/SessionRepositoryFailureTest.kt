@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (explicit original profile in edit tests, #449).
 // Contributors: OpenAI Codex (blocked cache errors and SDK cancellation after rebase, #156).
 // Contributors: Claude (Opus 5.5, Anthropic) covered the association repository, event edits and
 // the session guard's block, #198; Mohamed Khellaf (reviewed and revised).
@@ -55,7 +56,7 @@ class SessionRepositoryFailureTest {
 
   @Test
   fun profileUpdatesReportBlockedCache() = runTest {
-    assertEquals(UpdateProfileResult.UnexpectedError, profiles.updateProfile(profile))
+    assertEquals(UpdateProfileResult.UnexpectedError, profiles.updateProfile(profile, profile))
   }
 
   @Test
