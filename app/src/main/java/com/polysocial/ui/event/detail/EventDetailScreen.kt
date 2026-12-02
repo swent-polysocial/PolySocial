@@ -1301,10 +1301,10 @@ private fun InfoRow(
     @DrawableRes icon: Int,
     title: String,
     titleTag: String,
+    modifier: Modifier = Modifier,
     subtitle: String? = null,
     subtitleTag: String? = null,
     trailingLabel: String? = null,
-    modifier: Modifier = Modifier,
 ) {
   Row(
       modifier =
