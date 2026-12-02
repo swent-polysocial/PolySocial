@@ -1,5 +1,6 @@
-// Contributors: Mehdi (@mehdifddl) (owns the test); OpenAI Codex (chat scenario, delete-for-me
-// coverage and fixtures, #434).
+// Contributors: Mehdi (@mehdifddl) (directed, reviewed and owns the test); OpenAI Codex (chat
+// scenario, delete-for-me coverage and fixtures, #434); Claude (Anthropic) (review fixes: shared
+// await helper, header).
 package com.polysocial.endtoend
 
 import androidx.compose.ui.test.SemanticsMatcher
@@ -274,12 +275,7 @@ class FriendChatEndToEndTest {
 
   private fun await(tag: String) = await(hasTestTag(tag))
 
-  private fun await(matcher: SemanticsMatcher) =
-      compose.onNode(matcher).also {
-        compose.waitUntil(matcher.description, TIMEOUT_MS) {
-          compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
-        }
-      }
+  private fun await(matcher: SemanticsMatcher) = compose.awaitNode(matcher, TIMEOUT_MS)
 
   private companion object {
     const val TIMEOUT_MS = 30_000L
