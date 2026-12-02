@@ -53,11 +53,12 @@ interface PhotoPreparer {
 /**
  * [PhotoPreparer] with [ImageDecoder], which applies the EXIF orientation and decodes straight to
  * the full photo's size, so a large photo never fills memory, and `Bitmap.compress`, which writes a
- * JPEG without any EXIF. The work runs on [dispatcher].
+ * JPEG without any EXIF ([jpegOf], or [encode] in tests). The work runs on [dispatcher].
  */
 class AndroidPhotoPreparer(
     private val resolver: ContentResolver,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val encode: (Bitmap, quality: Int) -> ByteArray = ::jpegOf,
 ) : PhotoPreparer {
   @Inject constructor(@ApplicationContext context: Context) : this(context.contentResolver)
 
@@ -95,10 +96,10 @@ class AndroidPhotoPreparer(
       val thumbnail = full.scale(thumbnailSize.width, thumbnailSize.height)
       try {
         val fullBytes =
-            compressWithin(FULL_PHOTO_MAX_BYTES, FULL_PHOTO_QUALITIES) { full.jpeg(it) }
+            compressWithin(FULL_PHOTO_MAX_BYTES, FULL_PHOTO_QUALITIES) { encode(full, it) }
                 ?: return PreparePhotoResult.TooLarge
         val thumbnailBytes =
-            compressWithin(THUMBNAIL_MAX_BYTES, THUMBNAIL_QUALITIES) { thumbnail.jpeg(it) }
+            compressWithin(THUMBNAIL_MAX_BYTES, THUMBNAIL_QUALITIES) { encode(thumbnail, it) }
                 ?: return PreparePhotoResult.TooLarge
         return PreparePhotoResult.Prepared(PreparedPhoto(fullBytes, thumbnailBytes))
       } finally {
@@ -108,10 +109,10 @@ class AndroidPhotoPreparer(
       full.recycle()
     }
   }
-
-  /** This bitmap as a JPEG at [quality], without any EXIF data. */
-  private fun Bitmap.jpeg(quality: Int): ByteArray =
-      ByteArrayOutputStream()
-          .also { compress(Bitmap.CompressFormat.JPEG, quality, it) }
-          .toByteArray()
 }
+
+/** [bitmap] as a JPEG at [quality], without any EXIF data. */
+internal fun jpegOf(bitmap: Bitmap, quality: Int): ByteArray =
+    ByteArrayOutputStream()
+        .also { bitmap.compress(Bitmap.CompressFormat.JPEG, quality, it) }
+        .toByteArray()

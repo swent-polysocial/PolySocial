@@ -225,4 +225,43 @@ class AndroidPhotoPreparerTest {
     assertTrue(caller.isCancelled)
     assertEquals(null, result)
   }
+
+  @Test
+  fun aPhotoTooLargeEvenAtTheLowestQuality_isTooLarge_afterEveryQuality() = runBlocking {
+    val tried = mutableListOf<Int>()
+    // An encoder whose every JPEG is over the rules' limit, as a photo no quality can shrink
+    // enough.
+    val oversized =
+        AndroidPhotoPreparer(context.contentResolver) { _, quality ->
+          tried += quality
+          ByteArray(FULL_PHOTO_MAX_BYTES + 1)
+        }
+
+    assertEquals(
+        PreparePhotoResult.TooLarge,
+        oversized.prepare(picked(twoColorJpeg(width = 200, height = 100))),
+    )
+    assertEquals(FULL_PHOTO_QUALITIES, tried)
+  }
+
+  @Test
+  fun aThumbnailTooLargeEvenAtTheLowestQuality_isTooLarge() = runBlocking {
+    val thumbnailQualities = mutableListOf<Int>()
+    // Real JPEGs for the full photo, and too large ones for the thumbnail.
+    val bigThumbnails =
+        AndroidPhotoPreparer(context.contentResolver) { bitmap, quality ->
+          if (bitmap.width > THUMBNAIL_MAX_SIDE) {
+            jpegOf(bitmap, quality)
+          } else {
+            thumbnailQualities += quality
+            ByteArray(THUMBNAIL_MAX_BYTES + 1)
+          }
+        }
+
+    assertEquals(
+        PreparePhotoResult.TooLarge,
+        bigThumbnails.prepare(picked(twoColorJpeg(width = 2000, height = 1000))),
+    )
+    assertEquals(THUMBNAIL_QUALITIES, thumbnailQualities)
+  }
 }
