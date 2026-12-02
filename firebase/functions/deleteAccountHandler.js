@@ -43,6 +43,9 @@ const DETAILS = Object.freeze({
 const TRANSIENT_GRPC_CODES = new Set([4, 10, 14]);
 // gRPC NOT_FOUND: an update in a batch names a document that no longer exists.
 const NOT_FOUND = 5;
+// HTTP statuses of a Cloud Storage call worth retrying (#453): its client reports them as the
+// error's code, once its own retries have run out.
+const TRANSIENT_HTTP_CODES = new Set([408, 429, 500, 502, 503, 504]);
 // The same as strings, plus the Admin SDK's network errors and Node's socket errors.
 const TRANSIENT_CODES = new Set([
   "deadline-exceeded",
@@ -59,7 +62,8 @@ const TRANSIENT_CODES = new Set([
 
 /**
  * Deletes the signed-in user's account: first their private profile `users/{uid}` and their public
- * profile `publicProfiles/{uid}` (#229), together, with their username (#448), then their
+ * profile `publicProfiles/{uid}` (#229), together, with their username (#448), then their profile
+ * photo (#453), then their
  * registrations for events (#275), then their check-ins (#472), then their friend requests and
  * friendships (#357), then their
  * place in their one-to-one chats, their delete-for-me markers (#429) and their read markers
@@ -105,12 +109,14 @@ const TRANSIENT_CODES = new Set([
  *   `request.auth`, undefined when nobody is signed in.
  * @param {object} args.db Firestore (Admin SDK): `collection(path).doc(id)` and `runTransaction`.
  * @param {{deleteUser: function(string): Promise<void>}} args.adminAuth Firebase Auth (Admin SDK).
+ * @param {{bucket: function(): object}} args.storage Cloud Storage (Admin SDK), whose default
+ *   bucket holds the profile photos (#453).
  * @param {function(): number} args.now the current time, in milliseconds since the epoch.
  * @param {{error: function(string, object): void, warn: function(string, object): void}} args.logger where failed steps are logged
  *   (`firebase-functions/logger` in production).
  * @returns {Promise<{deleted: true}>}
  */
-async function deleteAccountHandler({ auth, db, adminAuth, now, logger }) {
+async function deleteAccountHandler({ auth, db, adminAuth, storage, now, logger }) {
   if (!auth || typeof auth.uid !== "string" || auth.uid === "") {
     throw new HttpsError("unauthenticated", "Sign in to delete your account.");
   }
@@ -124,6 +130,7 @@ async function deleteAccountHandler({ auth, db, adminAuth, now, logger }) {
   const uid = auth.uid;
 
   await callBackend("delete-profile", logger, () => deleteStudentProfile(db, uid));
+  await callBackend("delete-profile-photo", logger, () => deleteProfilePhoto(storage, uid));
   await callBackend("delete-registrations", logger, () => deleteUserRegistrations(db, uid));
   await callBackend("delete-check-ins", logger, () => deleteUserCheckIns(db, uid));
   await callBackend("delete-friendships", logger, () => deleteUserFriendships(db, uid));
@@ -242,6 +249,23 @@ async function deleteStudentProfile(db, uid) {
   });
 }
 
+/** The path of `uid`'s profile photo in the default bucket (#453, decided in #366). */
+function profilePhotoPath(uid) {
+  return `profilePhotos/${uid}.jpg`;
+}
+
+/**
+ * Deletes the student's profile photo (#453), once the profile transaction has committed: the
+ * Storage rules let only an active student upload one (their users/{uid} exists and isn't an
+ * association's, and no deletion marker does), so no upload can pass after that transaction, and
+ * one that passed before is deleted here (#445 review). A missing file (no photo, or one an earlier attempt deleted) is not
+ * an error. The bucket is looked up here, so a missing bucket configuration fails this step like
+ * any other, logged with its name.
+ */
+async function deleteProfilePhoto(storage, uid) {
+  await storage.bucket().file(profilePhotoPath(uid)).delete({ ignoreNotFound: true });
+}
+
 /**
  * A username's format (#448), the same as the app's `USERNAME_PATTERN` in Username.kt and the
  * Security Rules': deleteAccountHandler.test.js fails if they differ, since a name this one refused
@@ -294,7 +318,9 @@ function errorCode(error) {
 /** Whether an error says the backend could not be reached, so a retry may succeed. */
 function isTransient(error) {
   const code = error && error.code;
-  return TRANSIENT_GRPC_CODES.has(code) || TRANSIENT_CODES.has(code);
+  return TRANSIENT_GRPC_CODES.has(code)
+      || TRANSIENT_HTTP_CODES.has(code)
+      || TRANSIENT_CODES.has(code);
 }
 
 module.exports = {
@@ -304,4 +330,5 @@ module.exports = {
   USERNAME_PATTERN,
   deleteAccountHandler,
   errorCode,
+  profilePhotoPath,
 };

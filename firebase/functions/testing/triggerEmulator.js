@@ -23,7 +23,7 @@ function emulatorEnv(name) {
   if (!value) {
     throw new Error(
       `${name} is not set: run this test inside ` +
-        '`firebase emulators:exec --project demo-polysocial --only firestore,auth,functions "..."`.',
+        '`firebase emulators:exec --project demo-polysocial --only firestore,auth,functions,storage "..."`.',
     );
   }
   return value;
