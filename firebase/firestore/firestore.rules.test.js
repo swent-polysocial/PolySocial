@@ -7702,13 +7702,13 @@ test("a QR check-in can't carry coordinates or anything else", async () => {
 
 // ---- events/{eventId}/photos/{photoId} (#423, designed in #421) ----
 // The album's photo documents (Architecture Diagram 3.12). The people who were there see and add
-// photos: the event's organizers (a student, or a still verified association) and the students
-// who checked in and can still read the event. A photo is created first, `uploading`, by its
-// uploader, in one of their 10 slots (`<uid>_0` to `<uid>_9`), from 30 minutes before the start
-// to 7 days after the check-in window, with exactly uploaderId, a 22-character uploadId, the
-// server's createdAt, status and the expiresAt the rules compute (the window's end + 30 days).
-// Its only update is `uploading` to `ready`, by its uploader; only its uploader deletes it.
-// Nothing is written under a deletion marker. Times are relative to now, as for the check-ins.
+// photos: the event's organizers (a student, or a still verified association on its own event) and
+// the students who checked in and can still read the event. A photo is created first, `uploading`,
+// by its uploader, in one of their 10 slots (`<uid>_0` to `<uid>_9`), from 30 minutes before the
+// start to 7 days after the check-in window, with exactly uploaderId, a 22-character uploadId, the
+// server's createdAt, status and the expiresAt the rules compute (the window's end + 30 days). Its
+// only update is `uploading` to `ready`, by its uploader; only its uploader deletes it. Nothing is
+// written under a deletion marker. Times are relative to now, as for the check-ins.
 
 /** A valid uploadId: 22 base64url characters, as the app draws for each upload. */
 const UPLOAD_ID = "AbCdEfGhIjKlMnOpQr_-09";
@@ -7825,6 +7825,31 @@ test("an unverified or revoked association organizer can't add a photo", async (
   await seedClubAlbumEvent("verifiedClub", "revoked", times);
   await seedUser("verifiedClub", { accountType: "association", isAssociationVerified: false });
   await assertFails(addPhoto(associationDb("verifiedClub"), "revoked", "verifiedClub_0",
+    newPhoto("verifiedClub", times)));
+});
+
+// A former student co-organizer whose profile became a verified association's stays in the
+// student event's organizerIds, but the event rule doesn't let it read that event (Lucas's review).
+test("a verified association still listed on a student's event can't use its album", async () => {
+  const times = live();
+  await seedAlbumEvent("live", times, { organizerIds: ["u2", "verifiedClub"] });
+  await seedPhoto("live", "u1", "ready");
+  await assertFails(addPhoto(associationDb("verifiedClub"), "live", "verifiedClub_0",
+    newPhoto("verifiedClub", times)));
+  await assertFails(readyPhotos(associationDb("verifiedClub"), "live"));
+  await seedPhoto("live", "verifiedClub", "uploading");
+  await assertFails(updateDoc(doc(associationDb("verifiedClub"), photoPath("live", "verifiedClub")),
+    { status: "ready" }));
+  // The student organizer of the same event still can.
+  await assertSucceeds(addPhoto(studentDb("u2"), "live", "u2_0", newPhoto("u2", times)));
+  // Not even a student event it created itself before its profile became an association's.
+  await seedEvent("own", eventBy("verifiedClub", times));
+  await assertFails(addPhoto(associationDb("verifiedClub"), "own", "verifiedClub_0",
+    newPhoto("verifiedClub", times)));
+  // Nor another association's event that lists it.
+  await seedEvent("other", eventBy("otherClub",
+    { ...times, isAssociationEvent: true, organizerIds: ["otherClub", "verifiedClub"] }));
+  await assertFails(addPhoto(associationDb("verifiedClub"), "other", "verifiedClub_0",
     newPhoto("verifiedClub", times)));
 });
 

@@ -798,23 +798,33 @@ service cloud.firestore {
       }
 
       // The album's photo documents (#423, designed in #421, Architecture Diagram 3.12). Storage
-      // rules may read only 2 Firestore documents, so this document decides who adds a photo,
-      // and Storage only checks that a matching one exists (firebase/storage/storage.rules).
-      // The people who were there see and add photos: the event's organizers (a student or a
-      // still verified association), and the students who checked in and can still read the
-      // event. A photo goes in one of its uploader's 10 slots, `<uid>_0` to `<uid>_9`, so no
-      // counter is needed (rules can't count documents), from 30 minutes before the start to
-      // 7 days after the check-in window, with exactly `uploaderId`, a random 22-character
-      // base64url `uploadId` (the file path's folder, new for each upload), the server's
-      // `createdAt`, `status` `uploading` and `expiresAt`, the window's end + 30 days, which a
-      // TTL policy deletes with the check-ins. The uploader then sets `status` to `ready`, its
-      // only change, still in the circle and the window, so a photo left `uploading` can't appear
-      // later. Only the uploader deletes it, even once out of the circle. Nothing is created or
-      // marked ready under a deletion marker. One rule per operation, so reporting, hiding and a rate
-      // limit (#376) can join one without a rewrite.
+      // rules may read only 2 Firestore documents, so this document decides who adds a photo, and
+      // Storage only checks that a matching one exists (firebase/storage/storage.rules). The people
+      // who were there see and add photos: the event's organizers (a student or a still verified
+      // association, on an association event it created), and the students who checked in and can
+      // still read the event. A photo goes in one of its uploader's 10 slots, `<uid>_0` to
+      // `<uid>_9`, so no counter is needed (rules can't count documents), from 30 minutes before
+      // the start to 7 days after the check-in window, with exactly `uploaderId`, a random
+      // 22-character base64url `uploadId` (the file path's folder, new for each upload), the
+      // server's `createdAt`, `status` `uploading` and `expiresAt`, the window's end + 30 days,
+      // which a TTL policy deletes with the check-ins. The uploader then sets `status` to `ready`,
+      // its only change, still in the circle and the window, so a photo left `uploading` can't
+      // appear later. Only the uploader deletes it, even once out of the circle. Nothing is created
+      // or marked ready under a deletion marker. One rule per operation, so reporting, hiding and a
+      // rate limit (#376) can join one without a rewrite.
       match /photos/{photoId} {
-        function inCircle() {
+        // An association organizes only an association event it created: one still listed on a
+        // student's event, once its profile became an association's, can't read that event
+        // (its read rule), so it isn't in the circle either (Lucas's review of #572).
+        function isAlbumOrganizer() {
           return isEventOrganizer()
+              && (!isAssociationAccount()
+                  || (get(event()).data.isAssociationEvent == true
+                      && get(event()).data.createdBy == request.auth.uid));
+        }
+
+        function inCircle() {
+          return isAlbumOrganizer()
               || (isStudent()
                   && exists(/databases/$(database)/documents/events/$(eventId)/checkIns/$(request.auth.uid))
                   && canReadEvent());
