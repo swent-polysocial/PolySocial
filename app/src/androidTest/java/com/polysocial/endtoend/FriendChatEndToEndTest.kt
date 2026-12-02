@@ -1,4 +1,5 @@
-// Contributors: OpenAI Codex (one-to-one chat end-to-end scenario and fixtures, #434).
+// Contributors: Mehdi (@mehdifddl) (owns the test); OpenAI Codex (chat scenario, delete-for-me
+// coverage and fixtures, #434).
 package com.polysocial.endtoend
 
 import androidx.compose.ui.test.SemanticsMatcher
@@ -108,7 +109,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Drives the real activity from Friends to a chat and checks its history after removal. */
+/** Drives the real activity through sending, unsending, hiding and reopening a friend's chat. */
 @HiltAndroidTest
 @UninstallModules(
     AccountDeletionModule::class,
@@ -136,12 +137,11 @@ import org.junit.runner.RunWith
 class FriendChatEndToEndTest {
   private val fakeFriends =
       FakeFriendRepository(currentUid = UID).apply { seedAcceptedFriendship(UID, PEER.uid) }
+  private val fakeChats =
+      FakeOneToOneChatRepository(currentUid = UID).apply { friendshipOf = fakeFriends::friendship }
 
   @BindValue @JvmField val friends: FriendRepository = fakeFriends
-  @BindValue
-  @JvmField
-  val chats: OneToOneChatRepository =
-      FakeOneToOneChatRepository(currentUid = UID).apply { friendshipOf = fakeFriends::friendship }
+  @BindValue @JvmField val chats: OneToOneChatRepository = fakeChats
 
   @BindValue
   @JvmField
@@ -223,14 +223,23 @@ class FriendChatEndToEndTest {
         )
     await(chatRow and hasText(PEER.displayName) and hasText(ownPreview)).assertIsDisplayed()
     node(ChatsTags.oneToOneRow(PAIR_ID)).performClick()
-    val sentId = (chats as FakeOneToOneChatRepository).messagesOf(PAIR_ID).single().id
+    val sent = fakeChats.messagesOf(PAIR_ID).single()
+    val sentId = sent.id
     await(ChatUnsendTags.bubble(sentId)).performTouchInput { longClick() }
     await(ChatUnsendTags.MENU).performClick()
     await(ChatUnsendTags.CONFIRM).performClick()
     val deleted = compose.activity.getString(R.string.chat_unsent)
     await(hasTestTag(ChatUnsendTags.bubble(sentId)) and hasText(deleted)).assertIsDisplayed()
     node(OneToOneChatTags.BACK).performClick()
-    await(chatRow and hasText(deleted)).assertIsDisplayed()
+    await(chatRow and hasText(deleted)).assertIsDisplayed().performTouchInput { longClick() }
+    await(ChatsTags.DELETE_FOR_ME).performClick()
+    await(ChatsTags.DELETE_FOR_ME_CONFIRM).performClick()
+    await(ChatsTags.EMPTY).assertIsDisplayed()
+    compose.onNode(chatRow).assertDoesNotExist()
+
+    fakeChats.seedMessage(PAIR_ID, "friend-reply", PEER.uid, REPLY, sent.createdAt.plusSeconds(1))
+    val replyPreview = compose.activity.getString(R.string.chats_latest, PEER_FIRST_NAME, REPLY)
+    await(chatRow and hasText(PEER.displayName) and hasText(replyPreview)).assertIsDisplayed()
 
     openFriends()
     await(FriendsTags.options(PEER.uid)).performClick()
@@ -241,13 +250,14 @@ class FriendChatEndToEndTest {
     node(FriendsTags.BACK).performClick()
 
     await(Tab.CHATS.navItemTag).performClick()
-    await(chatRow and hasText(deleted)).performClick()
+    await(chatRow and hasText(replyPreview)).performClick()
     await(OneToOneChatTags.READ_ONLY)
         .assertIsDisplayed()
         .assertTextContains(
-            compose.activity.getString(R.string.one_to_one_chat_not_friends_named, "Julia")
+            compose.activity.getString(R.string.one_to_one_chat_not_friends_named, PEER_FIRST_NAME)
         )
     assertTimelineShows(deleted)
+    assertTimelineShows(REPLY)
     node(ChatTags.INPUT).assertDoesNotExist()
     node(ChatTags.SEND).assertDoesNotExist()
   }
@@ -278,8 +288,10 @@ class FriendChatEndToEndTest {
     const val EMAIL = "alex.example@epfl.ch"
     const val NAME = "Alex Example"
     const val MESSAGE = "Want to meet before the concert?"
+    const val REPLY = "Yes, let's meet at the entrance."
+    const val PEER_FIRST_NAME = "Julia"
     val NOW: Instant = Instant.parse("2026-03-02T08:00:00Z")
-    val PEER = PublicProfile("e2e-friend", "Julia Example", "IN", "BA3")
+    val PEER = PublicProfile("e2e-friend", "$PEER_FIRST_NAME Example", "IN", "BA3")
     val PAIR_ID = checkNotNull(friendshipId(UID, PEER.uid))
   }
 }
