@@ -2,6 +2,8 @@
 // approval).
 // Contributors: OpenAI Codex (verify session Firestore provider, #109).
 // Contributors: Claude (wrote this test, #45).
+// Contributors: Claude (Opus 5.5, Anthropic) (the session's photo cache, #424); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.firebase
 
 import android.app.Application
@@ -12,6 +14,7 @@ import com.google.android.gms.tasks.Tasks
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.firestore.FirebaseFirestore
+import com.polysocial.model.photo.FilePhotoCache
 import io.mockk.*
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -58,7 +61,9 @@ class FirebaseModuleTest {
 
     assertSame(
         FirebaseFirestore.getInstance(),
-        FirebaseModule.firestore(FirestoreSession(ProfileFriendsCache(context))),
+        FirebaseModule.firestore(
+            FirestoreSession(ProfileFriendsCache(context), FilePhotoCache(context))
+        ),
     )
   }
 }

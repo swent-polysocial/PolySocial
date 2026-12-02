@@ -1,0 +1,139 @@
+// Contributors: Claude (Opus 5.5, Anthropic) (the photo cache's tests, #424);
+// Konstantinos Perdikeas (directed, reviewed and owns it).
+package com.polysocial.model.photo
+
+import java.io.File
+import java.io.IOException
+import java.time.Duration
+import java.time.Instant
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class FilePhotoCacheTest {
+  @get:Rule val folder = TemporaryFolder()
+
+  private val now = Instant.parse("2026-12-02T18:00:00Z")
+  private val root by lazy { File(folder.root, "album_photos") }
+  private val cache by lazy { FilePhotoCache(root) }
+
+  private fun photo(
+      id: String = "u1_0",
+      eventId: String = "e1",
+      uploadId: String = "AbCdEfGhIjKlMnOpQr_-09",
+      expiresAt: Instant = now + Duration.ofDays(30),
+  ) = Photo(eventId, id, id.substringBeforeLast('_'), uploadId, PhotoStatus.READY, now, expiresAt)
+
+  @Test
+  fun aStoredFile_isReadBack_andEachFileIsSeparate() = runTest {
+    assertTrue(cache.store(photo(), PhotoFile.THUMBNAIL, byteArrayOf(1, 2)))
+    assertTrue(cache.store(photo(), PhotoFile.FULL, byteArrayOf(3)))
+
+    assertArrayEquals(byteArrayOf(1, 2), cache.read(photo(), PhotoFile.THUMBNAIL))
+    assertArrayEquals(byteArrayOf(3), cache.read(photo(), PhotoFile.FULL))
+    assertTrue(cache.store(photo(), PhotoFile.THUMBNAIL, byteArrayOf(9)))
+    assertArrayEquals(byteArrayOf(9), cache.read(photo(), PhotoFile.THUMBNAIL))
+  }
+
+  @Test
+  fun aFileNotCached_orAnotherUploadInTheSameSlot_isAMiss() = runTest {
+    assertNull(cache.read(photo(), PhotoFile.THUMBNAIL))
+    cache.store(photo(), PhotoFile.THUMBNAIL, byteArrayOf(1))
+
+    assertNull(cache.read(photo(uploadId = "ZZCdEfGhIjKlMnOpQr_-09"), PhotoFile.THUMBNAIL))
+    assertNull(cache.read(photo(eventId = "e2"), PhotoFile.THUMBNAIL))
+  }
+
+  @Test
+  fun anyEventId_makesAValidFolder() = runTest {
+    for (eventId in listOf("a/b", "..", "é vent", "x".repeat(300))) {
+      assertTrue(eventId, cache.store(photo(eventId = eventId), PhotoFile.FULL, byteArrayOf(5)))
+      assertArrayEquals(byteArrayOf(5), cache.read(photo(eventId = eventId), PhotoFile.FULL))
+    }
+    // Nothing is written outside the cache's folder.
+    assertTrue(folder.root.listFiles()!!.all { it == root })
+  }
+
+  @Test
+  fun aFileThatCantBeWritten_isReported() = runTest {
+    // A file where the folder should be: nothing can be created under it.
+    root.parentFile!!.mkdirs()
+    root.writeText("not a folder")
+
+    assertFalse(cache.store(photo(), PhotoFile.THUMBNAIL, byteArrayOf(1)))
+    assertNull(cache.read(photo(), PhotoFile.THUMBNAIL))
+  }
+
+  @Test
+  fun keepOnly_removesTheEventsPhotosGoneFromTheAlbum_andNoOtherEvents() = runTest {
+    val kept = photo("u1_0")
+    val gone = photo("u2_0")
+    val otherEvent = photo("u2_0", eventId = "e2")
+    for (p in listOf(kept, gone, otherEvent)) {
+      cache.store(p, PhotoFile.THUMBNAIL, byteArrayOf(1))
+      cache.store(p, PhotoFile.FULL, byteArrayOf(2))
+    }
+
+    assertTrue(cache.keepOnly("e1", listOf(kept), now))
+
+    assertArrayEquals(byteArrayOf(1), cache.read(kept, PhotoFile.THUMBNAIL))
+    assertArrayEquals(byteArrayOf(2), cache.read(kept, PhotoFile.FULL))
+    assertNull(cache.read(gone, PhotoFile.THUMBNAIL))
+    assertNull(cache.read(gone, PhotoFile.FULL))
+    assertArrayEquals(byteArrayOf(1), cache.read(otherEvent, PhotoFile.THUMBNAIL))
+  }
+
+  @Test
+  fun keepOnly_removesEveryEventsExpiredPhotos_fromTheMomentTheyExpire() = runTest {
+    val expired = photo("u1_0", eventId = "old", expiresAt = now)
+    val stillValid = photo("u1_1", eventId = "old", expiresAt = now + Duration.ofSeconds(1))
+    cache.store(expired, PhotoFile.THUMBNAIL, byteArrayOf(1))
+    cache.store(stillValid, PhotoFile.THUMBNAIL, byteArrayOf(1))
+
+    assertTrue(cache.keepOnly("e1", emptyList(), now))
+
+    assertNull(cache.read(expired, PhotoFile.THUMBNAIL))
+    assertArrayEquals(byteArrayOf(1), cache.read(stillValid, PhotoFile.THUMBNAIL))
+  }
+
+  @Test
+  fun keepOnly_withNothingCached_isFine() = runTest {
+    assertTrue(cache.keepOnly("e1", listOf(photo()), now))
+  }
+
+  @Test
+  fun clear_deletesEverything() = runTest {
+    cache.store(photo(), PhotoFile.THUMBNAIL, byteArrayOf(1))
+    cache.store(photo(eventId = "e2"), PhotoFile.FULL, byteArrayOf(1))
+
+    cache.clear()
+
+    assertFalse(root.exists())
+    assertNull(cache.read(photo(), PhotoFile.THUMBNAIL))
+    // Clearing an empty cache is fine, and it can be used again.
+    cache.clear()
+    assertTrue(cache.store(photo(), PhotoFile.THUMBNAIL, byteArrayOf(1)))
+  }
+
+  @Test
+  fun clear_thatCantDelete_throws() = runTest {
+    cache.store(photo(), PhotoFile.THUMBNAIL, byteArrayOf(1))
+    val eventFolder = root.listFiles()!!.single()
+    // A read-only folder: its files can't be deleted.
+    eventFolder.setWritable(false)
+    try {
+      cache.clear()
+      fail("clear should throw")
+    } catch (expected: IOException) {
+      // The session's cleanup reports it.
+    } finally {
+      eventFolder.setWritable(true)
+    }
+  }
+}

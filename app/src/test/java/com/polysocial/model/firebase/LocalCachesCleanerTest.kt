@@ -1,0 +1,74 @@
+// Contributors: Claude (Opus 5.5, Anthropic) (the session's local caches' tests, #424);
+// Konstantinos Perdikeas (directed, reviewed and owns it).
+package com.polysocial.model.firebase
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.google.android.gms.tasks.Tasks
+import com.google.firebase.firestore.FirebaseFirestore
+import com.polysocial.model.photo.FakePhotoCache
+import com.polysocial.model.photo.Photo
+import com.polysocial.model.photo.PhotoFile
+import com.polysocial.model.photo.PhotoStatus
+import com.polysocial.model.user.PublicProfile
+import io.mockk.every
+import io.mockk.mockk
+import java.io.IOException
+import java.time.Instant
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** The session's cleanup also clears the album's photos (#424), with the friends' cache. */
+@RunWith(AndroidJUnit4::class)
+class LocalCachesCleanerTest {
+  private val friends =
+      ProfileFriendsCache(
+          ApplicationProvider.getApplicationContext<Context>()
+              .getSharedPreferences("local-caches-test", Context.MODE_PRIVATE)
+      )
+  private val photos = FakePhotoCache()
+  private val photo =
+      Photo("e1", "u1_0", "u1", "AbCdEfGhIjKlMnOpQr_-09", PhotoStatus.READY, null, Instant.MAX)
+  private val profile = PublicProfile("u2", "Fictional Student", "IN", "BA1")
+
+  @Test
+  fun clearing_emptiesTheFriendsAndThePhotosCaches() = runTest {
+    friends.remember("u1", profile, listOf("u3"))
+    photos.store(photo, PhotoFile.THUMBNAIL, byteArrayOf(1))
+
+    localCachesCleaner(friends, photos)()
+
+    assertFalse(friends.matches("u1", profile, listOf("u3")))
+    assertFalse(photos.contains(photo, PhotoFile.THUMBNAIL))
+    assertEquals(1, photos.clears)
+  }
+
+  @Test
+  // Real time: FirestoreSession.clear has a 10 s timeout, which virtual time would fire at once
+  // while the caches clear on the IO dispatcher.
+  fun aPhotoCacheThatCantBeCleared_failsTheSessionsCleanup() = runBlocking {
+    photos.failClear = true
+    try {
+      localCachesCleaner(friends, photos)()
+      fail("the cleanup should fail")
+    } catch (expected: IOException) {
+      // FirestoreSession.clear turns it into CacheClearResult.UnexpectedError, below.
+    }
+
+    val db = mockk<FirebaseFirestore>()
+    every { db.terminate() } returns Tasks.forResult(null)
+    every { db.clearPersistence() } returns Tasks.forResult(null)
+    val session = FirestoreSession(localCachesCleaner(friends, photos)) { db }
+    assertEquals(CacheClearResult.UnexpectedError, session.clear())
+    assertTrue(session.isBlocked)
+    photos.failClear = false
+    assertEquals(CacheClearResult.Cleared, session.clear())
+  }
+}

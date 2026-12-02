@@ -3,10 +3,13 @@
 // Contributors: Claude (Fable 5.1, Anthropic) drafted the clean-cache tracking and guard blocking,
 // #198; Mohamed Khellaf (reviewed and revised).
 // Contributors: OpenAI Codex (logout cache reset boundary and cancellation/thread safety, #156).
+// Contributors: Claude (Opus 5.5, Anthropic) (the album's photo cache cleared with the session,
+// #424); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.firebase
 
 import com.google.firebase.FirebaseException
 import com.google.firebase.firestore.FirebaseFirestore
+import com.polysocial.model.photo.PhotoCache
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -19,6 +22,18 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+
+/**
+ * Clears the app's own caches of the account's data, the friends lists' fingerprints then the
+ * album's photos (#424); a failure throws, so the session's cleanup reports it.
+ */
+internal fun localCachesCleaner(
+    friendsCache: ProfileFriendsCache,
+    photoCache: PhotoCache,
+): suspend () -> Unit = {
+  withContext(Dispatchers.IO) { friendsCache.clear() }
+  photoCache.clear()
+}
 
 enum class CacheClearResult {
   Cleared,
@@ -37,19 +52,21 @@ interface SessionCache {
   suspend fun clear(): CacheClearResult
 }
 
-/** Owns the replaceable Firestore instance; persistence remains enabled between logouts. */
+/**
+ * Owns the replaceable Firestore instance; persistence remains enabled between logouts. [clear]
+ * also runs [clearLocalCaches], the app's own caches of the account's data: the friends lists'
+ * fingerprints and the album's photos (#424).
+ */
 @Singleton
 class FirestoreSession(
-    private val clearFriendsCache: suspend () -> Unit = {},
+    private val clearLocalCaches: suspend () -> Unit = {},
     private val provider: () -> FirebaseFirestore,
 ) : SessionCache {
   @Inject
   constructor(
-      friendsCache: ProfileFriendsCache
-  ) : this(
-      { withContext(Dispatchers.IO) { friendsCache.clear() } },
-      { FirebaseFirestore.getInstance() },
-  )
+      friendsCache: ProfileFriendsCache,
+      photoCache: PhotoCache,
+  ) : this(localCachesCleaner(friendsCache, photoCache), { FirebaseFirestore.getInstance() })
 
   private val stateLock = Any()
   private val cleanupLock = Mutex()
@@ -114,7 +131,7 @@ class FirestoreSession(
                 synchronized(stateLock) { terminated = true }
               }
               previous.clearPersistence().await()
-              clearFriendsCache()
+              clearLocalCaches()
             }
             synchronized(stateLock) {
               current = null
