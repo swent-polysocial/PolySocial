@@ -138,12 +138,13 @@ constructor(
   private fun loadVisibility() {
     showVisibility(ProfileVisibilityState.Loading)
     visibilityJob = viewModelScope.launch {
+      val studentUid = uid
       val profile =
           try {
-            if (uid == null || !sameAccount()) null
+            if (studentUid == null || !sameAccount()) null
             else
                 withTimeoutOrNull(PROFILE_EDITOR_READ_TIMEOUT_MILLIS) {
-                  (profiles.getProfile(uid) as? ProfileResult.Found)?.profile
+                  (profiles.getProfile(studentUid) as? ProfileResult.Found)?.profile
                 }
           } catch (cancelled: CancellationException) {
             throw cancelled

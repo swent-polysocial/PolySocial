@@ -57,7 +57,7 @@ fun StudentProfileCard(profile: PublicProfile, modifier: Modifier = Modifier) {
           Text(
               bio,
               color = Ink2,
-              style = privacyTextStyle(14, 20f),
+              style = screenTextStyle(14, 20f),
               modifier = Modifier.testTag(C.Tag.student_profile_bio),
           )
         }
