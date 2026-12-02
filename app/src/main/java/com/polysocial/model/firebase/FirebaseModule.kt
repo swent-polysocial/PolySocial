@@ -27,8 +27,10 @@ object FirebaseModule {
 
   /**
    * The app's [FirebaseStorage], for the album's photos (#424). Storage retries an upload or a
-   * download for 10 minutes by default; [STORAGE_RETRY_MILLIS] bounds it, so a lost connection
-   * shows Try again within half a minute instead. Inject `Provider<FirebaseStorage>`, so nothing
+   * download for 10 minutes by default, and each chunk of an upload for 1 minute;
+   * [STORAGE_RETRY_MILLIS] bounds all four, so a lost connection shows Try again about half a
+   * minute after it is lost. It bounds the retries of each file, not the whole photo's upload: a
+   * slow upload that keeps progressing is never cut. Inject `Provider<FirebaseStorage>`, so nothing
    * builds it before it is used.
    */
   @Provides
@@ -37,8 +39,9 @@ object FirebaseModule {
         maxUploadRetryTimeMillis = STORAGE_RETRY_MILLIS
         maxDownloadRetryTimeMillis = STORAGE_RETRY_MILLIS
         maxOperationRetryTimeMillis = STORAGE_RETRY_MILLIS
+        maxChunkUploadRetry = STORAGE_RETRY_MILLIS
       }
 
-  /** How long Cloud Storage retries one upload, download or other operation: 30 s. */
+  /** How long Cloud Storage retries one upload, chunk, download or other operation: 30 s. */
   const val STORAGE_RETRY_MILLIS = 30_000L
 }

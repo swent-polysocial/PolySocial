@@ -81,5 +81,6 @@ class FirebaseModuleTest {
     assertEquals(30_000L, storage.maxUploadRetryTimeMillis)
     assertEquals(30_000L, storage.maxDownloadRetryTimeMillis)
     assertEquals(30_000L, storage.maxOperationRetryTimeMillis)
+    assertEquals(30_000L, storage.maxChunkUploadRetry)
   }
 }
