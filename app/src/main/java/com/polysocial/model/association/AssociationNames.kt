@@ -27,6 +27,9 @@ fun EventAssociationIdentity?.badgeFor(event: Event): EventAssociationIdentity? 
 interface AssociationNames {
   /** One observation per association for the current session, while any screen needs it. */
   fun observe(uids: Set<String>): Flow<Map<String, EventAssociationIdentity>>
+
+  /** Recheck observed publishers after a fresh server event snapshot. */
+  suspend fun revalidate(uids: Set<String>)
 }
 
 /** Association publishers among these events. Student organizers are never looked up here. */

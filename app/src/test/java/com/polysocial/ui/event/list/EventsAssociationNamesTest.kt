@@ -146,7 +146,7 @@ class EventsAssociationNamesTest {
         vm.uiState.value.associationIdentities[CLUB_UID],
     )
 
-    // Once known, later events from the server don't read it again.
+    // A later cached result leaves the verified read in place.
     repository.seed(studySession)
     runPending()
     assertEquals(listOf(CLUB_UID, CLUB_UID), fixture.associations.requestedUids)
