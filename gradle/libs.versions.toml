@@ -1,4 +1,5 @@
 # Contributors: OpenAI Codex (Mapbox Compose and lifecycle state collection, #50).
+# Contributors: Claude (Opus 5.5, Anthropic) (the Firebase Storage entry for the album, #424).
 # Contributors: OpenAI Codex (Google sign-in dependencies for #106).
 # Contributors: Claude (Hilt, KSP and Hilt testing entries, #70; Navigation Compose entry, #41;
 # MockK and coroutines for Play Services Tasks, #32); OpenAI Codex (sign-up test entries
@@ -77,6 +78,7 @@ mockk-android = { module = "io.mockk:mockk-android", version.ref = "mockk" }
 firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebaseBom" }
 firebase-auth = { group = "com.google.firebase", name = "firebase-auth" }
 firebase-firestore = { group = "com.google.firebase", name = "firebase-firestore" }
+firebase-storage = { group = "com.google.firebase", name = "firebase-storage" }
 kotlinx-coroutines-play-services = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-play-services", version.ref = "coroutinesPlayServices" }
 
 hilt-android = { group = "com.google.dagger", name = "hilt-android", version.ref = "hilt" }

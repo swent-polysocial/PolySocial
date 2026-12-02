@@ -9,6 +9,7 @@
 // Claude Opus 5.5 (WorkManager for event reminders, #123).
 // Contributors: Claude (Opus 5.5, Anthropic) made unit tests rerun when the Cloud Function source
 // changes, #206; Mohamed Khellaf (reviewed and revised).
+// Contributors: Claude (Opus 5.5, Anthropic) (the Firebase Storage dependency for the album, #424).
 // Contributors: Claude Opus 5.5 (ZXing core for drawing the friend QR code, #339); Konstantinos
 // Perdikeas (directed, reviewed and owns it).
 import java.util.Properties
@@ -222,6 +223,8 @@ dependencies {
   implementation(libs.googleid)
   implementation(libs.firebase.auth)
   implementation(libs.firebase.firestore)
+  // The event album's photos (#424), read only through the Storage rules
+  implementation(libs.firebase.storage)
   // Task.await() for Firebase calls in coroutines
   implementation(libs.kotlinx.coroutines.play.services)
 

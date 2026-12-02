@@ -2,6 +2,9 @@
 // approval).
 // Contributors: OpenAI Codex (verify session Firestore provider, #109).
 // Contributors: Claude (wrote this test, #45).
+// Contributors: Claude (Opus 5.5, Anthropic) (the Cloud Storage provider's test, #424);
+// Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.firebase
 
 import android.app.Application
@@ -12,6 +15,7 @@ import com.google.android.gms.tasks.Tasks
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.storage.FirebaseStorage
 import io.mockk.*
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -42,9 +46,8 @@ class FirebaseModuleTest {
     }
   }
 
-  @Test
-  fun theApp_usesTheDefaultFirestoreInstance() {
-    val context = ApplicationProvider.getApplicationContext<Context>()
+  /** Initializes the default [FirebaseApp] once, with a bucket for Cloud Storage. */
+  private fun defaultApp(context: Context) {
     if (FirebaseApp.getApps(context).isEmpty()) {
       FirebaseApp.initializeApp(
           context,
@@ -52,13 +55,32 @@ class FirebaseModuleTest {
               .setApplicationId("1:0:android:0")
               .setProjectId("polysocial-test")
               .setApiKey("test")
+              .setStorageBucket("polysocial-test.appspot.com")
               .build(),
       )
     }
+  }
+
+  @Test
+  fun theApp_usesTheDefaultFirestoreInstance() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    defaultApp(context)
 
     assertSame(
         FirebaseFirestore.getInstance(),
         FirebaseModule.firestore(FirestoreSession(ProfileFriendsCache(context))),
     )
+  }
+
+  @Test
+  fun theApp_usesTheDefaultStorage_retryingForAtMost30Seconds() {
+    defaultApp(ApplicationProvider.getApplicationContext())
+
+    val storage = FirebaseModule.storage()
+
+    assertSame(FirebaseStorage.getInstance(), storage)
+    assertEquals(30_000L, storage.maxUploadRetryTimeMillis)
+    assertEquals(30_000L, storage.maxDownloadRetryTimeMillis)
+    assertEquals(30_000L, storage.maxOperationRetryTimeMillis)
   }
 }
