@@ -313,8 +313,8 @@
     <!-- Add by @username on Friends (#452, Figma section 18, #480's frames) -->
     <string name="add_by_username_label">Add by @username</string>
     <string name="add_by_username_field">Username</string>
-    <string name="add_by_username_prefix">@</string>
-    <string name="add_by_username_hint">Start with a letter. Use 3–20 lowercase letters, numbers, dots or underscores.</string>
+    <string name="username_prefix">@</string>
+    <string name="username_format_hint">Start with a letter. Use 3–20 lowercase letters, numbers, dots or underscores.</string>
     <string name="add_by_username_look_up">Look up</string>
     <string name="add_by_username_try_again">Try again</string>
     <string name="add_by_username_not_found_title">No student found</string>
