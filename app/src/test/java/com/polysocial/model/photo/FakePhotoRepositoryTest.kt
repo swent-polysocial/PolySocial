@@ -130,19 +130,22 @@ class FakePhotoRepositoryTest {
 
   @Test
   fun retryUpload_ofAGoneOrSomeoneElsesPhoto_isRefused() = runTest {
+    val mine = othersPhoto("u1_0", PhotoStatus.UPLOADING)
+    assertEquals(UploadPhotoResult.NotFound, repository.retryUpload(mine, prepared))
     val others = othersPhoto("u2_0", PhotoStatus.UPLOADING)
-    assertEquals(UploadPhotoResult.NotFound, repository.retryUpload(others, prepared))
+    // Someone else's is refused whether or not it exists, like the real repository.
+    assertEquals(UploadPhotoResult.NotAllowed, repository.retryUpload(others, prepared))
     repository.seedPhoto(others)
     assertEquals(UploadPhotoResult.NotAllowed, repository.retryUpload(others, prepared))
     assertEquals(PhotoStatus.UPLOADING, repository.photoOf("e1", "u2_0")!!.status)
     assertEquals(
         UploadPhotoResult.InvalidPhoto,
-        repository.retryUpload(others, PreparedPhoto(ByteArray(1), ByteArray(0))),
+        repository.retryUpload(mine, PreparedPhoto(ByteArray(1), ByteArray(0))),
     )
     repository.uploadFailure = UploadPhotoResult.NetworkError
-    assertEquals(UploadPhotoResult.NetworkError, repository.retryUpload(others, prepared))
+    assertEquals(UploadPhotoResult.NetworkError, repository.retryUpload(mine, prepared))
     repository.currentUid = null
-    assertEquals(UploadPhotoResult.NotSignedIn, repository.retryUpload(others, prepared))
+    assertEquals(UploadPhotoResult.NotSignedIn, repository.retryUpload(mine, prepared))
   }
 
   @Test
