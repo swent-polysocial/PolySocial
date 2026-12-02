@@ -239,6 +239,50 @@ class EditProfileViewModelTest {
   }
 
   @Test
+  fun interruptedClaimRetainsBothEditsAndRetrySavesThem() {
+    val gate = CompletableDeferred<Unit>()
+    names.setGate = gate
+    val vm = viewModel()
+    vm.username("new.name")
+    vm.year("BA4")
+    val edited = vm.form()
+    vm.save()
+    settle()
+    assertTrue(vm.form().saving)
+    gate.completeExceptionally(IllegalStateException("Simulated claim failure"))
+    settle()
+    assertEquals(edited.copy(failure = EditProfileState.Failure.UNEXPECTED), vm.form())
+    assertTrue(profiles.updatedProfiles.isEmpty())
+    names.setGate = null
+    vm.save()
+    settle()
+    assertTrue(vm.form().saved)
+    assertEquals(profile.uid, names.names["new.name"])
+    assertEquals(
+        profile.copy(username = "new.name", year = "BA4"),
+        profiles.updatedProfiles.single(),
+    )
+  }
+
+  @Test
+  fun cancelledClaimUnlocksFormWithBothEdits() {
+    val gate = CompletableDeferred<Unit>()
+    names.setGate = gate
+    val vm = viewModel()
+    vm.username("new.name")
+    vm.year("BA4")
+    val edited = vm.form()
+    vm.save()
+    settle()
+    assertTrue(vm.form().saving)
+    gate.cancel()
+    settle()
+    assertEquals(edited, vm.form())
+    assertTrue(names.names.isEmpty())
+    assertTrue(profiles.updatedProfiles.isEmpty())
+  }
+
+  @Test
   fun aFailedPublicProfileRepairRetainsTheName_andAccountSwitchPreventsTheClaim() {
     val vm = viewModel()
     vm.username("new.name")

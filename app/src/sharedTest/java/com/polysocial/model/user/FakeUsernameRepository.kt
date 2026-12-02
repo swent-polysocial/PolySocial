@@ -1,5 +1,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote this fake for tests, #448).
+// Contributors: OpenAI Codex (simulation of interrupted username claims, #451).
 package com.polysocial.model.user
+
+import kotlinx.coroutines.CompletableDeferred
 
 /**
  * In-memory [UsernameRepository] for tests. It follows the [UsernameRepository] contracts and checks
@@ -22,6 +25,9 @@ class FakeUsernameRepository(var currentUid: String? = "test-student") : Usernam
   /** When set, [setUsername] returns this result instead of writing, like a failed write. */
   var setFailure: SetUsernameResult? = null
 
+  /** Suspends the claim before it can write, so tests can interrupt it. */
+  var setGate: CompletableDeferred<Unit>? = null
+
   /** The names passed to [lookUp], in call order. */
   val lookedUp = mutableListOf<String>()
 
@@ -39,6 +45,7 @@ class FakeUsernameRepository(var currentUid: String? = "test-student") : Usernam
 
   override suspend fun setUsername(name: String): SetUsernameResult {
     setNames += name
+    setGate?.await()
     usernameError(name)?.let {
       return SetUsernameResult.Invalid(it)
     }
