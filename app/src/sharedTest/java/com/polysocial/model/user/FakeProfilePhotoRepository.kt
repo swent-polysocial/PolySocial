@@ -56,6 +56,7 @@ class FakeProfilePhotoRepository(var currentUid: String? = "test-student") :
 
   override suspend fun readPhoto(uid: String, updatedAt: Instant): ProfilePhotoResult {
     reads += uid to updatedAt
+    if (currentUid == null) return ProfilePhotoResult.UnexpectedError
     readFailure?.let {
       return it
     }
