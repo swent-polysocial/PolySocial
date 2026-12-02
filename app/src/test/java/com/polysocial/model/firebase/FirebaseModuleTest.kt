@@ -3,8 +3,7 @@
 // Contributors: OpenAI Codex (verify session Firestore provider, #109).
 // Contributors: Claude (wrote this test, #45).
 // Contributors: Claude (Opus 5.5, Anthropic) (the Cloud Storage provider's test, #424);
-// Konstantinos
-// Perdikeas (directed, reviewed and owns it).
+// Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.firebase
 
 import android.app.Application

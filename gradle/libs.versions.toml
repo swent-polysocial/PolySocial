@@ -1,5 +1,6 @@
 # Contributors: OpenAI Codex (Mapbox Compose and lifecycle state collection, #50).
-# Contributors: Claude (Opus 5.5, Anthropic) (the Firebase Storage entry for the album, #424).
+# Contributors: Claude (Opus 5.5, Anthropic) (the Firebase Storage entry for the album, #424);
+# Konstantinos Perdikeas (directed, reviewed and owns it).
 # Contributors: OpenAI Codex (Google sign-in dependencies for #106).
 # Contributors: Claude (Hilt, KSP and Hilt testing entries, #70; Navigation Compose entry, #41;
 # MockK and coroutines for Play Services Tasks, #32); OpenAI Codex (sign-up test entries
