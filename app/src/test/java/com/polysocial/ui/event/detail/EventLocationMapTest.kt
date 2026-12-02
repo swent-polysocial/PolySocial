@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -82,7 +83,10 @@ class EventLocationMapTest {
     node(EventLocationMapTags.CARD).assertIsDisplayed()
     node(EventLocationMapTags.SCREEN).assertDoesNotExist()
 
-    node(EventDetailTags.LOCATION).performScrollTo().performClick()
+    node(EventDetailTags.LOCATION)
+        .performScrollTo()
+        .assertTextEquals(event.locationName)
+        .performClick()
     node(EventLocationMapTags.SCREEN).assertIsDisplayed()
     node(EventDetailTags.DIRECTIONS).performClick()
     compose.runOnIdle {

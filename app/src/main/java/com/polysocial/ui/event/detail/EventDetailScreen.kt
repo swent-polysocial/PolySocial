@@ -112,6 +112,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -1306,7 +1307,9 @@ private fun InfoRow(
     modifier: Modifier = Modifier,
 ) {
   Row(
-      modifier = modifier,
+      modifier =
+          if (trailingLabel == null) modifier
+          else modifier.clearAndSetSemantics { text = AnnotatedString(title) },
       horizontalArrangement = Arrangement.spacedBy(12.dp),
       verticalAlignment = Alignment.CenterVertically,
   ) {
@@ -1338,12 +1341,7 @@ private fun InfoRow(
       }
     }
     if (trailingLabel != null) {
-      Text(
-          trailingLabel,
-          Modifier.clearAndSetSemantics {},
-          style = ROW_SUBTITLE_STYLE,
-          color = Info,
-      )
+      Text(trailingLabel, style = ROW_SUBTITLE_STYLE, color = Info)
     }
   }
 }
