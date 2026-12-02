@@ -150,9 +150,12 @@ class FirestorePhotoRepository(
 
   /**
    * Reads the event (a refused or missing one is [UploadPhotoResult.NotAllowed]), then the
-   * student's own photos for a free slot, then creates the document. A slot another of the
-   * student's phones took meanwhile makes the create fail: the photos are read again and the next
-   * free slot tried; any other refusal of the create is [UploadPhotoResult.NotAllowed].
+   * student's own photo documents for a free slot (a malformed one holds its slot too), then
+   * creates the document. When the create is refused, the documents are read again and the slot's
+   * upload ID tells why: this upload's own (an attempt whose answer was lost was applied, and the
+   * SDK's retry hit it) goes on to the files; another (another of the student's phones took the
+   * slot) tries the next free slot; no document means the rules refuse it,
+   * [UploadPhotoResult.NotAllowed]. So a lost answer never adds the photo twice.
    */
   override suspend fun upload(eventId: String, photo: PreparedPhoto): UploadPhotoResult {
     if (!isReadableEventId(eventId)) return UploadPhotoResult.NotAllowed
@@ -163,24 +166,29 @@ class FirestorePhotoRepository(
       val expiresAt = expiresAtOf(eventId) ?: return@uploading UploadPhotoResult.NotAllowed
       val uploadId = newRandomToken()
       repeat(MAX_PHOTOS_PER_STUDENT) {
-        val taken = ownDocumentIds(eventId, uid)
+        val taken = ownDocuments(eventId, uid).mapTo(mutableSetOf()) { it.id }
         val slot =
             (0 until MAX_PHOTOS_PER_STUDENT).firstOrNull { photoId(uid, it) !in taken }
                 ?: return@uploading UploadPhotoResult.LimitReached
         val id = photoId(uid, slot)
-        if (create(eventId, id, uid, uploadId, expiresAt)) {
-          return@uploading finish(eventId, id, uploadId, photo)
+        if (!create(eventId, id, uid, uploadId, expiresAt)) {
+          val stored =
+              ownDocuments(eventId, uid).find { it.id == id }
+                  ?: return@uploading UploadPhotoResult.NotAllowed
+          if (uploadIdOf(stored.data) != uploadId) return@repeat
         }
-        if (id !in ownDocumentIds(eventId, uid)) {
-          return@uploading UploadPhotoResult.NotAllowed
-        }
+        return@uploading finish(eventId, uid, id, uploadId, photo)
       }
       // Every attempt lost its slot to another phone: something else is wrong.
       UploadPhotoResult.UnexpectedError
     }
   }
 
-  /** Finds [pending] among the student's own photos on the server, then finishes it. */
+  /**
+   * Finds [pending] among the student's own photos on the server, by its ID **and** upload ID: a
+   * photo added since in the same slot is another photo, so [pending] is
+   * [UploadPhotoResult.NotFound] and the new one is never overwritten. Then finishes it.
+   */
   override suspend fun retryUpload(pending: Photo, photo: PreparedPhoto): UploadPhotoResult {
     val uid = auth.currentUser()?.uid ?: return UploadPhotoResult.NotSignedIn
     if (!photo.fitsLimits) return UploadPhotoResult.InvalidPhoto
@@ -190,10 +198,11 @@ class FirestorePhotoRepository(
     if (!network.isOnline()) return UploadPhotoResult.NetworkError
     return uploading {
       val stored =
-          ownPhotos(pending.eventId, uid).find { it.id == pending.id }
-              ?: return@uploading UploadPhotoResult.NotFound
+          ownPhotos(pending.eventId, uid).find {
+            it.id == pending.id && it.uploadId == pending.uploadId
+          } ?: return@uploading UploadPhotoResult.NotFound
       if (stored.status == PhotoStatus.READY) UploadPhotoResult.Uploaded(stored.id)
-      else finish(stored.eventId, stored.id, stored.uploadId, photo)
+      else finish(stored.eventId, uid, stored.id, stored.uploadId, photo)
     }
   }
 
@@ -227,8 +236,12 @@ class FirestorePhotoRepository(
   }
 
   /**
-   * Deletes the student's own [photo]'s document, once the server shows it still exists: the rules
-   * refuse deleting a missing document, which is already [DeletePhotoResult.Deleted].
+   * Deletes the student's own [photo]'s document if it is still that upload (its upload ID): a
+   * photo added since in the same slot is another photo, which stays. A document already gone, or
+   * replaced, is [DeletePhotoResult.Deleted] without writing. The transaction reads the document
+   * first, so a replacement written meanwhile is never deleted; the rules refuse reading a missing
+   * document, so a refusal is checked against the server's documents again, which also makes an
+   * attempt whose answer was lost (and the SDK retried) [DeletePhotoResult.Deleted].
    */
   override suspend fun delete(photo: Photo): DeletePhotoResult {
     val uid = auth.currentUser()?.uid ?: return DeletePhotoResult.NotSignedIn
@@ -237,9 +250,21 @@ class FirestorePhotoRepository(
     }
     if (!network.isOnline()) return DeletePhotoResult.NetworkError
     return try {
-      if (photo.id in ownDocumentIds(photo.eventId, uid)) {
+      if (isStored(photo.eventId, uid, photo.id, photo.uploadId)) {
         val document = photos(photo.eventId).document(photo.id)
-        db.runTransaction { transaction -> transaction.delete(document) }.await()
+        try {
+          db.runTransaction { transaction ->
+                if (uploadIdOf(transaction.get(document).data) == photo.uploadId) {
+                  transaction.delete(document)
+                }
+              }
+              .await()
+        } catch (e: FirebaseFirestoreException) {
+          val gone =
+              e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED &&
+                  !isStored(photo.eventId, uid, photo.id, photo.uploadId)
+          if (!gone) throw e
+        }
       }
       DeletePhotoResult.Deleted
     } catch (e: FirebaseException) {
@@ -270,12 +295,14 @@ class FirestorePhotoRepository(
       photos(eventId).whereEqualTo(UPLOADER_ID_FIELD, uid).get(Source.SERVER).await().documents
 
   /**
-   * The IDs of the student [uid]'s photo documents at [eventId], malformed ones included: a slot
-   * holding any document is taken (the rules refuse creating over it), and only its uploader can
-   * delete it.
+   * Whether the student [uid]'s document [id] at [eventId] exists on the server with the upload ID
+   * [uploadId], malformed or not.
    */
-  private suspend fun ownDocumentIds(eventId: String, uid: String): Set<String> =
-      ownDocuments(eventId, uid).mapTo(mutableSetOf()) { it.id }
+  private suspend fun isStored(eventId: String, uid: String, id: String, uploadId: String) =
+      ownDocuments(eventId, uid).any { it.id == id && uploadIdOf(it.data) == uploadId }
+
+  /** The upload ID in a photo document's [data], or null when it has none. */
+  private fun uploadIdOf(data: Map<String, Any?>?): String? = data?.get(UPLOAD_ID_FIELD) as? String
 
   /** The student [uid]'s photos at [eventId], read on the server, malformed ones left out. */
   private suspend fun ownPhotos(eventId: String, uid: String): List<Photo> =
@@ -303,9 +330,16 @@ class FirestorePhotoRepository(
     }
   }
 
-  /** Uploads the thumbnail, then the full photo, then marks the photo [id] `ready`. */
+  /**
+   * Uploads the thumbnail, then the full photo, then marks the photo [id] `ready` in a transaction
+   * that reads it first: only while it is still this upload (its [uploadId]), and only once, so an
+   * attempt whose answer was lost and that the SDK retries finds it `ready` and succeeds. A photo
+   * deleted or replaced meanwhile is [UploadPhotoResult.NotFound]; the rules refuse reading a
+   * missing document, so a refusal is checked against the server's documents again.
+   */
   private suspend fun finish(
       eventId: String,
+      uid: String,
       id: String,
       uploadId: String,
       photo: PreparedPhoto,
@@ -315,9 +349,29 @@ class FirestorePhotoRepository(
     root.child(thumbnailPath(eventId, id, uploadId)).putBytes(photo.thumbnail, metadata).await()
     root.child(fullPhotoPath(eventId, id, uploadId)).putBytes(photo.full, metadata).await()
     val document = photos(eventId).document(id)
-    db.runTransaction { transaction -> transaction.update(document, STATUS_FIELD, READY_STATUS) }
-        .await()
-    return UploadPhotoResult.Uploaded(id)
+    return try {
+      db.runTransaction { transaction ->
+            val data = transaction.get(document).data
+            when {
+              uploadIdOf(data) != uploadId -> UploadPhotoResult.NotFound
+              data?.get(STATUS_FIELD) == READY_STATUS -> UploadPhotoResult.Uploaded(id)
+              else -> {
+                transaction.update(document, STATUS_FIELD, READY_STATUS)
+                UploadPhotoResult.Uploaded(id)
+              }
+            }
+          }
+          .await()
+    } catch (e: FirebaseFirestoreException) {
+      if (
+          e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED &&
+              !isStored(eventId, uid, id, uploadId)
+      ) {
+        UploadPhotoResult.NotFound
+      } else {
+        throw e
+      }
+    }
   }
 
   /**

@@ -87,7 +87,11 @@ fun freeSlot(uid: String, photos: List<Photo>): Int? {
   return (0 until MAX_PHOTOS_PER_STUDENT).firstOrNull { it !in used }
 }
 
-/** How many more photos [uid] can add, given their [photos]: what the photo picker allows. */
+/**
+ * How many more photos [uid] can add, given their [photos]: what the photo picker allows. A
+ * malformed document, which the album never lists, still holds its slot on the server, so in that
+ * rare case an upload can end in [UploadPhotoResult.LimitReached] sooner.
+ */
 fun slotsLeft(uid: String, photos: List<Photo>): Int =
     MAX_PHOTOS_PER_STUDENT - usedSlots(uid, photos).size
 

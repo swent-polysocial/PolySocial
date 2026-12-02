@@ -1,6 +1,5 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the album repository's unit tests, #424);
-// Konstantinos
-// Perdikeas (directed, reviewed and owns it).
+// Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.photo
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -81,7 +80,7 @@ class FirestorePhotoRepositoryTest {
   private val photos = mockk<CollectionReference>()
   private val ownQuery = mockk<Query>()
   private val readyQuery = mockk<Query>()
-  private val transaction = mockk<Transaction>(relaxed = true)
+  private val transaction = mockk<Transaction>()
   private val documents = mutableMapOf<String, DocumentReference>()
 
   private val storage = mockk<FirebaseStorage>()
@@ -100,8 +99,30 @@ class FirestorePhotoRepositoryTest {
   /** How the next transactions' commits end, in order: null commits, an exception fails it. */
   private val commits = ArrayDeque<Exception?>()
 
-  /** What the next reads of the student's own photos answer, in order; the last one repeats. */
+  /**
+   * What the next reads of the student's own photos answer, in order, the last one repeating; when
+   * empty, they answer the documents on [server].
+   */
   private val ownAnswers = ArrayDeque<Task<QuerySnapshot>>()
+
+  /** The photo documents on the server, by ID, which transactions read and write. */
+  private val server = mutableMapOf<String, Map<String, Any?>>()
+
+  /** The writes of the transaction attempt running, applied only if it commits. */
+  private val pendingWrites = mutableListOf<() -> Unit>()
+
+  /** Whether the attempt running wrote what the rules refuse: a set over an existing document. */
+  private var refusedWrite = false
+
+  /**
+   * Which transactions (1 for the first one run) lose their answer: the attempt is applied on the
+   * server, then the SDK retries it, as it does after `UNAVAILABLE`, and the caller gets the
+   * retry's outcome.
+   */
+  private val lostAnswersOn = mutableSetOf<Int>()
+
+  /** How many transactions have run. */
+  private var transactionsRun = 0
 
   private val auth = FakeAuthRepository(AuthUser("u1", "u1@epfl.ch", true))
   private var online = true
@@ -145,9 +166,46 @@ class FirestorePhotoRepositoryTest {
             mockk<SnapshotMetadata>().also { m -> every { m.isFromCache } returns fromCache }
       }
 
+  /** Stores [docs] on the server as the student's own photo documents. */
   private fun ownPhotosAre(vararg docs: QueryDocumentSnapshot) {
     ownAnswers.clear()
-    ownAnswers.addLast(Tasks.forResult(answer(*docs)))
+    server.clear()
+    docs.forEach { server[it.id] = it.data }
+  }
+
+  private fun idOf(document: DocumentReference) =
+      documents.entries.first { it.value === document }.key
+
+  /** The server's documents as the own-photos query answers them. */
+  private fun serverAnswer() =
+      answer(
+          *server
+              .map { (id, data) ->
+                mockk<QueryDocumentSnapshot>().also {
+                  every { it.id } returns id
+                  every { it.data } returns data
+                }
+              }
+              .toTypedArray()
+      )
+
+  /** One transaction attempt: its writes apply only if it commits. */
+  private fun attempt(function: Transaction.Function<Any>): Task<Any> {
+    pendingWrites.clear()
+    refusedWrite = false
+    return try {
+      val result = function.apply(transaction)
+      val failure =
+          commits.removeFirstOrNull() ?: if (refusedWrite) failed(PERMISSION_DENIED) else null
+      if (failure != null) Tasks.forException(failure)
+      else {
+        pendingWrites.forEach { it() }
+        Tasks.forResult(result)
+      }
+    } catch (e: FirebaseFirestoreException) {
+      // A read that fails fails the transaction, like the SDK's.
+      Tasks.forException(e)
+    }
   }
 
   private fun uploadTask(failure: Exception?) =
@@ -169,14 +227,48 @@ class FirestorePhotoRepositoryTest {
     every { photos.whereEqualTo("status", "ready") } returns readyQuery
     every { ownQuery.get(Source.SERVER) } answers
         {
-          if (ownAnswers.size > 1) ownAnswers.removeFirst() else ownAnswers.first()
+          when {
+            ownAnswers.isEmpty() -> Tasks.forResult(serverAnswer())
+            ownAnswers.size > 1 -> ownAnswers.removeFirst()
+            else -> ownAnswers.first()
+          }
         }
-    ownPhotosAre()
     eventIs(event.toFirestoreMap())
     every { db.runTransaction(any<Transaction.Function<Any>>()) } answers
         {
-          val result = firstArg<Transaction.Function<Any>>().apply(transaction)
-          commits.removeFirstOrNull()?.let { Tasks.forException(it) } ?: Tasks.forResult(result)
+          val function = firstArg<Transaction.Function<Any>>()
+          if (++transactionsRun in lostAnswersOn) attempt(function)
+          attempt(function)
+        }
+    // The rules refuse reading a missing photo document.
+    every { transaction.get(any()) } answers
+        {
+          val data = server[idOf(firstArg())] ?: throw failed(PERMISSION_DENIED)
+          mockk<DocumentSnapshot>().also { every { it.data } returns data }
+        }
+    every { transaction.set(any(), any<Map<String, Any>>()) } answers
+        {
+          val id = idOf(firstArg())
+          val data = secondArg<Map<String, Any?>>()
+          // An existing document makes the set an update, which the rules refuse for a new photo.
+          if (id in server) refusedWrite = true else pendingWrites += { server[id] = data }
+          transaction
+        }
+    every { transaction.update(any<DocumentReference>(), any<String>(), any()) } answers
+        {
+          val id = idOf(firstArg())
+          val field = secondArg<String>()
+          val value = thirdArg<Any?>()
+          // The rules let the uploader change only `uploading` to `ready`.
+          if (server[id]?.get("status") != "uploading") refusedWrite = true
+          else pendingWrites += { server[id] = server.getValue(id) + (field to value) }
+          transaction
+        }
+    every { transaction.delete(any()) } answers
+        {
+          val id = idOf(firstArg())
+          pendingWrites += { server.remove(id) }
+          transaction
         }
 
     every { storage.reference } returns root
@@ -213,15 +305,11 @@ class FirestorePhotoRepositoryTest {
 
   @Test
   fun upload_writesTheDocument_thenTheThumbnail_thenTheFullPhoto_thenReady() = runTest {
-    val written = slot<Map<String, Any>>()
-    every { transaction.set(documents.getOrPut("u1_0") { mockk() }, capture(written)) } returns
-        transaction
-
     assertEquals(UploadPhotoResult.Uploaded("u1_0"), repository.upload("e1", prepared))
 
-    val data = written.captured
+    val data = server.getValue("u1_0")
     assertEquals("u1", data["uploaderId"])
-    assertEquals("uploading", data["status"])
+    assertEquals("ready", data["status"])
     assertEquals(Timestamp(expiresAt.epochSecond, expiresAt.nano), data["expiresAt"])
     val id = data["uploadId"] as String
     assertEquals(
@@ -233,6 +321,54 @@ class FirestorePhotoRepositoryTest {
       transaction.set(document, any())
       transaction.update(document, "status", "ready")
     }
+  }
+
+  @Test
+  fun upload_whoseCreateAnswerIsLost_goesOnWithTheSamePhoto_neverAddingItTwice() = runTest {
+    // The create was applied, its answer lost; the SDK's retry is refused over the document.
+    lostAnswersOn += 1
+
+    assertEquals(UploadPhotoResult.Uploaded("u1_0"), repository.upload("e1", prepared))
+
+    assertEquals(setOf("u1_0"), server.keys)
+    assertEquals("ready", server.getValue("u1_0")["status"])
+  }
+
+  @Test
+  fun upload_whoseReadyAnswerIsLost_isUploaded() = runTest {
+    // The second transaction marks it ready; its retry finds it ready already.
+    lostAnswersOn += 2
+
+    assertEquals(UploadPhotoResult.Uploaded("u1_0"), repository.upload("e1", prepared))
+    assertEquals("ready", server.getValue("u1_0")["status"])
+  }
+
+  @Test
+  fun aPhotoDeletedOrReplacedWhileItsFilesUpload_isNotFound_andNothingIsMarkedReady() = runTest {
+    // Replaced: the slot now holds another upload, which stays as it is.
+    val replaced = pending.copy(id = "u1_4")
+    ownAnswers.addLast(Tasks.forResult(answer(stored("u1_4", status = "uploading"))))
+    server["u1_4"] = stored("u1_4", status = "uploading", upload = "ZZCdEfGhIjKlMnOpQr_-09").data
+    assertEquals(UploadPhotoResult.NotFound, repository.retryUpload(replaced, prepared))
+    assertEquals("uploading", server.getValue("u1_4")["status"])
+
+    // Deleted: the rules refuse reading the missing document, and the server confirms it's gone.
+    ownAnswers.clear()
+    ownAnswers.addLast(Tasks.forResult(answer(stored("u1_3", status = "uploading"))))
+    ownAnswers.addLast(Tasks.forResult(answer()))
+    server.clear()
+    assertEquals(UploadPhotoResult.NotFound, repository.retryUpload(pending, prepared))
+    assertTrue(server.isEmpty())
+  }
+
+  @Test
+  fun aReadyRefusedForAPhotoStillThere_isNotAllowed() = runTest {
+    // Left the circle, or the adding window closed, while the files uploaded.
+    commits.addLast(null)
+    commits.addLast(failed(PERMISSION_DENIED))
+
+    assertEquals(UploadPhotoResult.NotAllowed, repository.upload("e1", prepared))
+    assertEquals("uploading", server.getValue("u1_0")["status"])
   }
 
   @Test
@@ -392,21 +528,27 @@ class FirestorePhotoRepositoryTest {
   private val pending = Photo("e1", "u1_3", "u1", uploadId, PhotoStatus.UPLOADING, null, expiresAt)
 
   @Test
-  fun retryUpload_uploadsTheStoredUploadIdsFiles_thenMarksItReady() = runTest {
-    // The stored document is the truth: a stale copy's upload ID is never used.
-    ownPhotosAre(stored("u1_3", status = "uploading", upload = "ZZCdEfGhIjKlMnOpQr_-09"))
+  fun retryUpload_uploadsTheSameUploadsFiles_thenMarksItReady() = runTest {
+    ownPhotosAre(stored("u1_3", status = "uploading"))
 
     assertEquals(UploadPhotoResult.Uploaded("u1_3"), repository.retryUpload(pending, prepared))
 
     assertEquals(
-        listOf(
-            "albums/e1/u1_3/ZZCdEfGhIjKlMnOpQr_-09/thumb.jpg",
-            "albums/e1/u1_3/ZZCdEfGhIjKlMnOpQr_-09/full.jpg",
-        ),
+        listOf("albums/e1/u1_3/$uploadId/thumb.jpg", "albums/e1/u1_3/$uploadId/full.jpg"),
         uploads.toList(),
     )
-    verify { transaction.update(documents.getValue("u1_3"), "status", "ready") }
+    assertEquals("ready", server.getValue("u1_3")["status"])
     verify(exactly = 0) { transaction.set(any(), any()) }
+  }
+
+  @Test
+  fun retryUpload_ofAPhotoReplacedInItsSlot_isNotFound_andTheNewPhotoIsUntouched() = runTest {
+    // The pending photo was deleted, and a new photo took its slot with another upload ID.
+    ownPhotosAre(stored("u1_3", status = "uploading", upload = "ZZCdEfGhIjKlMnOpQr_-09"))
+
+    assertEquals(UploadPhotoResult.NotFound, repository.retryUpload(pending, prepared))
+    noWrite()
+    assertEquals("uploading", server.getValue("u1_3")["status"])
   }
 
   @Test
@@ -514,6 +656,36 @@ class FirestorePhotoRepositoryTest {
 
     assertEquals(DeletePhotoResult.Deleted, repository.delete(mine))
     verify { transaction.delete(documents.getValue("u1_0")) }
+  }
+
+  @Test
+  fun delete_whoseAnswerIsLost_isDeleted() = runTest {
+    // The delete was applied, its answer lost; the SDK's retry can't read the missing document.
+    ownPhotosAre(stored("u1_0"))
+    lostAnswersOn += 1
+
+    assertEquals(DeletePhotoResult.Deleted, repository.delete(mine))
+    assertTrue(server.isEmpty())
+  }
+
+  @Test
+  fun delete_ofAPhotoReplacedInItsSlot_keepsTheNewPhoto() = runTest {
+    ownPhotosAre(stored("u1_0", upload = "ZZCdEfGhIjKlMnOpQr_-09"))
+
+    assertEquals(DeletePhotoResult.Deleted, repository.delete(mine))
+    assertEquals("ZZCdEfGhIjKlMnOpQr_-09", server.getValue("u1_0")["uploadId"])
+    noWrite()
+  }
+
+  @Test
+  fun delete_ofAPhotoReplacedJustBeforeTheTransaction_keepsTheNewPhoto() = runTest {
+    // The query still showed this upload; the transaction reads the replacement.
+    ownAnswers.addLast(Tasks.forResult(answer(stored("u1_0"))))
+    server["u1_0"] = stored("u1_0", upload = "ZZCdEfGhIjKlMnOpQr_-09").data
+
+    assertEquals(DeletePhotoResult.Deleted, repository.delete(mine))
+    assertEquals("ZZCdEfGhIjKlMnOpQr_-09", server.getValue("u1_0")["uploadId"])
+    verify(exactly = 0) { transaction.delete(any()) }
   }
 
   @Test
