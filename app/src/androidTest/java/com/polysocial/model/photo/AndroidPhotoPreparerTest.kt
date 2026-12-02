@@ -6,12 +6,22 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.net.Uri
+import android.provider.ContactsContract
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.Executors
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Runnable
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -27,7 +37,8 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class AndroidPhotoPreparerTest {
   private val context = InstrumentationRegistry.getInstrumentation().targetContext
-  private val preparer = AndroidPhotoPreparer(context.contentResolver)
+  // Built as Hilt builds it.
+  private val preparer = AndroidPhotoPreparer(context)
   private val written = mutableListOf<File>()
 
   @After fun deleteTheImages() = written.forEach { it.delete() }
@@ -142,5 +153,76 @@ class AndroidPhotoPreparerTest {
         PreparePhotoResult.Unreadable,
         preparer.prepare(Uri.fromFile(File(context.cacheDir, "deleted-photo.jpg"))),
     )
+  }
+
+  @Test
+  fun aFileItIsNotAllowedToRead_isUnreadable() = runBlocking {
+    // The contacts provider needs READ_CONTACTS, which the app never asks for: a SecurityException,
+    // as when the picker's permission for a file has ended.
+    val refused = Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_URI, "1/photo")
+
+    assertEquals(PreparePhotoResult.Unreadable, preparer.prepare(refused))
+  }
+
+  @Test
+  fun aDispatcherThatRefusesTheWork_isAnUnexpectedError_andTheCallerGoesOn() = runBlocking {
+    // A shut-down executor rejects the task, which cancels the preparation, not its caller.
+    val stopped = Executors.newSingleThreadExecutor().apply { shutdown() }
+    val preparer = AndroidPhotoPreparer(context.contentResolver, stopped.asCoroutineDispatcher())
+
+    assertEquals(
+        PreparePhotoResult.UnexpectedError,
+        preparer.prepare(picked(twoColorJpeg(width = 100, height = 100))),
+    )
+    assertTrue(isActive)
+  }
+
+  @Test
+  fun aDispatcherThatFails_isAnUnexpectedError() = runBlocking {
+    val failing =
+        object : CoroutineDispatcher() {
+          override fun dispatch(context: CoroutineContext, block: Runnable) =
+              throw IllegalStateException("closed")
+        }
+    val preparer = AndroidPhotoPreparer(context.contentResolver, failing)
+
+    assertEquals(
+        PreparePhotoResult.UnexpectedError,
+        preparer.prepare(picked(twoColorJpeg(width = 100, height = 100))),
+    )
+  }
+
+  @Test
+  fun cancellingTheCaller_cancelsThePreparation_withoutAResult() = runBlocking {
+    val dispatched = CompletableDeferred<Unit>()
+    val cancelled = CompletableDeferred<Unit>()
+    // Runs the preparation only once its caller is cancelled.
+    val held =
+        object : CoroutineDispatcher() {
+          override fun dispatch(context: CoroutineContext, block: Runnable) {
+            dispatched.complete(Unit)
+            Dispatchers.Default.dispatch(
+                context,
+                Runnable {
+                  runBlocking { cancelled.await() }
+                  block.run()
+                },
+            )
+          }
+        }
+    val uri = picked(twoColorJpeg(width = 100, height = 100))
+    var result: PreparePhotoResult? = null
+    val caller =
+        launch(Dispatchers.Default) {
+          result = AndroidPhotoPreparer(context.contentResolver, held).prepare(uri)
+        }
+
+    dispatched.await()
+    caller.cancel()
+    cancelled.complete(Unit)
+    caller.join()
+
+    assertTrue(caller.isCancelled)
+    assertEquals(null, result)
   }
 }
