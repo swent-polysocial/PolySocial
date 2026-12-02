@@ -86,10 +86,9 @@ internal fun ProfileVisibilitySettings(
           VisibilityError(
               if (form.failure == ProfileVisibilityState.Failure.OFFLINE)
                   R.string.profile_visibility_offline
-              else R.string.profile_visibility_failed
-          ) {
-            onRetry()
-          }
+              else R.string.profile_visibility_failed,
+              onRetry,
+          )
         }
       }
     }

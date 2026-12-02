@@ -170,8 +170,7 @@ fun PrivacyScreen(
     Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
       PrivacyHeader(R.string.privacy_title, C.Tag.privacy_heading, onBack)
       Column(Modifier.padding(horizontal = 20.dp)) {
-        if (state.visibility != ProfileVisibilityState.Hidden)
-            ProfileVisibilitySettings(state.visibility, onVisibilityRetry, onVisibilityChoice)
+        ProfileVisibilitySettings(state.visibility, onVisibilityRetry, onVisibilityChoice)
         Text(
             stringResource(R.string.privacy_summary),
             style = screenTextStyle(13, 16.4f, FontWeight.Bold),

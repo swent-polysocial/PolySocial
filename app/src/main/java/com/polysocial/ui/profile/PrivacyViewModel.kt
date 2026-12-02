@@ -74,7 +74,7 @@ constructor(
     private val auth: AuthRepository,
     private val profiles: UserProfileRepository,
 ) : ViewModel() {
-  private val uid = auth.currentUser()?.uid
+  private val uid by lazy { auth.currentUser()?.uid }
   private var visibilityJob: Job? = null
   private val _uiState = MutableStateFlow(PrivacyUiState())
   val uiState = _uiState.asStateFlow()
@@ -142,7 +142,7 @@ constructor(
           try {
             if (uid == null || !sameAccount()) null
             else
-                withTimeoutOrNull(10_000) {
+                withTimeoutOrNull(PROFILE_EDITOR_READ_TIMEOUT_MILLIS) {
                   (profiles.getProfile(uid) as? ProfileResult.Found)?.profile
                 }
           } catch (cancelled: CancellationException) {

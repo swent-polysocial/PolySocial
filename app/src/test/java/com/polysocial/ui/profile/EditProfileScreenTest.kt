@@ -5,15 +5,11 @@ package com.polysocial.ui.profile
 
 import android.app.Application
 import android.graphics.Bitmap
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -27,14 +23,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.polysocial.R
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
-import com.polysocial.model.privacy.PrivacyContactLauncher
 import com.polysocial.model.user.FakeUserProfileRepository
 import com.polysocial.model.user.MAX_PROFILE_BIO_LENGTH
 import com.polysocial.model.user.ProfileResult
-import com.polysocial.model.user.ProfileVisibility
 import com.polysocial.model.user.UpdateProfileResult
 import com.polysocial.model.user.UserProfile
-import com.polysocial.resources.C
 import com.polysocial.ui.theme.PolySocialTheme
 import com.polysocial.utils.MainDispatcherRule
 import java.io.File
@@ -198,98 +191,6 @@ class EditProfileScreenTest {
     composeTestRule.onNodeWithTag(EditProfileTags.BIO_COUNTER).assertTextEquals("150 / 150")
     bio.performTextReplacement(limit + "x")
     bio.assertTextEquals(limit)
-  }
-
-  @Test
-  fun defaultPrivateChoiceKeepsItsAudienceDuringAnOfflineFailure() {
-    val auth = FakeAuthRepository(AuthUser(profile.uid, profile.email, isEmailVerified = true))
-    val profiles = FakeUserProfileRepository(ProfileResult.Found(profile))
-    profiles.updateProfileResult = UpdateProfileResult.NetworkError
-    val viewModel = PrivacyViewModel("", PrivacyContactLauncher { _, _ -> false }, auth, profiles)
-    showVisibility(viewModel)
-    settleRoute()
-    val private = composeTestRule.onNodeWithTag(ProfileVisibilityTags.PRIVATE)
-    val public = composeTestRule.onNodeWithTag(ProfileVisibilityTags.PUBLIC)
-    private.assertIsSelected()
-    capture(C.Tag.privacy_screen, "profile-visibility")
-    public.assertIsNotSelected().performClick()
-    settleRoute()
-    private.assertIsSelected()
-    composeTestRule
-        .onNodeWithTag(ProfileVisibilityTags.ERROR)
-        .assertTextEquals(string(R.string.profile_visibility_offline))
-    profiles.updateProfileResult = UpdateProfileResult.Updated
-    composeTestRule.onNodeWithTag(ProfileVisibilityTags.RETRY).performClick()
-    settleRoute()
-    public.assertIsSelected()
-    assertEquals(2, profiles.updatedProfiles.size)
-  }
-
-  @Test
-  fun visibilityLoadFailureOffersRetryWithoutClaimingTheDefaultIsSaved() {
-    val auth = FakeAuthRepository(AuthUser(profile.uid, profile.email, isEmailVerified = true))
-    val profiles = FakeUserProfileRepository(ProfileResult.NetworkError)
-    val viewModel = PrivacyViewModel("", PrivacyContactLauncher { _, _ -> false }, auth, profiles)
-    showVisibility(viewModel)
-    settleRoute()
-    composeTestRule.onNodeWithTag(ProfileVisibilityTags.PRIVATE).assertDoesNotExist()
-    composeTestRule
-        .onNodeWithTag(ProfileVisibilityTags.ERROR)
-        .assertTextEquals(string(R.string.edit_profile_load_failed))
-    profiles.getProfileResult = ProfileResult.Found(profile)
-    composeTestRule.onNodeWithTag(ProfileVisibilityTags.RETRY).performClick()
-    settleRoute()
-    composeTestRule.onNodeWithTag(ProfileVisibilityTags.PRIVATE).assertIsSelected()
-    composeTestRule.onNodeWithTag(ProfileVisibilityTags.ERROR).assertDoesNotExist()
-  }
-
-  @Test
-  fun privateChoiceIsConfirmedOnlyAfterTheFailedSaveIsRetried() {
-    val auth = FakeAuthRepository(AuthUser(profile.uid, profile.email, isEmailVerified = true))
-    val profiles =
-        FakeUserProfileRepository(
-            ProfileResult.Found(profile.copy(profileVisibility = ProfileVisibility.PUBLIC))
-        )
-    profiles.updateProfileResult = UpdateProfileResult.UnexpectedError
-    val viewModel = PrivacyViewModel("", PrivacyContactLauncher { _, _ -> false }, auth, profiles)
-    showVisibility(viewModel)
-    settleRoute()
-    val private = composeTestRule.onNodeWithTag(ProfileVisibilityTags.PRIVATE)
-    val public = composeTestRule.onNodeWithTag(ProfileVisibilityTags.PUBLIC)
-    public.assertIsSelected()
-    private.assertIsNotSelected().performClick()
-    settleRoute()
-    composeTestRule
-        .onNodeWithTag(ProfileVisibilityTags.ERROR)
-        .assertTextEquals(string(R.string.profile_visibility_failed))
-    public.assertIsSelected()
-    private.assertIsNotSelected()
-    profiles.updateProfileResult = UpdateProfileResult.Updated
-    composeTestRule.onNodeWithTag(ProfileVisibilityTags.RETRY).performClick()
-    settleRoute()
-    private.assertIsSelected()
-    public.assertIsNotSelected()
-    assertEquals(listOf(profile, profile), profiles.updatedProfiles)
-    composeTestRule.onNodeWithTag(ProfileVisibilityTags.ERROR).assertDoesNotExist()
-  }
-
-  private fun showVisibility(viewModel: PrivacyViewModel) {
-    viewModel.enableVisibility(true)
-    composeTestRule.setContent {
-      val state by viewModel.uiState.collectAsState()
-      PolySocialTheme {
-        PrivacyScreen(
-            state,
-            {},
-            {},
-            {},
-            {},
-            {},
-            onVisibilityRetry = viewModel::retryVisibility,
-            onVisibilityChoice = viewModel::setVisibility,
-        )
-      }
-    }
   }
 
   private fun capture(tag: String, name: String) {

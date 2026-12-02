@@ -14,17 +14,4 @@
     <string name="edit_profile_bio_hint">Visible to other students, even on a private profile.</string>
     <string name="edit_profile_bio_count">%1$d / %2$d</string>
     <string name="edit_profile_try_again">Try again</string>
-    <string name="profile_visibility_title">Profile visibility</string>
-    <string name="profile_visibility_audience">Who can see your friends list and count?</string>
-    <string name="profile_visibility_private">Private</string>
-    <string name="profile_visibility_friends">Only your accepted friends</string>
-    <string name="profile_visibility_public">Public</string>
-    <string name="profile_visibility_students">All verified students</string>
-    <string name="profile_visibility_always">Always visible to students</string>
-    <string name="profile_visibility_fields">Name, section, year and interests. Your username, bio and profile photo are also visible if you add them.</string>
-    <string name="profile_visibility_email">Your email stays private in either setting.</string>
-    <string name="profile_visibility_when_private">When your profile is private</string>
-    <string name="profile_visibility_public_friend">You can still appear in a public friend’s list.</string>
-    <string name="profile_visibility_offline">You’re offline. Connect and try again to change who can see your friends list.</string>
-    <string name="profile_visibility_failed">Couldn’t save your visibility choice. Try again.</string>
 </resources>
