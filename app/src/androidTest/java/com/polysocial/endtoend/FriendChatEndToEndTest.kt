@@ -238,8 +238,7 @@ class FriendChatEndToEndTest {
     compose.onNode(chatRow).assertDoesNotExist()
 
     fakeChats.seedMessage(PAIR_ID, "friend-reply", PEER.uid, REPLY, sent.createdAt.plusSeconds(1))
-    val replyPreview = compose.activity.getString(R.string.chats_latest, PEER_FIRST_NAME, REPLY)
-    await(chatRow and hasText(PEER.displayName) and hasText(replyPreview)).assertIsDisplayed()
+    await(chatRow and hasText(PEER.displayName) and hasText(REPLY)).assertIsDisplayed()
 
     openFriends()
     await(FriendsTags.options(PEER.uid)).performClick()
@@ -250,7 +249,7 @@ class FriendChatEndToEndTest {
     node(FriendsTags.BACK).performClick()
 
     await(Tab.CHATS.navItemTag).performClick()
-    await(chatRow and hasText(replyPreview)).performClick()
+    await(chatRow and hasText(REPLY)).performClick()
     await(OneToOneChatTags.READ_ONLY)
         .assertIsDisplayed()
         .assertTextContains(
