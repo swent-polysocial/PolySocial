@@ -227,6 +227,26 @@ test("an association organizer listed on a student's event reads only as a verif
   await assertFails(read(storageAs("club", "club@epfl.ch"), filePath("live", "u2_0")));
 });
 
+// A former student co-organizer whose profile became a verified association's (Lucas's review).
+test("a verified association still listed on a student's event can't read its album", async () => {
+  await seedFirestore({
+    "events/live": event("u2", { organizerIds: ["u2", "verifiedClub"] }),
+  });
+  await assertFails(read(associationStorage("verifiedClub"), filePath("live", "u2_0")));
+  await assertSucceeds(read(storageAs("u2"), filePath("live", "u2_0")));
+  // Not even a student event it created itself before its profile became an association's,
+  // nor another association's event that lists it.
+  await seedFirestore({
+    "events/own": event("verifiedClub"),
+    "events/other": event("otherClub",
+      { isAssociationEvent: true, organizerIds: ["otherClub", "verifiedClub"] }),
+  });
+  await seedFile(filePath("own", "verifiedClub_0"));
+  await seedFile(filePath("other", "otherClub_0"));
+  await assertFails(read(associationStorage("verifiedClub"), filePath("own", "verifiedClub_0")));
+  await assertFails(read(associationStorage("verifiedClub"), filePath("other", "otherClub_0")));
+});
+
 test("nobody lists an album's files, not even the organizer", async () => {
   for (const prefix of ["albums/live", "albums/live/u2_0", `albums/live/u2_0/${UPLOAD_ID}`]) {
     await assertFails(storageAs("u1").ref(prefix).listAll());
