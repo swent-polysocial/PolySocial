@@ -119,6 +119,72 @@ class FakePhotoRepositoryTest {
   }
 
   @Test
+  fun upload_reportsItsProgress_fromTheDocumentToBothFiles() = runTest {
+    val progress = mutableListOf<Float>()
+
+    repository.upload("e1", prepared) { progress += it }
+
+    assertEquals(0f, progress.first())
+    assertEquals(1f, progress.last())
+    assertEquals(progress.sorted(), progress)
+    assertTrue(progress.size > 2)
+  }
+
+  @Test
+  fun upload_reportsNoProgressWhenRefused_andNeverOneWhenTheFilesAreLost() = runTest {
+    val progress = mutableListOf<Float>()
+    repository.uploadFailure = UploadPhotoResult.NetworkError
+    repository.upload("e1", prepared) { progress += it }
+    assertEquals(emptyList<Float>(), progress)
+
+    repository.uploadFailure = null
+    repository.failAfterDocument = true
+    repository.upload("e1", prepared) { progress += it }
+    assertEquals(listOf(0f), progress)
+  }
+
+  @Test
+  fun retryUpload_reportsItsProgress_butNotForAReadyPhoto() = runTest {
+    repository.failAfterDocument = true
+    repository.upload("e1", prepared)
+    val pending = repository.photoOf("e1", "u1_0")!!
+    repository.failAfterDocument = false
+    val progress = mutableListOf<Float>()
+
+    repository.retryUpload(pending, prepared) { progress += it }
+    assertEquals(0f, progress.first())
+    assertEquals(1f, progress.last())
+    assertEquals(progress.sorted(), progress)
+
+    progress.clear()
+    repository.retryUpload(repository.photoOf("e1", "u1_0")!!, prepared) { progress += it }
+    assertEquals(emptyList<Float>(), progress)
+  }
+
+  @Test
+  fun aStalePhoto_afterItsSlotIsReused_neverReachesTheReplacement() = runTest {
+    repository.failAfterDocument = true
+    repository.upload("e1", prepared)
+    val stale = repository.photoOf("e1", "u1_0")!!
+    repository.delete(stale)
+    repository.failAfterDocument = false
+    val replacement = PreparedPhoto(byteArrayOf(7, 7), byteArrayOf(8))
+    repository.upload("e1", replacement)
+    val current = repository.photoOf("e1", "u1_0")!!
+
+    assertEquals(UploadPhotoResult.NotFound, repository.retryUpload(stale, prepared))
+    assertEquals(PhotoBytesResult.NotFound, repository.readThumbnail(stale))
+    assertEquals(PhotoBytesResult.NotFound, repository.readFullPhoto(stale))
+    assertEquals(DeletePhotoResult.Deleted, repository.delete(stale))
+    assertEquals(current, repository.photoOf("e1", "u1_0"))
+    assertSame(replacement, repository.filesOf("e1", "u1_0"))
+    assertArrayEquals(
+        replacement.thumbnail,
+        (repository.readThumbnail(current) as PhotoBytesResult.Bytes).bytes,
+    )
+  }
+
+  @Test
   fun retryUpload_ofAReadyPhoto_writesNothingAgain() = runTest {
     repository.upload("e1", prepared)
     val ready = repository.photoOf("e1", "u1_0")!!
@@ -249,6 +315,8 @@ class FakePhotoRepositoryTest {
     repository.seedPhoto(others, prepared)
 
     assertEquals(DeletePhotoResult.NotAllowed, repository.delete(others))
+    // Refused before it is looked for, like the real repository: even once gone.
+    assertEquals(DeletePhotoResult.NotAllowed, repository.delete(othersPhoto("u2_5")))
     repository.deleteFailure = DeletePhotoResult.NetworkError
     repository.currentUid = "u2"
     assertEquals(DeletePhotoResult.NetworkError, repository.delete(others))
