@@ -2,11 +2,12 @@
 // from #421's sketch); Konstantinos Perdikeas (directed, reviewed and owns it).
 rules_version = '2';
 
-// Cloud Storage holds only the album's photos for now (#423, designed in #421, Architecture
-// Diagram 3.12); anything else is denied. Storage rules may read at most 2 Firestore documents
-// per request, so the photo's Firestore document (events/{eventId}/photos/{photoId}, see
-// firebase/firestore/firestore.rules) decides who adds a photo, and these rules only check that
-// a matching one exists to write, and whether the caller is in the circle now to read.
+// Cloud Storage holds the album's photos (#423, designed in #421, Architecture Diagram 3.12) and
+// the students' profile photos (#453, designed in #366, Architecture Diagram 3.9); anything else
+// is denied. Storage rules may read at most 2 Firestore documents per request, so the photo's
+// Firestore document (events/{eventId}/photos/{photoId}, see firebase/firestore/firestore.rules)
+// decides who adds an album photo, and these rules only check that a matching one exists to
+// write, and whether the caller is in the circle now to read.
 service firebase.storage {
   match /b/{bucket}/o {
     function hasVerifiedEmail() {
@@ -33,6 +34,66 @@ service firebase.storage {
           && (user.data.get('accountType', 'student') == 'association'
               ? user.data.get('isAssociationVerified', false) == true
               : isEpflEmail());
+    }
+
+    // A student, as the Firestore rules' isStudent() says: an @epfl.ch email on an account whose
+    // users/{uid}, if there is one, isn't an association's (an @epfl.ch association is still an
+    // association, #161). 1 read.
+    function isStudent() {
+      let user = profile();
+      return isEpflEmail()
+          && (user == null || user.data.get('accountType', 'student') != 'association');
+    }
+
+    // A student's profile photo (#453, decided in #366, Architecture Diagram 3.9): one file per
+    // student, profilePhotos/{uid}.jpg, which the app resizes to at most 512 × 512 px and
+    // re-encodes as a JPEG without EXIF. It belongs to the public profile, so it is read like it.
+    match /profilePhotos/{fileName} {
+      function isOwnFile() {
+        return fileName == request.auth.uid + '.jpg';
+      }
+
+      // 2 reads: the caller's own users/{uid} exists and isn't an association's, and deleteAccount
+      // hasn't marked the account deleted. A deleted account's ID token stays valid for up to an
+      // hour, and deleteAccount deletes the photo once its profile transaction (which writes the
+      // marker and deletes users/{uid}) has committed, so an upload after that would leave a file
+      // nobody deletes (#445 review); the marker also stops uploads while a deletion that writes
+      // it first is still running. Comparing the UID with the path isn't enough.
+      // The private profile, not the public one (decided 2026-12-03, #453): a student without a
+      // username can delete users/{uid} directly and create it again as an association's, which
+      // keeps their public profile, and an unverified association reaches only its own users/{uid}
+      // and associations/{uid} (AGENTS.md); deleteAccount refuses associations, so their file would
+      // never be deleted. A missing users/{uid} is refused too, unlike isStudent(): nobody without
+      // a profile has a photo to show. A student saved before #229, without a public profile yet,
+      // can upload, but can't set photoUpdatedAt until app start gives them one: harmless, since
+      // others only fetch a photo whose time they see.
+      function isActiveStudent() {
+        let user = profile();
+        return isEpflEmail()
+            && user != null
+            && user.data.get('accountType', 'student') != 'association'
+            && !firestore.exists(
+                /databases/(default)/documents/deletedAccounts/$(request.auth.uid));
+      }
+
+      // JPEG only, at most 500 KB.
+      function isValidPhoto() {
+        return request.resource.contentType == 'image/jpeg'
+            && request.resource.size <= 500 * 1024;
+      }
+
+      // Any student reads one by its path, as they get a public profile by its UID; never an
+      // association, and no listing, so there is no directory of the students who have a photo.
+      allow get: if hasVerifiedEmail() && isStudent();
+
+      // Only its owner, as a new photo or one replacing the previous one.
+      allow create, update: if hasVerifiedEmail()
+          && isOwnFile()
+          && isValidPhoto()
+          && isActiveStudent();
+
+      // Only its owner removes it; deleteAccount deletes it with the Admin SDK.
+      allow delete: if hasVerifiedEmail() && isOwnFile() && isStudent();
     }
 
     // A photo's two files, under the folder of the upload that wrote them: a slot used again

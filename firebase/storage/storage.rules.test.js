@@ -1,9 +1,10 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the album's Storage rules tests, written test-first,
 // #423); Konstantinos Perdikeas (directed, reviewed and owns it).
 
-// The album's files (#423, designed in #421, Architecture Diagram 3.12), against the Storage and
-// Firestore emulators: the Storage rules read the event, the photo document, the caller's
-// users/{uid} and their check-in from Firestore, at most 2 documents per request. Run with
+// The album's files (#423, designed in #421, Architecture Diagram 3.12) and the profile photos
+// (#453, at the end), against the Storage and Firestore emulators: the Storage rules read the
+// event, the photo document, the caller's users/{uid}, public profile, deletion marker and
+// check-in from Firestore, at most 2 documents per request. Run with
 // `firebase emulators:exec --project demo-polysocial --only firestore,storage` (see the README).
 const { after, before, beforeEach, test } = require("node:test");
 const assert = require("node:assert/strict");
@@ -339,4 +340,133 @@ test("the seeded files are really there, so the denied reads are the rules'", as
     metadata = await read(context.storage(), filePath("live", "u2_0"));
   });
   assert.equal(metadata.contentType, "image/jpeg");
+});
+
+// -- profile photos (#453, decided in #366, Architecture Diagram 3.9) --
+
+/** The profile photo of [uid]. */
+function photoPath(uid) {
+  return `profilePhotos/${uid}.jpg`;
+}
+
+/** The public profile of the fictional student [uid], which only a student writes. */
+async function seedPublicProfile(uid) {
+  await seedFirestore({
+    [`publicProfiles/${uid}`]: {
+      displayName: "Test Student", section: "IN", year: "BA3", interests: [],
+    },
+  });
+}
+
+/** An association account [uid] with an @epfl.ch email (#161): still an association. */
+async function epflAssociationStorage(uid) {
+  await seedFirestore({
+    [`users/${uid}`]: { uid, accountType: "association", isAssociationVerified: true },
+  });
+  return storageAs(uid, "club@epfl.ch");
+}
+
+test("a student uploads their own profile photo, up to 500 KB, and replaces it", async () => {
+  await seedPublicProfile("u1");
+  await assertSucceeds(upload(storageAs("u1"), photoPath("u1"), 500 * KB));
+  await assertSucceeds(upload(storageAs("u1"), photoPath("u1"), 20 * KB));
+});
+
+test("a profile photo is a JPEG of at most 500 KB", async () => {
+  await seedPublicProfile("u1");
+  await assertFails(upload(storageAs("u1"), photoPath("u1"), 500 * KB + 1));
+  await assertFails(upload(storageAs("u1"), photoPath("u1"), 10 * KB, "image/png"));
+  await assertFails(upload(storageAs("u1"), photoPath("u1"), 10 * KB, "text/html"));
+});
+
+test("a student writes only their own profile photo's path", async () => {
+  await seedPublicProfile("u1");
+  await seedPublicProfile("u2");
+  await assertFails(upload(storageAs("u1"), photoPath("u2")));
+  for (const name of ["u1", "u1.png", "u1.jpeg", "xu1.jpg", "u1.jpg.jpg", "u1/photo.jpg"]) {
+    await assertFails(upload(storageAs("u1"), `profilePhotos/${name}`));
+  }
+});
+
+// The write checks the private profile, not the public one (decided 2026-12-03, #453).
+test("a student saved before #229, without a public profile yet, uploads a profile photo", async () => {
+  // u4 has a private profile but no public one; the photo's time waits for the public copy.
+  await assertSucceeds(upload(storageAs("u4"), photoPath("u4")));
+});
+
+test("a profile photo upload needs the student's own users/{uid}, public profile or not", async () => {
+  await seedPublicProfile("newStudent");
+  await assertFails(upload(storageAs("newStudent"), photoPath("newStudent")));
+});
+
+// A student without a username can delete users/{uid} and create it again as an association's,
+// which keeps their public profile; deleteAccount refuses associations, so it would stay forever.
+test("a profile recreated as an unverified association can't upload, though its public profile stays", async () => {
+  await seedPublicProfile("u1");
+  await seedFirestore({
+    "users/u1": { uid: "u1", accountType: "association", isAssociationVerified: false },
+  });
+  await assertFails(upload(storageAs("u1"), photoPath("u1")));
+});
+
+test("a profile photo upload stops at the deletion marker, public profile or not", async () => {
+  await seedPublicProfile("u1");
+  await seedFirestore({ "deletedAccounts/u1": {} });
+  await assertFails(upload(storageAs("u1"), photoPath("u1")));
+});
+
+// deleteAccount's profile transaction writes the marker and deletes both profiles, then it deletes
+// the photo; the deleted user's ID token stays valid for up to an hour (#445 review).
+test("a deleted account's still-valid token can't upload a profile photo again", async () => {
+  await seedPublicProfile("u1");
+  await assertSucceeds(upload(storageAs("u1"), photoPath("u1")));
+  await seedFirestore({ "deletedAccounts/u1": {} });
+  await deleteFirestore("users/u1");
+  await deleteFirestore("publicProfiles/u1");
+  await assertFails(upload(storageAs("u1"), photoPath("u1")));
+});
+
+test("uploading a profile photo needs a verified @epfl.ch account", async () => {
+  await seedPublicProfile("u1");
+  await assertFails(upload(storageAs("u1", "student@epfl.ch", false), photoPath("u1")));
+  await assertFails(upload(storageAs("u1", "someone@gmail.com"), photoPath("u1")));
+  await assertFails(upload(env.unauthenticatedContext().storage(), photoPath("u1")));
+});
+
+test("any student reads a profile photo, with or without a profile of their own", async () => {
+  await seedFile(photoPath("u1"));
+  await assertSucceeds(read(storageAs("u2"), photoPath("u1")));
+  await assertSucceeds(read(storageAs("u1"), photoPath("u1")));
+  // No users/{uid} yet, as during the profile step: a student, as in the Firestore rules.
+  await assertSucceeds(read(storageAs("newStudent"), photoPath("u1")));
+});
+
+test("no association reads a profile photo, even with an @epfl.ch email", async () => {
+  await seedFile(photoPath("u1"));
+  await assertFails(read(associationStorage("verifiedClub"), photoPath("u1")));
+  await assertFails(read(await epflAssociationStorage("epflClub"), photoPath("u1")));
+});
+
+test("reading a profile photo needs a verified @epfl.ch account", async () => {
+  await seedFile(photoPath("u1"));
+  await assertFails(read(storageAs("u2", "student@epfl.ch", false), photoPath("u1")));
+  await assertFails(read(storageAs("u2", "someone@gmail.com"), photoPath("u1")));
+  await assertFails(read(env.unauthenticatedContext().storage(), photoPath("u1")));
+});
+
+test("nobody lists the profile photos", async () => {
+  await seedFile(photoPath("u1"));
+  await assertFails(storageAs("u1").ref("profilePhotos").listAll());
+});
+
+test("only its owner deletes a profile photo", async () => {
+  await seedFile(photoPath("u1"));
+  await assertFails(storageAs("u2").ref(photoPath("u1")).delete());
+  await assertFails(storageAs("u1", "student@epfl.ch", false).ref(photoPath("u1")).delete());
+  await assertSucceeds(storageAs("u1").ref(photoPath("u1")).delete());
+});
+
+test("an association can't delete a profile photo, not even at its own UID", async () => {
+  await seedFile(photoPath("epflClub"));
+  await assertFails((await epflAssociationStorage("epflClub")).ref(photoPath("epflClub")).delete());
 });
