@@ -124,9 +124,10 @@ interface PhotoRepository {
 
   /**
    * Finishes the signed-in student's [pending] upload with [photo]: the same document and upload
-   * ID, so the files land where the first attempt's did and the photo is never added twice. Already
-   * `ready` is [UploadPhotoResult.Uploaded] without writing again; a document that no longer exists
-   * is [UploadPhotoResult.NotFound], and someone else's [UploadPhotoResult.NotAllowed].
+   * ID, so the files land where the first attempt's did and the photo is never added twice. Someone
+   * else's photo is [UploadPhotoResult.NotAllowed] before anything is read; already `ready` is
+   * [UploadPhotoResult.Uploaded] without writing again, and a document that no longer exists
+   * [UploadPhotoResult.NotFound].
    */
   suspend fun retryUpload(pending: Photo, photo: PreparedPhoto): UploadPhotoResult
 
