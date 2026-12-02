@@ -69,10 +69,10 @@ class FilePhotoCache(private val root: File) : PhotoCache {
 
   override suspend fun store(photo: Photo, file: PhotoFile, bytes: ByteArray): Boolean =
       withContext(Dispatchers.IO) {
+        val folder = folderOf(photo.eventId)
         val target = fileOf(photo, file)
         var temporary: File? = null
         try {
-          val folder = target.parentFile ?: return@withContext false
           if (!folder.isDirectory && !folder.mkdirs()) return@withContext false
           temporary = File.createTempFile("photo", ".tmp", folder).also { it.writeBytes(bytes) }
           temporary.renameTo(target)
