@@ -118,12 +118,13 @@ class FakePhotoRepository(
   override suspend fun retryUpload(pending: Photo, photo: PreparedPhoto): UploadPhotoResult {
     val uid = currentUid ?: return UploadPhotoResult.NotSignedIn
     if (!photo.fitsLimits) return UploadPhotoResult.InvalidPhoto
+    // Like the real repository: someone else's photo is refused before it is looked for.
+    if (pending.uploaderId != uid) return UploadPhotoResult.NotAllowed
     uploadFailure?.let {
       return it
     }
     uploadGate?.await()
     val stored = photoOf(pending.eventId, pending.id) ?: return UploadPhotoResult.NotFound
-    if (stored.uploaderId != uid) return UploadPhotoResult.NotAllowed
     if (stored.status == PhotoStatus.UPLOADING) {
       seedPhoto(stored.copy(status = PhotoStatus.READY), photo)
     }
