@@ -3759,6 +3759,43 @@ test("only the student owner sets a photo time, never an association", async () 
   }
 });
 
+// updateProfile updates users/{uid} without the photo time and sets the whole public copy with the
+// stored one (#453's contract), so a copy from before the latest photo can't win.
+test("an edit copying the stored photo time to the public profile again is allowed, no other", async () => {
+  await seedStudentWithPublicProfile("u5");
+  const db = studentDb("u5");
+  await assertSucceeds(setPhotoTime(db, "u5"));
+  const [stored] = await photoTimes("u5");
+  const edit = (publicTime) => {
+    const batch = writeBatch(db);
+    batch.update(doc(db, "users/u5"), { displayName: "New Name" });
+    batch.set(doc(db, "publicProfiles/u5"),
+      publicProfile({ displayName: "New Name", photoUpdatedAt: publicTime }));
+    return batch.commit();
+  };
+
+  await assertFails(edit(undefined));
+  await assertFails(edit(Timestamp.fromMillis(stored.toMillis() - 1000)));
+  await assertSucceeds(edit(stored));
+
+  const [own, shown] = await photoTimes("u5");
+  assert.ok(own.isEqual(stored));
+  assert.ok(shown.isEqual(stored));
+});
+
+// ensurePublicProfile adds a missing public copy alone, copying the stored photo time.
+test("a public profile added later copies the stored photo time, never another one", async () => {
+  const stored = Timestamp.fromMillis(1_790_000_000_000);
+  await seedUser("u5", privateProfile("u5", { photoUpdatedAt: stored }));
+  const shown = doc(studentDb("u5"), "publicProfiles/u5");
+
+  await assertFails(setDoc(shown, publicProfile()));
+  await assertFails(setDoc(shown, publicProfile({ photoUpdatedAt: serverTimestamp() })));
+  await assertFails(setDoc(shown,
+    publicProfile({ photoUpdatedAt: Timestamp.fromMillis(1_790_000_001_000) })));
+  await assertSucceeds(setDoc(shown, publicProfile({ photoUpdatedAt: stored })));
+});
+
 // -- a private edit keeps the public copy in step (#229 review) --
 // Once a public profile exists, a change to a field it mirrors must update it in the same write,
 // or other students would keep seeing the old values.
