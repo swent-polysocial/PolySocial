@@ -10,13 +10,17 @@ package com.polysocial.emulator
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.polysocial.model.user.AccountType
 import com.polysocial.model.user.CreateProfileResult
+import com.polysocial.model.user.EnsurePublicProfileResult
 import com.polysocial.model.user.FirestorePublicProfileRepository
 import com.polysocial.model.user.FirestoreUserProfileRepository
+import com.polysocial.model.user.PUBLIC_PROFILES_COLLECTION
 import com.polysocial.model.user.ProfileResult
 import com.polysocial.model.user.ProfileVisibility
+import com.polysocial.model.user.PublicProfile
 import com.polysocial.model.user.PublicProfileResult
 import com.polysocial.model.user.USERS_COLLECTION
 import com.polysocial.model.user.UpdateProfileResult
@@ -289,6 +293,48 @@ class FirestoreUserProfileRepositoryEmulatorTest {
         repository.updateProfile(profile.copy(year = "MA1"), profile),
     )
     assertEquals("MA1", storedProfile(profile.uid).year)
+  }
+
+  // The rules refuse a public copy whose photo time differs from users/{uid}'s (#453), so these
+  // run the stored-time copy against them.
+  @Test
+  fun updateProfileAndEnsurePublicProfile_keepTheStoredPhotoTime() = runBlocking {
+    val profile = signInStudent()
+    assertEquals(CreateProfileResult.Created, repository.createProfile(profile))
+    // As the profile photo's upload does: the server's time in both profiles, in one write.
+    val time = FieldValue.serverTimestamp()
+    emulator.firestore
+        .batch()
+        .update(document(profile.uid), "photoUpdatedAt", time)
+        .update(publicDocument(profile.uid), "photoUpdatedAt", time)
+        .commit()
+        .await()
+    val stored = storedProfile(profile.uid).photoUpdatedAt
+    assertNotNull(stored)
+
+    // The caller's profile was read before the photo, so it has no time: a form's edit (only its
+    // changed fields) and a full replacement (no original) both keep the stored one.
+    for ((year, original) in listOf("MA1" to profile, "MA2" to null)) {
+      assertEquals(
+          UpdateProfileResult.Updated,
+          repository.updateProfile(profile.copy(year = year), original),
+      )
+      assertEquals(stored, storedProfile(profile.uid).photoUpdatedAt)
+      assertEquals(stored, publicProfile(profile.uid).photoUpdatedAt)
+    }
+
+    emulator.deleteAsAdmin(PUBLIC_PROFILES_COLLECTION, profile.uid)
+    assertEquals(EnsurePublicProfileResult.Created, repository.ensurePublicProfile(profile.uid))
+    assertEquals(stored, publicProfile(profile.uid).photoUpdatedAt)
+  }
+
+  private fun publicDocument(uid: String): DocumentReference =
+      emulator.firestore.collection(PUBLIC_PROFILES_COLLECTION).document(uid)
+
+  private suspend fun publicProfile(uid: String): PublicProfile {
+    val result = FirestorePublicProfileRepository(emulator.firestore).getPublicProfile(uid)
+    assertTrue("Expected a public profile, got $result", result is PublicProfileResult.Found)
+    return (result as PublicProfileResult.Found).profile
   }
 
   /** Runs [block] offline, then waits until [uid]'s document can be read from the server again. */

@@ -8,6 +8,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (following one public profile, #552).
 package com.polysocial.model.user
 
+import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withTimeoutOrNull
@@ -33,7 +34,9 @@ internal suspend fun PublicProfileRepository.getPublicProfileWithCache(
  * [section] and [year] are codes such as `IN` and `BA3`, as in [UserProfile]. [interests] are codes
  * from [INTERESTS] (#230), empty when the student picked none. [username] is the student's username
  * without the `@`, or null if they have none (#448). [profileVisibility] defaults to private, and
- * [bio] is visible to students at either setting.
+ * [bio] is visible to students at either setting. [photoUpdatedAt] says when the student's profile
+ * photo last changed, or is null without one (#453): read the photo with
+ * [ProfilePhotoRepository.readPhoto], also at either setting.
  *
  * The Security Rules let any student read it and associations none, and let its owner write it only
  * as a copy of their `users/{uid}` in the same write, so it is written by [UserProfileRepository],
@@ -48,6 +51,7 @@ data class PublicProfile(
     val username: String? = null,
     val profileVisibility: ProfileVisibility = ProfileVisibility.PRIVATE,
     val bio: String? = null,
+    val photoUpdatedAt: Instant? = null,
 )
 
 /** Outcome of [PublicProfileRepository.getPublicProfile]. */

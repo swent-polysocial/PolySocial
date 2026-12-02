@@ -65,11 +65,11 @@ class FirestoreUserProfileRepository(private val database: () -> FirebaseFiresto
                   if (transaction.get(ref).exists()) false
                   else {
                     transaction.set(ref, profile.toNewDocument())
-                    // A new profile has no username: it is claimed once the profile exists.
+                    // A new profile has no username and no photo: both come once it exists.
                     if (profile.accountType == AccountType.STUDENT)
                         transaction.set(
                             publicDocument(profile.uid),
-                            profile.toPublicProfileDocument(username = null),
+                            profile.toPublicProfileDocument(username = null, photoUpdatedAt = null),
                         )
                     true
                   }
@@ -104,12 +104,15 @@ class FirestoreUserProfileRepository(private val database: () -> FirebaseFiresto
                         ref,
                         edited.toEditableFields() + edited.detailsUpdate(stored),
                     )
-                    // Also writes one a student saved before #229 lacks. The stored username is
-                    // kept: it isn't an editable field.
+                    // Also writes one a student saved before #229 lacks. The stored username and
+                    // photo time are kept: they aren't editable fields.
                     if (stored.getString("accountType") != AccountType.ASSOCIATION.value)
                         transaction.set(
                             publicDocument(profile.uid),
-                            edited.toPublicProfileDocument(stored.get(USERNAME_FIELD) as? String),
+                            edited.toPublicProfileDocument(
+                                stored.get(USERNAME_FIELD) as? String,
+                                stored.readPhotoUpdatedAt(),
+                            ),
                         )
                     true
                   }
@@ -135,7 +138,10 @@ class FirestoreUserProfileRepository(private val database: () -> FirebaseFiresto
                     EnsurePublicProfileResult.NotNeeded
                 transaction.get(publicRef).exists() -> EnsurePublicProfileResult.NotNeeded
                 else -> {
-                  transaction.set(publicRef, profile.toPublicProfileDocument(profile.username))
+                  transaction.set(
+                      publicRef,
+                      profile.toPublicProfileDocument(profile.username, profile.photoUpdatedAt),
+                  )
                   EnsurePublicProfileResult.Created
                 }
               }
@@ -217,6 +223,7 @@ private fun DocumentSnapshot.readUserProfile(): UserProfile? {
       username = get(USERNAME_FIELD) as? String,
       profileVisibility = readProfileVisibility(),
       bio = readBio(),
+      photoUpdatedAt = readPhotoUpdatedAt(),
   )
 }
 

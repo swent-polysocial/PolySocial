@@ -9,10 +9,12 @@
 package com.polysocial.model.user
 
 import com.google.android.gms.tasks.Task
+import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
+import java.time.Instant
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
@@ -120,17 +122,27 @@ class FirestorePublicProfileRepository(private val database: () -> FirebaseFires
 /**
  * The `publicProfiles/{uid}` document of this private profile: exactly the fields the Security
  * Rules require, copied from it, with the interests in the same order as in `users/{uid}`
- * ([orderedInterests]), and [username] when the stored `users/{uid}` names one (#448). The caller
- * passes the stored name, not [UserProfile.username]: only [UsernameRepository] changes it, and the
- * rules refuse a copy that differs. It never holds the email.
+ * ([orderedInterests]), [username] when the stored `users/{uid}` names one (#448), and
+ * [photoUpdatedAt] when it holds one (#453). The caller passes the stored values, not
+ * [UserProfile.username] or [UserProfile.photoUpdatedAt]: only [UsernameRepository] and
+ * [ProfilePhotoRepository] change them, and the rules refuse a copy that differs. It never holds
+ * the email.
  */
-internal fun UserProfile.toPublicProfileDocument(username: String?): Map<String, Any> =
+internal fun UserProfile.toPublicProfileDocument(
+    username: String?,
+    photoUpdatedAt: Instant?,
+): Map<String, Any> =
     mapOf(
         "displayName" to displayName,
         "section" to section,
         "year" to year,
         "interests" to orderedInterests(interests),
-    ) + toProfileDetailsDocument() + listOfNotNull(username?.let { USERNAME_FIELD to it })
+    ) +
+        toProfileDetailsDocument() +
+        listOfNotNull(
+            username?.let { USERNAME_FIELD to it },
+            photoUpdatedAt?.let { PHOTO_UPDATED_AT_FIELD to Timestamp(it) },
+        )
 
 /**
  * What a listener's snapshot says: offline, a document the cache doesn't hold may still exist on
@@ -171,5 +183,6 @@ private fun DocumentSnapshot.readPublicProfile(): PublicProfile? {
       username = get(USERNAME_FIELD) as? String,
       profileVisibility = readProfileVisibility(),
       bio = readBio(),
+      photoUpdatedAt = readPhotoUpdatedAt(),
   )
 }
