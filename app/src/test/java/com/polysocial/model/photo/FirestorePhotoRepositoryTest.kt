@@ -15,6 +15,7 @@ import com.google.firebase.firestore.EventListener
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code.ABORTED
+import com.google.firebase.firestore.FirebaseFirestoreException.Code.DEADLINE_EXCEEDED
 import com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
 import com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAVAILABLE
 import com.google.firebase.firestore.ListenerRegistration
@@ -121,6 +122,12 @@ class FirestorePhotoRepositoryTest {
    * retry's outcome.
    */
   private val lostAnswersOn = mutableSetOf<Int>()
+
+  /**
+   * Which transactions (1 for the first one run) commit on the server, but whose answer then fails
+   * with the given exception, as a commit whose response times out.
+   */
+  private val failAfterCommitOn = mutableMapOf<Int, Exception>()
 
   /** How many transactions have run. */
   private var transactionsRun = 0
@@ -259,8 +266,10 @@ class FirestorePhotoRepositoryTest {
     every { db.runTransaction(any<Transaction.Function<Any>>()) } answers
         {
           val function = firstArg<Transaction.Function<Any>>()
-          if (++transactionsRun in lostAnswersOn) attempt(function)
-          attempt(function)
+          val run = ++transactionsRun
+          if (run in lostAnswersOn) attempt(function)
+          val answer = attempt(function)
+          failAfterCommitOn[run]?.let { Tasks.forException(it) } ?: answer
         }
     // The rules refuse reading a missing photo document.
     every { transaction.get(any()) } answers
@@ -394,6 +403,49 @@ class FirestorePhotoRepositoryTest {
 
     assertEquals(UploadPhotoResult.Uploaded("u1_0"), repository.upload("e1", prepared))
     assertEquals("ready", server.getValue("u1_0")["status"])
+  }
+
+  @Test
+  fun upload_whoseCreateCommitsButTimesOut_goesOnWithItsOwnDocument_neverASecondSlot() = runTest {
+    for (code in listOf(DEADLINE_EXCEEDED, UNAVAILABLE)) {
+      ownPhotosAre()
+      uploads.clear()
+      transactionsRun = 0
+      failAfterCommitOn[1] = failed(code)
+
+      assertEquals(code.name, UploadPhotoResult.Uploaded("u1_0"), repository.upload("e1", prepared))
+
+      assertEquals(code.name, setOf("u1_0"), server.keys)
+      assertEquals("ready", server.getValue("u1_0")["status"])
+      val id = server.getValue("u1_0")["uploadId"] as String
+      assertEquals(listOf("albums/e1/u1_0/$id/thumb.jpg", "albums/e1/u1_0/$id/full.jpg"), uploads)
+    }
+  }
+
+  @Test
+  fun upload_whoseCreateTimesOutWithoutCommitting_fails_withoutFiles() = runTest {
+    commits.addLast(failed(DEADLINE_EXCEEDED))
+
+    assertEquals(UploadPhotoResult.NetworkError, repository.upload("e1", prepared))
+    assertTrue(server.isEmpty())
+    assertTrue(uploads.isEmpty())
+  }
+
+  @Test
+  fun upload_whoseReadyCommitsButTimesOut_isUploaded() = runTest {
+    failAfterCommitOn[2] = failed(DEADLINE_EXCEEDED)
+
+    assertEquals(UploadPhotoResult.Uploaded("u1_0"), repository.upload("e1", prepared))
+    assertEquals("ready", server.getValue("u1_0")["status"])
+  }
+
+  @Test
+  fun upload_whoseReadyTimesOutWithoutCommitting_staysUploading_forARetry() = runTest {
+    commits.addLast(null)
+    commits.addLast(failed(DEADLINE_EXCEEDED))
+
+    assertEquals(UploadPhotoResult.NetworkError, repository.upload("e1", prepared))
+    assertEquals("uploading", server.getValue("u1_0")["status"])
   }
 
   @Test
