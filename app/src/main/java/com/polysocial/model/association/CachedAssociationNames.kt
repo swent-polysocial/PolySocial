@@ -17,10 +17,12 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
@@ -29,13 +31,16 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+private const val REVALIDATION_INTERVAL_MILLIS = 60_000L
+
 /**
- * Shares a publisher listener and restarts it on connectivity changes or fresh server events.
- * Online, the badge and organizer row appear only after the server confirms the identity, so the
- * row can shift content and stays hidden if Firestore is unreachable on a validated connection.
+ * Shares a publisher listener and coalesces event-driven refreshes to one read per minute. An
+ * online refresh retains the last server-confirmed identity while waiting for a new answer. On
+ * first read or reconnect, the row waits for verification, so it can shift content when it appears.
  * Offline, cached identity can supply the badge until an explicit server denial clears it.
  */
 @Singleton
@@ -114,39 +119,54 @@ internal constructor(
   }
 
   @OptIn(ExperimentalCoroutinesApi::class)
-  private fun observeOne(uid: String, revision: Flow<Int>): Flow<EventAssociationIdentity?> = flow {
-    var denied = false
-    fun fallback(online: Boolean, name: String? = null) =
-        when {
-          denied -> EventAssociationIdentity.Unavailable
-          online -> null
-          else -> EventAssociationIdentity.Offline(name)
-        }
-    emitAll(
-        combine(connectivity, revision) { online, _ -> online }
-            .flatMapLatest { online ->
-              associations
-                  .observeAssociation(uid)
-                  .map { observation ->
-                    val name =
-                        (observation.result as? AssociationResult.Found)
-                            ?.association
-                            ?.name
-                            ?.takeUnless(String::isBlank)
-                    when {
-                      observation.fromCache ||
-                          observation.result == AssociationResult.NetworkError ->
-                          fallback(online, name)
-                      name != null ->
-                          EventAssociationIdentity.Verified(name).also { denied = false }
-                      else -> EventAssociationIdentity.Unavailable.also { denied = true }
-                    }
-                  }
-                  .onStart { emit(fallback(online)) }
-            }
-            .distinctUntilChanged()
-    )
-  }
+  private fun observeOne(uid: String, revision: StateFlow<Int>): Flow<EventAssociationIdentity?> =
+      flow {
+        var denied = false
+        emitAll(
+            connectivity
+                .flatMapLatest { online ->
+                  var confirmed: EventAssociationIdentity.Verified? = null
+                  fun fallback(name: String? = null): EventAssociationIdentity? =
+                      when {
+                        denied -> EventAssociationIdentity.Unavailable
+                        online -> confirmed
+                        else -> EventAssociationIdentity.Offline(name)
+                      }
+                  revision
+                      .transform {
+                        emit(Unit)
+                        // StateFlow keeps the latest request while the collector is suspended.
+                        delay(REVALIDATION_INTERVAL_MILLIS)
+                      }
+                      .flatMapLatest {
+                        associations.observeAssociation(uid).map { observation ->
+                          val name =
+                              (observation.result as? AssociationResult.Found)
+                                  ?.association
+                                  ?.name
+                                  ?.takeUnless(String::isBlank)
+                          when {
+                            observation.fromCache ||
+                                observation.result == AssociationResult.NetworkError ->
+                                fallback(name)
+                            name != null ->
+                                EventAssociationIdentity.Verified(name).also {
+                                  denied = false
+                                  confirmed = it
+                                }
+                            else ->
+                                EventAssociationIdentity.Unavailable.also {
+                                  denied = true
+                                  confirmed = null
+                                }
+                          }
+                        }
+                      }
+                      .onStart { emit(fallback()) }
+                }
+                .distinctUntilChanged()
+        )
+      }
 }
 
 /** Binds the shared event association observations. */
