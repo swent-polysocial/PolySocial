@@ -1,11 +1,12 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the entrance code's token and timing, #468);
-// Konstantinos Perdikeas (directed, reviewed and owns it).
+// Konstantinos Perdikeas (directed, reviewed and owns it). Claude (Opus 5.5, Anthropic) (the token
+// moved to the shared newRandomToken, #424).
 package com.polysocial.model.checkin
 
+import com.polysocial.model.firebase.newRandomToken
 import java.security.SecureRandom
 import java.time.Duration
 import java.time.Instant
-import java.util.Base64
 
 /** How often an organizer's phone replaces the entrance code (#374). */
 val ENTRANCE_CODE_ROTATION: Duration = Duration.ofSeconds(60)
@@ -21,9 +22,6 @@ val ENTRANCE_CODE_VALIDITY: Duration = Duration.ofMinutes(2)
  * a student scanning it at the last second, or a device whose clock is a little off, isn't refused.
  */
 val ENTRANCE_CODE_SAFETY_MARGIN: Duration = Duration.ofSeconds(10)
-
-/** The random bytes of a token: 128 bits, too many to guess. */
-private const val TOKEN_BYTES = 16
 
 /**
  * An event's entrance code as stored in `events/{eventId}/checkInCode/current` (#468): the [token]
@@ -44,10 +42,7 @@ fun EntranceCode.isScannable(now: Instant): Boolean =
     now.isBefore(rotatedAt + ENTRANCE_CODE_VALIDITY - ENTRANCE_CODE_SAFETY_MARGIN)
 
 /**
- * A new random token: [TOKEN_BYTES] random bytes as 22 base64url characters without padding, so it
- * passes #337's QR ID check and the rules' `[A-Za-z0-9_-]{22}`.
+ * A new random entrance token, a [newRandomToken] (128 random bits as 22 base64url characters), so
+ * it passes #337's QR ID check and the rules' `[A-Za-z0-9_-]{22}`.
  */
-fun newEntranceToken(random: SecureRandom = SecureRandom()): String =
-    Base64.getUrlEncoder()
-        .withoutPadding()
-        .encodeToString(ByteArray(TOKEN_BYTES).also(random::nextBytes))
+fun newEntranceToken(random: SecureRandom = SecureRandom()): String = newRandomToken(random)
