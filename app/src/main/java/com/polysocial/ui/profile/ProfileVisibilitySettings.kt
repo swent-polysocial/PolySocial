@@ -18,6 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.polysocial.R
 import com.polysocial.model.user.ProfileVisibility
+import com.polysocial.ui.common.screenTextStyle
 import com.polysocial.ui.theme.Border
 import com.polysocial.ui.theme.Ink
 import com.polysocial.ui.theme.Ink2
@@ -43,7 +44,7 @@ internal fun ProfileVisibilitySettings(
   ) {
     Text(
         stringResource(R.string.profile_visibility_title),
-        style = privacyTextStyle(22, 28f, FontWeight.ExtraBold),
+        style = screenTextStyle(22, 28f, FontWeight.ExtraBold),
     )
     when (val form = state) {
       ProfileVisibilityState.Hidden -> Unit
@@ -53,7 +54,7 @@ internal fun ProfileVisibilitySettings(
       is ProfileVisibilityState.Ready -> {
         Text(
             stringResource(R.string.profile_visibility_audience),
-            style = privacyTextStyle(14, 18f),
+            style = screenTextStyle(14, 18f),
             color = Ink2,
         )
         Column(
@@ -94,26 +95,26 @@ internal fun ProfileVisibilitySettings(
     }
     Text(
         stringResource(R.string.profile_visibility_always),
-        style = privacyTextStyle(16, 20f, FontWeight.Bold),
+        style = screenTextStyle(16, 20f, FontWeight.Bold),
     )
     Text(
         stringResource(R.string.profile_visibility_fields),
-        style = privacyTextStyle(14, 18f),
+        style = screenTextStyle(14, 18f),
         color = Ink2,
     )
     Text(
         stringResource(R.string.profile_visibility_email),
-        style = privacyTextStyle(13, 17f),
+        style = screenTextStyle(13, 17f),
         color = Ink2,
     )
     HorizontalDivider(color = Border)
     Text(
         stringResource(R.string.profile_visibility_when_private),
-        style = privacyTextStyle(16, 20f, FontWeight.Bold),
+        style = screenTextStyle(16, 20f, FontWeight.Bold),
     )
     Text(
         stringResource(R.string.profile_visibility_public_friend),
-        style = privacyTextStyle(14, 18f),
+        style = screenTextStyle(14, 18f),
         color = Ink2,
     )
   }
@@ -150,8 +151,8 @@ private fun VisibilityChoice(
         colors = RadioButtonDefaults.colors(selectedColor = Ink, unselectedColor = Ink2),
     )
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-      Text(stringResource(label), style = privacyTextStyle(15, 19f, FontWeight.Bold))
-      Text(stringResource(audience), style = privacyTextStyle(13, 17f), color = Ink2)
+      Text(stringResource(label), style = screenTextStyle(15, 19f, FontWeight.Bold))
+      Text(stringResource(audience), style = screenTextStyle(13, 17f), color = Ink2)
     }
   }
 }
