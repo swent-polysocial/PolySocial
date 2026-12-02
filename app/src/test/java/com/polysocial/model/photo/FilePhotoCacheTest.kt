@@ -71,6 +71,33 @@ class FilePhotoCacheTest {
   }
 
   @Test
+  fun aFolderThatRefusesNewFiles_isReported_andKeepsWhatItHas() = runTest {
+    assertTrue(cache.store(photo("u1_0"), PhotoFile.THUMBNAIL, byteArrayOf(1)))
+    val eventFolder = root.listFiles()!!.single()
+    // A read-only folder: no temporary file can be created in it.
+    eventFolder.setWritable(false)
+    try {
+      assertFalse(cache.store(photo("u1_1"), PhotoFile.THUMBNAIL, byteArrayOf(2)))
+      assertNull(cache.read(photo("u1_1"), PhotoFile.THUMBNAIL))
+      assertArrayEquals(byteArrayOf(1), cache.read(photo("u1_0"), PhotoFile.THUMBNAIL))
+    } finally {
+      eventFolder.setWritable(true)
+    }
+  }
+
+  @Test
+  fun aCachedFileThatCantBeRead_isAMiss() = runTest {
+    cache.store(photo(), PhotoFile.THUMBNAIL, byteArrayOf(1))
+    val file = root.listFiles()!!.single().listFiles()!!.single()
+    file.setReadable(false)
+    try {
+      assertNull(cache.read(photo(), PhotoFile.THUMBNAIL))
+    } finally {
+      file.setReadable(true)
+    }
+  }
+
+  @Test
   fun keepOnly_removesTheEventsPhotosGoneFromTheAlbum_andNoOtherEvents() = runTest {
     val kept = photo("u1_0")
     val gone = photo("u2_0")
