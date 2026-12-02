@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high, map event provenance for #571).
 // Contributors: OpenAI Codex (injectable public-event stream for #50).
 // Contributors: Claude (an association's own upcoming events on its map, #133).
 package com.polysocial.model.map
@@ -14,7 +15,7 @@ import kotlinx.coroutines.flow.map
 
 /** Result of observing the map's events; cached events may arrive while offline. */
 sealed interface MapEventResult {
-  data class Events(val events: List<Event>) : MapEventResult
+  data class Events(val events: List<Event>, val fromCache: Boolean = false) : MapEventResult
 
   data object Error : MapEventResult
 }
@@ -47,7 +48,7 @@ class RepositoryMapEventSource @Inject constructor(private val repository: Event
   override fun observeEvents(): Flow<MapEventResult> =
       repository.getUpcomingPublicEvents().map { result ->
         when (result) {
-          is PublicEventsResult.Events -> MapEventResult.Events(result.events)
+          is PublicEventsResult.Events -> MapEventResult.Events(result.events, result.fromCache)
           PublicEventsResult.Error -> MapEventResult.Error
         }
       }
@@ -67,7 +68,10 @@ constructor(private val repository: EventRepository, private val clock: Clock) :
       repository.getOwnAssociationEvents().map { result ->
         when (result) {
           is OwnEventsResult.Events ->
-              MapEventResult.Events(splitUpcomingAndPast(result.events, clock.instant()).upcoming)
+              MapEventResult.Events(
+                  splitUpcomingAndPast(result.events, clock.instant()).upcoming,
+                  result.fromCache,
+              )
           OwnEventsResult.Error -> MapEventResult.Error
         }
       }

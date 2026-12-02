@@ -344,7 +344,10 @@ constructor(
                 EventsListState.Error
               }
               is PublicEventsResult.Events -> {
-                associationUids.value = result.events.associationOrganizerUids()
+                val publishers = result.events.associationOrganizerUids()
+                if (!result.fromCache)
+                    associationNames.revalidate(publishers intersect associationUids.value)
+                associationUids.value = publishers
                 val events = Loaded(result.events, result.fromCache && !network.isOnline())
                 loaded = events
                 listFor(events, selection(), location())

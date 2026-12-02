@@ -68,12 +68,12 @@ class MapAssociationNamesTest {
   }
 
   @Test
-  fun aNameThatCantBeRead_isLeftOut_andIsNotReadOnEveryUpdate() {
+  fun anUnavailableNameStaysHiddenWhenCachedEventsChange() {
     val fixture = NamesFixture(AssociationResult.NetworkError)
     val vm = viewModel(fixture)
     result.tryEmit(MapEventResult.Events(listOf(party)))
     runPending()
-    result.tryEmit(MapEventResult.Events(listOf(party, concert)))
+    result.tryEmit(MapEventResult.Events(listOf(party, concert), fromCache = true))
     runPending()
 
     assertTrue(vm.uiState.value.associationIdentities.isEmpty())
@@ -146,7 +146,7 @@ class MapAssociationNamesTest {
   }
 
   @Test
-  fun theNames_stayThroughAnErrorAndRetry_withoutBeingReadAgain() {
+  fun retryRevalidatesAnAssociationWhenServerEventsReturn() {
     val fixture = NamesFixture()
     val vm = viewModel(fixture)
     result.tryEmit(MapEventResult.Events(listOf(party)))
@@ -163,6 +163,6 @@ class MapAssociationNamesTest {
 
     assertEquals(MapContentStatus.READY, vm.uiState.value.status)
     assertEquals(verifiedClubIdentities, vm.uiState.value.associationIdentities)
-    assertEquals(listOf(CLUB_UID), fixture.associations.requestedUids)
+    assertEquals(listOf(CLUB_UID, CLUB_UID), fixture.associations.requestedUids)
   }
 }

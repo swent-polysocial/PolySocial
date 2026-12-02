@@ -18,6 +18,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
@@ -32,10 +33,10 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * Shares a Firestore listener per association. An online student needs a readable server identity
- * to see the badge. A cached document only supplies offline display, and a server denial clears
- * even that fallback for the rest of the observation. Connectivity changes restart listeners,
- * including ones Firestore ended after a failure.
+ * Shares a publisher listener and restarts it on connectivity changes or fresh server events.
+ * Online, the badge and organizer row appear only after the server confirms the identity, so the
+ * row can shift content and stays hidden if Firestore is unreachable on a validated connection.
+ * Offline, cached identity can supply the badge until an explicit server denial clears it.
  */
 @Singleton
 class CachedAssociationNames
@@ -60,7 +61,18 @@ internal constructor(
   private val lock = Mutex()
   private var sessionUid: String? = null
   private var sessionScope = scope
-  private val sources = mutableMapOf<String, SharedFlow<EventAssociationIdentity?>>()
+
+  private class Source(
+      val revision: MutableStateFlow<Int>,
+      val identities: SharedFlow<EventAssociationIdentity?>,
+  )
+
+  private val sources = mutableMapOf<String, Source>()
+
+  override suspend fun revalidate(uids: Set<String>) = lock.withLock {
+    if (sessionUid != auth.currentUser()?.uid) return@withLock
+    uids.forEach { uid -> sources[uid]?.revision?.let { it.value++ } }
+  }
 
   override fun observe(uids: Set<String>): Flow<Map<String, EventAssociationIdentity>> = flow {
     val viewer = auth.currentUser()?.uid
@@ -79,13 +91,17 @@ internal constructor(
       uids.map { uid ->
         sources
             .getOrPut(uid) {
-              observeOne(uid)
-                  .shareIn(
-                      sessionScope,
-                      SharingStarted.WhileSubscribed(replayExpirationMillis = 0),
-                      replay = 1,
-                  )
+              val revision = MutableStateFlow(0)
+              val identities =
+                  observeOne(uid, revision)
+                      .shareIn(
+                          sessionScope,
+                          SharingStarted.WhileSubscribed(replayExpirationMillis = 0),
+                          replay = 1,
+                      )
+              Source(revision, identities)
             }
+            .identities
             .map { uid to it }
       }
     }
@@ -98,10 +114,16 @@ internal constructor(
   }
 
   @OptIn(ExperimentalCoroutinesApi::class)
-  private fun observeOne(uid: String): Flow<EventAssociationIdentity?> = flow {
+  private fun observeOne(uid: String, revision: Flow<Int>): Flow<EventAssociationIdentity?> = flow {
     var denied = false
+    fun fallback(online: Boolean, name: String? = null) =
+        when {
+          denied -> EventAssociationIdentity.Unavailable
+          online -> null
+          else -> EventAssociationIdentity.Offline(name)
+        }
     emitAll(
-        connectivity
+        combine(connectivity, revision) { online, _ -> online }
             .flatMapLatest { online ->
               associations
                   .observeAssociation(uid)
@@ -114,22 +136,13 @@ internal constructor(
                     when {
                       observation.fromCache ||
                           observation.result == AssociationResult.NetworkError ->
-                          if (denied) EventAssociationIdentity.Unavailable
-                          else if (online) null else EventAssociationIdentity.Offline(name)
+                          fallback(online, name)
                       name != null ->
                           EventAssociationIdentity.Verified(name).also { denied = false }
                       else -> EventAssociationIdentity.Unavailable.also { denied = true }
                     }
                   }
-                  .onStart {
-                    emit(
-                        when {
-                          denied -> EventAssociationIdentity.Unavailable
-                          online -> null
-                          else -> EventAssociationIdentity.Offline()
-                        }
-                    )
-                  }
+                  .onStart { emit(fallback(online)) }
             }
             .distinctUntilChanged()
     )

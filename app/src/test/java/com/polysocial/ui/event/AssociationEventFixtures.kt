@@ -3,6 +3,7 @@
 package com.polysocial.ui.event
 
 import com.polysocial.model.association.Association
+import com.polysocial.model.association.AssociationRepository
 import com.polysocial.model.association.AssociationResult
 import com.polysocial.model.association.AssociationType
 import com.polysocial.model.association.CachedAssociationNames
@@ -23,7 +24,6 @@ const val CLUB_UID = "club-uid"
 const val CLUB_NAME = "Test Club"
 const val STUDENT_UID = "student-uid"
 
-/** The association [CLUB_UID], named [name]. */
 val verifiedClubIdentities = mapOf(CLUB_UID to EventAssociationIdentity.Verified(CLUB_NAME))
 
 fun club(name: String = CLUB_NAME) =
@@ -56,13 +56,16 @@ fun studentEvent(event: Event) =
  * The association repository answering [CLUB_UID] with [club], and the shared names read through
  * it, for a signed-in student: the real cache, so the tests also check each name is read once.
  */
-class NamesFixture(answer: AssociationResult = AssociationResult.Found(club())) {
+class NamesFixture(
+    answer: AssociationResult = AssociationResult.Found(club()),
+    observeWith: (FakeAssociationRepository) -> AssociationRepository = { it },
+) {
   val associations = FakeAssociationRepository(answer)
   val auth = FakeAuthRepository(AuthUser("viewer-uid", "test.viewer@epfl.ch", true))
   val network = FakeNetworkMonitor()
   val names =
       CachedAssociationNames(
-          associations,
+          observeWith(associations),
           auth,
           network,
           CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),

@@ -410,7 +410,10 @@ open class MapViewModel(
                   mutableState.update { it.copy(status = MapContentStatus.ERROR) }
               is MapEventResult.Events -> {
                 val events = mapEvents(result.events, keepPrivate = source.ownEvents)
-                associationUids.value = events.associationOrganizerUids()
+                val publishers = events.associationOrganizerUids()
+                if (!result.fromCache)
+                    associationNames.revalidate(publishers intersect associationUids.value)
+                associationUids.value = publishers
                 loadedEvents = events
                 showMatching(freshEvents = true)
               }
