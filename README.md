@@ -271,6 +271,8 @@ For check-ins (#467), deploy **the rules right after the merge**, before anyone 
 
 For the album (#423), deploy **both rule files right after the merge**: the Firestore rules (they add `events/{eventId}/photos`), then the Storage rules. No app uses them yet (#424 builds the data layer), so the order between the two doesn't matter, but both must be live before an app built with #424 is distributed. Deploy the indexes too: they add the TTL policy on `photos.expiresAt`, which deletes each photo document 30 days after its event's check-in window, and with it, through #425's `deletePhotoFiles`, its files. Without it, expired photos are never deleted.
 
+For the profile photo (#453), deploy **`deleteAccount` first, then the Storage rules and the Firestore rules**, right after the merge, once the bucket exists (above). With the Storage rules live, a student can upload a photo, and an older `deleteAccount` would leave it behind when they delete their account. The Firestore rules must be live before an app that writes `photoUpdatedAt` is distributed: the older ones refuse a public profile that holds it.
+
 `<project-id>` is the `project_id` in your `app/google-services.json`. Functions deploy as described in [Cloud Functions](#cloud-functions). A new index takes a few minutes to build (Firebase console → Firestore → Indexes); until it's ready, the query that needs it fails. The local emulator doesn't need indexes.
 
 ## Backfilling allowedSections
