@@ -145,16 +145,17 @@ interface UserProfileRepository {
    * [UserProfile.year], [UserProfile.interests], [UserProfile.profileVisibility] and
    * [UserProfile.bio]) in the existing `users/{profile.uid}`. Pass the originally displayed
    * [original] to update only the fields changed since loading it, preserving concurrent changes to
-   * the others in the transaction. Without it, pass the complete edited profile, starting from
-   * [getProfile]. The other fields never change after creation, except the username, which only
-   * [UsernameRepository.setUsername] changes: the stored one is kept. Unless the stored profile is
-   * an association's, the public profile is saved with the same values and the stored username in
-   * the same write, and created if it is missing (a profile saved before #229). Offline, nothing is
-   * queued and [UpdateProfileResult.NetworkError] is returned.
+   * the others in the transaction. A caller deliberately replacing all editable fields must
+   * explicitly pass null and a profile from [getProfile]. The other fields never change after
+   * creation, except the username, which only [UsernameRepository.setUsername] changes: the stored
+   * one is kept. Unless the stored profile is an association's, the public profile is saved with
+   * the same values and the stored username in the same write, and created if it is missing (a
+   * profile saved before #229). Offline, nothing is queued and [UpdateProfileResult.NetworkError]
+   * is returned.
    */
   suspend fun updateProfile(
       profile: UserProfile,
-      original: UserProfile? = null,
+      original: UserProfile?,
   ): UpdateProfileResult
 
   /**

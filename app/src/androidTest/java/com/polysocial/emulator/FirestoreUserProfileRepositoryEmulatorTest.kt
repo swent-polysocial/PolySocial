@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (explicit original profile in edit tests, #449).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; #446 emulator regression under
 // Lucas Pinto Ricardo’s supervision and approval).
 // Contributors: Claude (profile repository tests against the Firestore emulator, #119; offline,
@@ -140,7 +141,7 @@ class FirestoreUserProfileRepositoryEmulatorTest {
   fun updateProfile_withoutAProfile_returnsNotFoundAndCreatesNothing() = runBlocking {
     val profile = signInStudent()
 
-    assertEquals(UpdateProfileResult.NotFound, repository.updateProfile(profile))
+    assertEquals(UpdateProfileResult.NotFound, repository.updateProfile(profile, profile))
     assertEquals(ProfileResult.NotFound, repository.getProfile(profile.uid))
   }
 
@@ -159,7 +160,8 @@ class FirestoreUserProfileRepositoryEmulatorTest {
                 email = "changed.email@epfl.ch",
                 accountType = AccountType.ASSOCIATION,
                 isAssociationVerified = true,
-            )
+            ),
+            profile,
         )
 
     assertEquals(UpdateProfileResult.Updated, result)
@@ -176,7 +178,10 @@ class FirestoreUserProfileRepositoryEmulatorTest {
     assertEquals(CreateProfileResult.Created, repository.createProfile(original))
     val visible = original.copy(profileVisibility = ProfileVisibility.PUBLIC, bio = "Test bio")
     for (edited in listOf(visible, original)) {
-      assertEquals(UpdateProfileResult.Updated, repository.updateProfile(edited))
+      assertEquals(
+          UpdateProfileResult.Updated,
+          repository.updateProfile(edited, storedProfile(original.uid)),
+      )
       val privateProfile = storedProfile(original.uid)
       val publicResult = publicProfiles.getPublicProfile(original.uid)
       assertTrue(
@@ -196,7 +201,8 @@ class FirestoreUserProfileRepositoryEmulatorTest {
     val profile = signInStudent()
     repository.createProfile(profile)
 
-    val result = offline(profile.uid) { repository.updateProfile(profile.copy(year = "MA1")) }
+    val result =
+        offline(profile.uid) { repository.updateProfile(profile.copy(year = "MA1"), profile) }
 
     assertEquals(UpdateProfileResult.NetworkError, result)
     assertEquals("BA3", storedProfile(profile.uid).year)
@@ -277,7 +283,10 @@ class FirestoreUserProfileRepositoryEmulatorTest {
     // An edit of an editable field is accepted, so the denial comes from the flag. It goes through
     // the repository, as the app's edits do: the rules refuse a year change that leaves the public
     // profile behind (#229 review).
-    assertEquals(UpdateProfileResult.Updated, repository.updateProfile(profile.copy(year = "MA1")))
+    assertEquals(
+        UpdateProfileResult.Updated,
+        repository.updateProfile(profile.copy(year = "MA1"), profile),
+    )
     assertEquals("MA1", storedProfile(profile.uid).year)
   }
 

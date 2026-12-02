@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (explicit original profile in edit tests, #449).
 // Contributors: Claude (Opus 5.5, Anthropic) (username repository tests against the rules, #448).
 package com.polysocial.emulator
 
@@ -101,7 +102,7 @@ class FirestoreUsernameRepositoryEmulatorTest {
     // The caller's profile was read before the name was claimed: its username is null.
     assertEquals(
         UpdateProfileResult.Updated,
-        timed { profiles.updateProfile(profile.copy(displayName = "New Name")) },
+        timed { profiles.updateProfile(profile.copy(displayName = "New Name"), profile) },
     )
 
     assertEquals("franek", storedUsername(profile.uid))

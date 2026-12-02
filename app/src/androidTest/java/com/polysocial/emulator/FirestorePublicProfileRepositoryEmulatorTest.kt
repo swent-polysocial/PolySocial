@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (explicit original profile in edit tests, #449).
 // Contributors: Claude (public profile tests against the Firestore emulator, #229; interests,
 // #230; the missing public profile repaired at app start, test-first, #291).
 package com.polysocial.emulator
@@ -84,7 +85,7 @@ class FirestorePublicProfileRepositoryEmulatorTest {
 
     assertEquals(
         UpdateProfileResult.Updated,
-        profiles.updateProfile(student.copy(interests = setOf("cinema"))),
+        profiles.updateProfile(student.copy(interests = setOf("cinema")), student),
     )
 
     assertEquals(
@@ -102,7 +103,8 @@ class FirestorePublicProfileRepositoryEmulatorTest {
     assertEquals(
         UpdateProfileResult.Updated,
         profiles.updateProfile(
-            student.copy(displayName = "New Name", section = "SC", year = "MA1")
+            student.copy(displayName = "New Name", section = "SC", year = "MA1"),
+            student,
         ),
     )
 
@@ -162,7 +164,7 @@ class FirestorePublicProfileRepositoryEmulatorTest {
     val uid = legacy.uid
     assertEquals(PublicProfileResult.NotFound, publicProfiles.getPublicProfile(uid))
 
-    assertEquals(UpdateProfileResult.Updated, profiles.updateProfile(legacy))
+    assertEquals(UpdateProfileResult.Updated, profiles.updateProfile(legacy, legacy))
 
     assertEquals(
         PublicProfileResult.Found(PublicProfile(uid, "First Student", "IN", "BA3")),
@@ -245,7 +247,7 @@ class FirestorePublicProfileRepositoryEmulatorTest {
     val student = studentWithProfile(FIRST_EMAIL, "First Student")
     assertEquals(
         UpdateProfileResult.Updated,
-        profiles.updateProfile(student.copy(interests = setOf("tech"))),
+        profiles.updateProfile(student.copy(interests = setOf("tech")), student),
     )
 
     assertEquals(EnsurePublicProfileResult.NotNeeded, profiles.ensurePublicProfile(student.uid))

@@ -515,7 +515,7 @@ class FirestoreUserProfileRepositoryTest {
     every { transaction.set(publicRef, capture(public)) } returns transaction
     val edited = profile.copy(displayName = "New Name", username = "other")
 
-    assertEquals(UpdateProfileResult.Updated, repository.updateProfile(edited))
+    assertEquals(UpdateProfileResult.Updated, repository.updateProfile(edited, profile))
 
     assertFalse("username" in private.captured)
     assertEquals(publicFieldsOf(edited) + ("username" to "franek"), public.captured)
@@ -525,7 +525,7 @@ class FirestoreUserProfileRepositoryTest {
   fun updateProfile_withoutAStoredUsername_writesNoneToThePublicCopy() = runTest {
     transactionsSee(snapshot(storedFields))
 
-    repository.updateProfile(profile.copy(username = "franek"))
+    repository.updateProfile(profile.copy(username = "franek"), profile)
 
     verify(exactly = 1) { transaction.set(publicRef, publicFieldsOf(profile)) }
   }
@@ -537,7 +537,7 @@ class FirestoreUserProfileRepositoryTest {
     every { transaction.set(publicRef, capture(written)) } returns transaction
     val edited = profile.copy(displayName = "New Name", section = "SC", year = "MA1")
 
-    assertEquals(UpdateProfileResult.Updated, repository.updateProfile(edited))
+    assertEquals(UpdateProfileResult.Updated, repository.updateProfile(edited, profile))
 
     verify(exactly = 1) { db.runTransaction(any<Transaction.Function<Boolean>>()) }
     assertEquals(publicFieldsOf(edited), written.captured)
@@ -547,7 +547,7 @@ class FirestoreUserProfileRepositoryTest {
   fun updateProfile_aStoredProfileWithoutAnAccountType_isAStudents() = runTest {
     transactionsSee(snapshot(storedFields - "accountType"))
 
-    repository.updateProfile(profile)
+    repository.updateProfile(profile, null)
 
     verify(exactly = 1) { transaction.set(publicRef, publicFieldsOf(profile)) }
   }
@@ -557,7 +557,7 @@ class FirestoreUserProfileRepositoryTest {
     // The stored account type decides, not the one in the profile passed in.
     transactionsSee(snapshot(storedFields + ("accountType" to "association")))
 
-    assertEquals(UpdateProfileResult.Updated, repository.updateProfile(profile))
+    assertEquals(UpdateProfileResult.Updated, repository.updateProfile(profile, null))
 
     verify(exactly = 1) { transaction.update(ref, any<Map<String, Any>>()) }
     verify(exactly = 0) { transaction.set(publicRef, any()) }
@@ -569,14 +569,14 @@ class FirestoreUserProfileRepositoryTest {
     val edited = profile.copy(profileVisibility = ProfileVisibility.PUBLIC, bio = "Test bio")
     transactionsSee(snapshot(storedFields))
 
-    assertEquals(UpdateProfileResult.Updated, repository.updateProfile(edited))
+    assertEquals(UpdateProfileResult.Updated, repository.updateProfile(edited, profile))
     verify(exactly = 1) {
       transaction.update(ref, publicFieldsOf(profile) + details)
       transaction.set(publicRef, publicFieldsOf(profile) + details)
     }
 
     transactionsSee(snapshot(storedFields + details))
-    assertEquals(UpdateProfileResult.Updated, repository.updateProfile(profile))
+    assertEquals(UpdateProfileResult.Updated, repository.updateProfile(profile, edited))
     verify(exactly = 1) {
       transaction.update(ref, publicFieldsOf(profile) + details.mapValues { FieldValue.delete() })
       transaction.set(publicRef, publicFieldsOf(profile))
@@ -588,7 +588,7 @@ class FirestoreUserProfileRepositoryTest {
     for (bio in listOf("", "🌱".repeat(76))) {
       val edited = profile.copy(bio = bio)
       assertEquals(CreateProfileResult.UnexpectedError, repository.createProfile(edited))
-      assertEquals(UpdateProfileResult.UnexpectedError, repository.updateProfile(edited))
+      assertEquals(UpdateProfileResult.UnexpectedError, repository.updateProfile(edited, profile))
     }
     verify(exactly = 0) { db.runTransaction(any<Transaction.Function<Boolean>>()) }
   }
@@ -601,7 +601,8 @@ class FirestoreUserProfileRepositoryTest {
 
     val result =
         repository.updateProfile(
-            profile.copy(displayName = "New Name", section = "SC", year = "MA1")
+            profile.copy(displayName = "New Name", section = "SC", year = "MA1"),
+            profile,
         )
 
     assertEquals(UpdateProfileResult.Updated, result)
@@ -625,7 +626,7 @@ class FirestoreUserProfileRepositoryTest {
     every { transaction.set(publicRef, capture(public)) } returns transaction
     val edited = profile.copy(interests = setOf("cinema", "games"))
 
-    assertEquals(UpdateProfileResult.Updated, repository.updateProfile(edited))
+    assertEquals(UpdateProfileResult.Updated, repository.updateProfile(edited, profile))
 
     assertEquals(listOf("cinema", "games"), private.captured["interests"])
     assertEquals(publicFieldsOf(edited), public.captured)
@@ -640,7 +641,8 @@ class FirestoreUserProfileRepositoryTest {
     every { transaction.set(publicRef, capture(public)) } returns transaction
 
     repository.updateProfile(
-        profile.copy(interests = linkedSetOf("volunteering", "chess", "sports"))
+        profile.copy(interests = linkedSetOf("volunteering", "chess", "sports")),
+        profile,
     )
 
     // The rules compare the two lists with == and refuse unknown codes.
@@ -653,7 +655,7 @@ class FirestoreUserProfileRepositoryTest {
   fun updateProfile_missingProfile_returnsNotFoundAndWritesNothing() = runTest {
     transactionsSee(snapshot(null))
 
-    assertEquals(UpdateProfileResult.NotFound, repository.updateProfile(profile))
+    assertEquals(UpdateProfileResult.NotFound, repository.updateProfile(profile, profile))
 
     verify(exactly = 0) { transaction.update(any(), any<Map<String, Any>>()) }
     verify(exactly = 0) { transaction.set(any(), any()) }
@@ -663,14 +665,14 @@ class FirestoreUserProfileRepositoryTest {
   fun updateProfile_offline_returnsNetworkError() = runTest {
     transactionsFail(offline())
 
-    assertEquals(UpdateProfileResult.NetworkError, repository.updateProfile(profile))
+    assertEquals(UpdateProfileResult.NetworkError, repository.updateProfile(profile, profile))
   }
 
   @Test
   fun updateProfile_deniedByTheRules_returnsUnexpectedError() = runTest {
     transactionsFail(denied())
 
-    assertEquals(UpdateProfileResult.UnexpectedError, repository.updateProfile(profile))
+    assertEquals(UpdateProfileResult.UnexpectedError, repository.updateProfile(profile, profile))
   }
 
   // ---- Failures that are not FirebaseExceptions ----
@@ -693,7 +695,7 @@ class FirestoreUserProfileRepositoryTest {
   fun updateProfile_cancelledTask_returnsUnexpectedError() = runTest {
     every { db.runTransaction(any<Transaction.Function<Boolean>>()) } returns Tasks.forCanceled()
 
-    assertEquals(UpdateProfileResult.UnexpectedError, repository.updateProfile(profile))
+    assertEquals(UpdateProfileResult.UnexpectedError, repository.updateProfile(profile, profile))
   }
 
   @Test
@@ -787,7 +789,7 @@ class FirestoreUserProfileRepositoryTest {
   fun updateProfile_unexpectedFailureOfTheTask_returnsUnexpectedError() = runTest {
     transactionsFail(IllegalArgumentException("not a valid document"))
 
-    assertEquals(UpdateProfileResult.UnexpectedError, repository.updateProfile(profile))
+    assertEquals(UpdateProfileResult.UnexpectedError, repository.updateProfile(profile, profile))
   }
 
   @Test
@@ -811,7 +813,9 @@ class FirestoreUserProfileRepositoryTest {
         TaskCompletionSource<Boolean>().task
     var result: UpdateProfileResult? = null
     val call =
-        launch(start = CoroutineStart.UNDISPATCHED) { result = repository.updateProfile(profile) }
+        launch(start = CoroutineStart.UNDISPATCHED) {
+          result = repository.updateProfile(profile, profile)
+        }
 
     call.cancel()
     call.join()
