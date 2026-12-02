@@ -57,9 +57,10 @@ cache or server data.
 
 Public events published while an association was approved stay visible after
 revocation. Events, Map and detail hide the badge if the server cannot supply
-the identity. An open listener may keep the previous badge until reconnect,
-a fresh Events or Map server snapshot, or a new publisher subscription. The
-badge grants no access. A never-approved association cannot publish an
+the identity. Reconnecting or starting a publisher listener checks immediately.
+Fresh Events or Map server snapshots coalesce to one refresh per publisher per
+minute. During that refresh the previous server-confirmed badge stays visible
+until the new answer. The badge grants no access. A never-approved association cannot publish an
 association event. Removing or changing a published event is a separate action.
 
 Rejected and duplicate accounts retain verified email addresses, so the

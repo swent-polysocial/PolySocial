@@ -1,4 +1,4 @@
-// Contributors: OpenAI Codex (GPT-6.2 Sol, high, map event provenance for #571).
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high, map event provenance for #386).
 // Contributors: OpenAI Codex (injectable public-event stream for #50).
 // Contributors: Claude (an association's own upcoming events on its map, #133).
 package com.polysocial.model.map

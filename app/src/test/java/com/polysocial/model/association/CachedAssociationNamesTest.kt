@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -98,6 +99,63 @@ class CachedAssociationNamesTest {
   }
 
   @Test
+  fun revalidationKeepsTheLastVerifiedIdentityWhileWaitingForTheServer() = runTest {
+    var reads = 0
+    val reply = CompletableDeferred<AssociationResult>()
+    val repo =
+        object : AssociationRepository by associations {
+          override fun observeAssociation(uid: String) = flow {
+            if (++reads == 1) {
+              emit(AssociationObservation(found))
+            } else {
+              emit(AssociationObservation(found, fromCache = true))
+              emit(AssociationObservation(reply.await()))
+            }
+          }
+        }
+    val names = names(repo)
+    val answers = collect(names, "club1")
+    val verified = mapOf("club1" to EventAssociationIdentity.Verified(club.name))
+    assertEquals(verified, answers.last())
+    advanceTimeBy(60_000)
+    runCurrent()
+    val initialCount = answers.size
+
+    names.revalidate(setOf("club1"))
+    runCurrent()
+    assertEquals(2, reads)
+    assertEquals(verified, answers.last())
+
+    reply.complete(found)
+    runCurrent()
+    assertEquals(verified, answers.last())
+    assertTrue(answers.drop(initialCount).all { it == verified })
+  }
+
+  @Test
+  fun repeatedRequestsFromTwoScreensAreCoalescedPerPublisher() = runTest {
+    val names = names()
+    collect(names, "club1")
+    collect(names, "club1", "club2")
+    assertEquals(listOf("club1", "club2"), associations.requestedUids)
+
+    repeat(5) {
+      names.revalidate(setOf("club1", "unobserved"))
+      names.revalidate(setOf("club1"))
+      advanceTimeBy(10_000)
+      assertEquals(listOf("club1", "club2"), associations.requestedUids)
+    }
+
+    advanceTimeBy(10_000)
+    runCurrent()
+    assertEquals(listOf("club1", "club2", "club1"), associations.requestedUids)
+
+    advanceTimeBy(120_000)
+    runCurrent()
+    assertEquals(listOf("club1", "club2", "club1"), associations.requestedUids)
+  }
+
+  @Test
   fun offlineUsesTheCachedNameWhenAvailableAndTheEventFlagOtherwise() = runTest {
     network.online = false
     associations.publishAssociation(found, fromCache = true)
@@ -149,6 +207,11 @@ class CachedAssociationNamesTest {
     val old = collect(names, "club1")
     assertEquals(EventAssociationIdentity.Verified(club.name), old.last()["club1"])
     auth.user = user.copy(uid = "student2")
+    names.revalidate(setOf("club1"))
+    advanceTimeBy(60_000)
+    runCurrent()
+    assertEquals(listOf("club1"), associations.requestedUids)
+
     associations.getAssociationResult = AssociationResult.Found(club.copy(name = "New Name"))
     runCurrent()
     assertTrue(old.last().isEmpty())
