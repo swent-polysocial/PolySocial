@@ -1,4 +1,3 @@
-// Contributors: OpenAI Codex (explicit student audience dependencies, #449).
 // Contributors: Claude (Opus 5.5, Anthropic) drafted the Delete account sheet tests, #207; Mohamed
 // Khellaf (reviewed and revised).
 // Contributors: Claude (Opus 5.5, Anthropic) covered signing out before confirming, #296.
@@ -40,7 +39,6 @@ import com.polysocial.model.firebase.SessionCache
 import com.polysocial.model.network.NetworkMonitor
 import com.polysocial.model.privacy.PrivacyContactLauncher
 import com.polysocial.model.reminder.FakeReminderScheduler
-import com.polysocial.model.user.FakeUserProfileRepository
 import com.polysocial.resources.C
 import com.polysocial.ui.theme.PolySocialTheme
 import kotlinx.coroutines.CompletableDeferred
@@ -97,8 +95,6 @@ class DeleteAccountSheetTest {
               drafts++
               true
             },
-            auth = FakeAuthRepository(),
-            profiles = FakeUserProfileRepository(),
         )
     rule.setContent {
       PolySocialTheme {

@@ -1,4 +1,5 @@
-// Contributors: OpenAI Codex (updated profile privacy notice tests, #449).
+// Contributors: OpenAI Codex (updated profile privacy notice tests, #449); Claude (Opus 5.5,
+// Anthropic) (the audience tests use the student-only ViewModel after review, #449).
 // Contributors: OpenAI Codex (privacy navigation, unavailable actions, font scaling and render QA,
 // #103; privacy and confirmed logout integration after rebase).
 // Contributors: OpenAI Codex (group/chat notice availability and scrolling regressions, #241).
@@ -114,7 +115,7 @@ class PrivacyScreenTest {
     val auth = FakeAuthRepository(AuthUser(profile.uid, profile.email, isEmailVerified = true))
     val profiles = FakeUserProfileRepository(ProfileResult.Found(profile))
     profiles.updateProfileResult = UpdateProfileResult.NetworkError
-    val viewModel = PrivacyViewModel("", PrivacyContactLauncher { _, _ -> false }, auth, profiles)
+    val viewModel = ProfileVisibilityViewModel(auth, profiles)
     showVisibility(viewModel)
     rule.waitForIdle()
     val private = rule.onNodeWithTag(ProfileVisibilityTags.PRIVATE)
@@ -138,7 +139,7 @@ class PrivacyScreenTest {
   fun visibilityLoadFailureOffersRetryWithoutClaimingTheDefaultIsSaved() {
     val auth = FakeAuthRepository(AuthUser(profile.uid, profile.email, isEmailVerified = true))
     val profiles = FakeUserProfileRepository(ProfileResult.NetworkError)
-    val viewModel = PrivacyViewModel("", PrivacyContactLauncher { _, _ -> false }, auth, profiles)
+    val viewModel = ProfileVisibilityViewModel(auth, profiles)
     showVisibility(viewModel)
     rule.waitForIdle()
     rule.onNodeWithTag(ProfileVisibilityTags.PRIVATE).assertDoesNotExist()
@@ -160,7 +161,7 @@ class PrivacyScreenTest {
             ProfileResult.Found(profile.copy(profileVisibility = ProfileVisibility.PUBLIC))
         )
     profiles.updateProfileResult = UpdateProfileResult.UnexpectedError
-    val viewModel = PrivacyViewModel("", PrivacyContactLauncher { _, _ -> false }, auth, profiles)
+    val viewModel = ProfileVisibilityViewModel(auth, profiles)
     showVisibility(viewModel)
     rule.waitForIdle()
     val private = rule.onNodeWithTag(ProfileVisibilityTags.PRIVATE)
@@ -182,19 +183,19 @@ class PrivacyScreenTest {
     rule.onNodeWithTag(ProfileVisibilityTags.ERROR).assertDoesNotExist()
   }
 
-  private fun showVisibility(viewModel: PrivacyViewModel) {
-    viewModel.enableVisibility(true)
+  private fun showVisibility(viewModel: ProfileVisibilityViewModel) {
     rule.activity.setContent {
-      val state by viewModel.uiState.collectAsState()
+      val visibility by viewModel.uiState.collectAsState()
       PolySocialTheme {
         PrivacyScreen(
-            state,
+            PrivacyUiState(),
             {},
             {},
             {},
             {},
             {},
-            onVisibilityRetry = viewModel::retryVisibility,
+            visibility = visibility,
+            onVisibilityRetry = viewModel::retry,
             onVisibilityChoice = viewModel::setVisibility,
         )
       }
@@ -693,8 +694,6 @@ class PrivacyScreenTest {
               draft = to to subject
               true
             },
-            auth = FakeAuthRepository(),
-            profiles = FakeUserProfileRepository(),
         )
     rule.activity.setContent { PolySocialTheme { FullPrivacyNoticeRoute({}, model) } }
     rule.onNodeWithTag(C.Tag.privacy_contact).performScrollTo().performClick()
@@ -718,8 +717,6 @@ class PrivacyScreenTest {
               attempts++
               canOpen
             },
-            auth = FakeAuthRepository(),
-            profiles = FakeUserProfileRepository(),
         )
     rule.activity.setContent { PolySocialTheme { FullPrivacyNoticeRoute({}, model) } }
     rule.onNodeWithTag(C.Tag.privacy_contact).performScrollTo().performClick()
@@ -744,8 +741,6 @@ class PrivacyScreenTest {
               opened++
               false
             },
-            auth = FakeAuthRepository(),
-            profiles = FakeUserProfileRepository(),
         )
     rule.activity.setContent {
       PolySocialTheme {
@@ -763,20 +758,8 @@ class PrivacyScreenTest {
 
   @Test
   fun replacingTheViewModelClearsOldFeedbackAndUsesTheNewActions() {
-    val first =
-        PrivacyViewModel(
-            "",
-            PrivacyContactLauncher { _, _ -> false },
-            auth = FakeAuthRepository(),
-            profiles = FakeUserProfileRepository(),
-        )
-    val second =
-        PrivacyViewModel(
-            "",
-            PrivacyContactLauncher { _, _ -> false },
-            auth = FakeAuthRepository(),
-            profiles = FakeUserProfileRepository(),
-        )
+    val first = PrivacyViewModel("", PrivacyContactLauncher { _, _ -> false })
+    val second = PrivacyViewModel("", PrivacyContactLauncher { _, _ -> false })
     first.onUnavailableAction()
     second.onUnavailableAction()
     val current = mutableStateOf(first)
