@@ -1,0 +1,625 @@
+// Contributors: Claude (Opus 5.5, Anthropic) (the album repository's unit tests, #424);
+// Konstantinos
+// Perdikeas (directed, reviewed and owns it).
+package com.polysocial.model.photo
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.Tasks
+import com.google.firebase.FirebaseException
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.CollectionReference
+import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.EventListener
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.FirebaseFirestoreException.Code.ABORTED
+import com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
+import com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAVAILABLE
+import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.MetadataChanges
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.QueryDocumentSnapshot
+import com.google.firebase.firestore.QuerySnapshot
+import com.google.firebase.firestore.SnapshotMetadata
+import com.google.firebase.firestore.Source
+import com.google.firebase.firestore.Transaction
+import com.google.firebase.storage.FirebaseStorage
+import com.google.firebase.storage.StorageException
+import com.google.firebase.storage.StorageReference
+import com.google.firebase.storage.UploadTask
+import com.polysocial.model.auth.AuthUser
+import com.polysocial.model.auth.FakeAuthRepository
+import com.polysocial.model.checkin.checkInWindow
+import com.polysocial.model.event.EVENTS_COLLECTION
+import com.polysocial.model.event.toFirestoreMap
+import com.polysocial.model.event.validEvent
+import com.polysocial.model.network.NetworkMonitor
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.slot
+import io.mockk.verify
+import io.mockk.verifyOrder
+import java.io.IOException
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneOffset
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Unit tests of [FirestorePhotoRepository] with a mocked Firestore and Storage: the order of its
+ * checks and writes, and how each failure is classified. The emulator tests run it against the
+ * rules.
+ */
+@RunWith(AndroidJUnit4::class)
+class FirestorePhotoRepositoryTest {
+  private val now = Instant.parse("2026-12-02T18:00:00Z")
+  private val start = Instant.parse("2026-12-02T17:50:00.123456Z")
+  private val event = validEvent(startTime = start, endTime = start + Duration.ofHours(1))
+  private val expiresAt = checkInWindow(event).expiresAt
+  private val uploadId = "AbCdEfGhIjKlMnOpQr_-09"
+  private val prepared = PreparedPhoto(byteArrayOf(1, 2, 3), byteArrayOf(4))
+
+  private val db = mockk<FirebaseFirestore>()
+  private val eventDocument = mockk<DocumentReference>()
+  private val photos = mockk<CollectionReference>()
+  private val ownQuery = mockk<Query>()
+  private val readyQuery = mockk<Query>()
+  private val transaction = mockk<Transaction>(relaxed = true)
+  private val documents = mutableMapOf<String, DocumentReference>()
+
+  private val storage = mockk<FirebaseStorage>()
+  private val root = mockk<StorageReference>()
+  private val files = mutableMapOf<String, StorageReference>()
+
+  /** The paths uploaded, in order. */
+  private val uploads = mutableListOf<String>()
+
+  /** What the next uploads fail with, in order: null succeeds. */
+  private val uploadFailures = ArrayDeque<Exception?>()
+
+  /** How the next transactions' commits end, in order: null commits, an exception fails it. */
+  private val commits = ArrayDeque<Exception?>()
+
+  /** What the next reads of the student's own photos answer, in order; the last one repeats. */
+  private val ownAnswers = ArrayDeque<Task<QuerySnapshot>>()
+
+  private val auth = FakeAuthRepository(AuthUser("u1", "u1@epfl.ch", true))
+  private var online = true
+  private val network =
+      object : NetworkMonitor {
+        override fun isOnline() = online
+      }
+  private val clock = Clock.fixed(now, ZoneOffset.UTC)
+
+  private val repository = FirestorePhotoRepository({ db }, { storage }, auth, network, clock)
+
+  private fun failed(code: FirebaseFirestoreException.Code) =
+      FirebaseFirestoreException("failed", code)
+
+  private fun storageError(code: Int, cause: Throwable? = null) =
+      StorageException.fromExceptionAndHttpCode(cause, code)!!
+
+  private fun stored(
+      id: String,
+      status: String = "ready",
+      uploader: String = id.substringBeforeLast('_'),
+      upload: String = uploadId,
+  ) =
+      mockk<QueryDocumentSnapshot>().also {
+        every { it.id } returns id
+        every { it.data } returns
+            mapOf(
+                "uploaderId" to uploader,
+                "uploadId" to upload,
+                "createdAt" to Timestamp(now.epochSecond - 60, 0),
+                "status" to status,
+                "expiresAt" to Timestamp(expiresAt.epochSecond, expiresAt.nano),
+            )
+      }
+
+  private fun answer(vararg docs: QueryDocumentSnapshot, fromCache: Boolean = false) =
+      mockk<QuerySnapshot>().also {
+        every { it.documents } returns docs.toList()
+        every { it.metadata } returns
+            mockk<SnapshotMetadata>().also { m -> every { m.isFromCache } returns fromCache }
+      }
+
+  private fun ownPhotosAre(vararg docs: QueryDocumentSnapshot) {
+    ownAnswers.clear()
+    ownAnswers.addLast(Tasks.forResult(answer(*docs)))
+  }
+
+  private fun uploadTask(failure: Exception?) =
+      mockk<UploadTask>().also {
+        every { it.isComplete } returns true
+        every { it.exception } returns failure
+        every { it.isCanceled } returns false
+        every { it.result } returns mockk()
+      }
+
+  @Before
+  fun stubFirebase() {
+    val events = mockk<CollectionReference>()
+    every { db.collection(EVENTS_COLLECTION) } returns events
+    every { events.document("e1") } returns eventDocument
+    every { eventDocument.collection(PHOTOS_COLLECTION) } returns photos
+    every { photos.document(any()) } answers { documents.getOrPut(firstArg()) { mockk() } }
+    every { photos.whereEqualTo("uploaderId", "u1") } returns ownQuery
+    every { photos.whereEqualTo("status", "ready") } returns readyQuery
+    every { ownQuery.get(Source.SERVER) } answers
+        {
+          if (ownAnswers.size > 1) ownAnswers.removeFirst() else ownAnswers.first()
+        }
+    ownPhotosAre()
+    eventIs(event.toFirestoreMap())
+    every { db.runTransaction(any<Transaction.Function<Any>>()) } answers
+        {
+          val result = firstArg<Transaction.Function<Any>>().apply(transaction)
+          commits.removeFirstOrNull()?.let { Tasks.forException(it) } ?: Tasks.forResult(result)
+        }
+
+    every { storage.reference } returns root
+    every { root.child(any()) } answers
+        {
+          val path = firstArg<String>()
+          files.getOrPut(path) {
+            mockk<StorageReference>().also { ref ->
+              every { ref.putBytes(any(), any()) } answers
+                  {
+                    uploads += path
+                    uploadTask(uploadFailures.removeFirstOrNull())
+                  }
+            }
+          }
+        }
+  }
+
+  private fun eventIs(data: Map<String, Any?>?) {
+    val snapshot = mockk<DocumentSnapshot>()
+    every { snapshot.exists() } returns (data != null)
+    every { snapshot.data } returns data
+    every { eventDocument.get(Source.SERVER) } returns Tasks.forResult(snapshot)
+  }
+
+  private fun noWrite() {
+    verify(exactly = 0) { db.runTransaction(any<Transaction.Function<Any>>()) }
+    assertTrue(uploads.isEmpty())
+  }
+
+  // -- upload --
+
+  @Test
+  fun upload_writesTheDocument_thenTheThumbnail_thenTheFullPhoto_thenReady() = runTest {
+    val written = slot<Map<String, Any>>()
+    every { transaction.set(documents.getOrPut("u1_0") { mockk() }, capture(written)) } returns
+        transaction
+
+    assertEquals(UploadPhotoResult.Uploaded("u1_0"), repository.upload("e1", prepared))
+
+    val data = written.captured
+    assertEquals("u1", data["uploaderId"])
+    assertEquals("uploading", data["status"])
+    assertEquals(Timestamp(expiresAt.epochSecond, expiresAt.nano), data["expiresAt"])
+    val id = data["uploadId"] as String
+    assertEquals(
+        listOf("albums/e1/u1_0/$id/thumb.jpg", "albums/e1/u1_0/$id/full.jpg"),
+        uploads.toList(),
+    )
+    val document = documents.getValue("u1_0")
+    verifyOrder {
+      transaction.set(document, any())
+      transaction.update(document, "status", "ready")
+    }
+  }
+
+  @Test
+  fun upload_refusesBeforeReadingAnything() = runTest {
+    assertEquals(UploadPhotoResult.NotAllowed, repository.upload("a/b", prepared))
+    assertEquals(
+        UploadPhotoResult.InvalidPhoto,
+        repository.upload("e1", PreparedPhoto(ByteArray(0), ByteArray(1))),
+    )
+    online = false
+    assertEquals(UploadPhotoResult.NetworkError, repository.upload("e1", prepared))
+    auth.user = null
+    assertEquals(UploadPhotoResult.NotSignedIn, repository.upload("e1", prepared))
+
+    verify(exactly = 0) { eventDocument.get(any<Source>()) }
+    noWrite()
+  }
+
+  @Test
+  fun upload_toAnEventTheRulesRefuse_orMissingOrMalformed_isNotAllowed() = runTest {
+    every { eventDocument.get(Source.SERVER) } returns Tasks.forException(failed(PERMISSION_DENIED))
+    assertEquals(UploadPhotoResult.NotAllowed, repository.upload("e1", prepared))
+    eventIs(null)
+    assertEquals(UploadPhotoResult.NotAllowed, repository.upload("e1", prepared))
+    eventIs(mapOf("title" to 7))
+    assertEquals(UploadPhotoResult.NotAllowed, repository.upload("e1", prepared))
+    noWrite()
+  }
+
+  @Test
+  fun upload_withTenPhotos_isLimitReached() = runTest {
+    ownPhotosAre(*(0..9).map { stored("u1_$it", status = "uploading") }.toTypedArray())
+
+    assertEquals(UploadPhotoResult.LimitReached, repository.upload("e1", prepared))
+    noWrite()
+  }
+
+  @Test
+  fun upload_whoseSlotAnotherPhoneTook_triesTheNextFreeSlot() = runTest {
+    // The first read shows slot 0 free; the create is refused because another phone took it.
+    ownAnswers.clear()
+    ownAnswers.addLast(Tasks.forResult(answer()))
+    ownAnswers.addLast(Tasks.forResult(answer(stored("u1_0", status = "uploading"))))
+    commits.addLast(failed(PERMISSION_DENIED))
+
+    assertEquals(UploadPhotoResult.Uploaded("u1_1"), repository.upload("e1", prepared))
+    assertTrue(uploads.all { it.startsWith("albums/e1/u1_1/") })
+  }
+
+  @Test
+  fun upload_whoseCreateTheRulesRefuse_isNotAllowed_withoutFiles() = runTest {
+    commits.addLast(failed(PERMISSION_DENIED))
+
+    assertEquals(UploadPhotoResult.NotAllowed, repository.upload("e1", prepared))
+    assertTrue(uploads.isEmpty())
+  }
+
+  @Test
+  fun upload_thatLosesEverySlotToAnotherPhone_isUnexpected() = runTest {
+    // Each read before a create shows slot 0 free, each read after it shows it taken.
+    ownAnswers.clear()
+    repeat(MAX_PHOTOS_PER_STUDENT) {
+      ownAnswers.addLast(Tasks.forResult(answer()))
+      ownAnswers.addLast(Tasks.forResult(answer(stored("u1_0", status = "uploading"))))
+      commits.addLast(failed(PERMISSION_DENIED))
+    }
+
+    assertEquals(UploadPhotoResult.UnexpectedError, repository.upload("e1", prepared))
+    assertTrue(uploads.isEmpty())
+  }
+
+  @Test
+  fun upload_whoseFilesFail_leavesThePhotoUploading_andClassifiesTheFailure() = runTest {
+    for ((failure, expected) in
+        listOf(
+            storageError(403) to UploadPhotoResult.NotAllowed,
+            storageError(-2) to UploadPhotoResult.NetworkError,
+            storageError(0, IOException("reset")) to UploadPhotoResult.NetworkError,
+            storageError(404) to UploadPhotoResult.UnexpectedError,
+            storageError(500) to UploadPhotoResult.UnexpectedError,
+        )) {
+      uploadFailures.addLast(failure)
+      assertEquals(failure.toString(), expected, repository.upload("e1", prepared))
+    }
+    verify(exactly = 0) { transaction.update(any<DocumentReference>(), any<String>(), any()) }
+  }
+
+  @Test
+  fun upload_whoseFullPhotoFails_afterTheThumbnail_isNotMarkedReady() = runTest {
+    uploadFailures.addLast(null)
+    uploadFailures.addLast(storageError(-2))
+
+    assertEquals(UploadPhotoResult.NetworkError, repository.upload("e1", prepared))
+    assertEquals(2, uploads.size)
+    verify(exactly = 0) { transaction.update(any<DocumentReference>(), any<String>(), any()) }
+  }
+
+  @Test
+  fun upload_firestoreFailures_areClassified() = runTest {
+    for ((failure, expected) in
+        listOf(
+            failed(UNAVAILABLE) to UploadPhotoResult.NetworkError,
+            failed(FirebaseFirestoreException.Code.DEADLINE_EXCEEDED) to
+                UploadPhotoResult.NetworkError,
+            failed(PERMISSION_DENIED) to UploadPhotoResult.NotAllowed,
+            failed(ABORTED) to UploadPhotoResult.UnexpectedError,
+        )) {
+      // The create commits, marking it ready fails.
+      commits.addLast(null)
+      commits.addLast(failure)
+      assertEquals(failure.code.name, expected, repository.upload("e1", prepared))
+    }
+  }
+
+  @Test
+  fun upload_readFailures_areClassified() = runTest {
+    every { eventDocument.get(Source.SERVER) } returns Tasks.forException(failed(UNAVAILABLE))
+    assertEquals(UploadPhotoResult.NetworkError, repository.upload("e1", prepared))
+    every { eventDocument.get(Source.SERVER) } returns Tasks.forException(failed(ABORTED))
+    assertEquals(UploadPhotoResult.UnexpectedError, repository.upload("e1", prepared))
+    eventIs(event.toFirestoreMap())
+    ownAnswers.clear()
+    ownAnswers.addLast(Tasks.forException(FirebaseException("other")))
+    assertEquals(UploadPhotoResult.UnexpectedError, repository.upload("e1", prepared))
+    ownAnswers.clear()
+    ownAnswers.addLast(Tasks.forException(IllegalStateException("terminated")))
+    assertEquals(UploadPhotoResult.UnexpectedError, repository.upload("e1", prepared))
+    noWrite()
+  }
+
+  @Test
+  fun upload_whoseTaskIsCancelled_whileTheCallerRuns_isUnexpected() = runTest {
+    ownAnswers.clear()
+    ownAnswers.addLast(Tasks.forCanceled())
+
+    assertEquals(UploadPhotoResult.UnexpectedError, repository.upload("e1", prepared))
+  }
+
+  // -- retryUpload --
+
+  private val pending = Photo("e1", "u1_3", "u1", uploadId, PhotoStatus.UPLOADING, null, expiresAt)
+
+  @Test
+  fun retryUpload_uploadsTheStoredUploadIdsFiles_thenMarksItReady() = runTest {
+    // The stored document is the truth: a stale copy's upload ID is never used.
+    ownPhotosAre(stored("u1_3", status = "uploading", upload = "ZZCdEfGhIjKlMnOpQr_-09"))
+
+    assertEquals(UploadPhotoResult.Uploaded("u1_3"), repository.retryUpload(pending, prepared))
+
+    assertEquals(
+        listOf(
+            "albums/e1/u1_3/ZZCdEfGhIjKlMnOpQr_-09/thumb.jpg",
+            "albums/e1/u1_3/ZZCdEfGhIjKlMnOpQr_-09/full.jpg",
+        ),
+        uploads.toList(),
+    )
+    verify { transaction.update(documents.getValue("u1_3"), "status", "ready") }
+    verify(exactly = 0) { transaction.set(any(), any()) }
+  }
+
+  @Test
+  fun retryUpload_ofAReadyPhoto_writesNothing() = runTest {
+    ownPhotosAre(stored("u1_3"))
+
+    assertEquals(UploadPhotoResult.Uploaded("u1_3"), repository.retryUpload(pending, prepared))
+    noWrite()
+  }
+
+  @Test
+  fun retryUpload_refusals() = runTest {
+    assertEquals(UploadPhotoResult.NotFound, repository.retryUpload(pending, prepared))
+    assertEquals(
+        UploadPhotoResult.NotAllowed,
+        repository.retryUpload(pending.copy(uploaderId = "u2", id = "u2_0"), prepared),
+    )
+    assertEquals(
+        UploadPhotoResult.NotAllowed,
+        repository.retryUpload(pending.copy(eventId = " "), prepared),
+    )
+    assertEquals(
+        UploadPhotoResult.InvalidPhoto,
+        repository.retryUpload(pending, PreparedPhoto(ByteArray(1), ByteArray(0))),
+    )
+    online = false
+    assertEquals(UploadPhotoResult.NetworkError, repository.retryUpload(pending, prepared))
+    auth.user = null
+    assertEquals(UploadPhotoResult.NotSignedIn, repository.retryUpload(pending, prepared))
+    noWrite()
+  }
+
+  @Test
+  fun retryUpload_failures_areClassified() = runTest {
+    ownPhotosAre(stored("u1_3", status = "uploading"))
+    uploadFailures.addLast(storageError(-2))
+    assertEquals(UploadPhotoResult.NetworkError, repository.retryUpload(pending, prepared))
+    ownAnswers.clear()
+    ownAnswers.addLast(Tasks.forException(failed(UNAVAILABLE)))
+    assertEquals(UploadPhotoResult.NetworkError, repository.retryUpload(pending, prepared))
+  }
+
+  // -- reading files --
+
+  private val ready = Photo("e1", "u2_0", "u2", uploadId, PhotoStatus.READY, now, expiresAt)
+
+  private fun fileAnswers(path: String, task: Task<ByteArray>) {
+    val ref = mockk<StorageReference>()
+    files[path] = ref
+    every { ref.getBytes(any()) } returns task
+  }
+
+  @Test
+  fun reading_returnsTheBytes_withTheRulesSizeAsTheLimit() = runTest {
+    val thumb = "albums/e1/u2_0/$uploadId/thumb.jpg"
+    val full = "albums/e1/u2_0/$uploadId/full.jpg"
+    fileAnswers(thumb, Tasks.forResult(byteArrayOf(7)))
+    fileAnswers(full, Tasks.forResult(byteArrayOf(8, 9)))
+
+    assertArrayEquals(
+        byteArrayOf(7),
+        (repository.readThumbnail(ready) as PhotoBytesResult.Bytes).bytes,
+    )
+    assertArrayEquals(
+        byteArrayOf(8, 9),
+        (repository.readFullPhoto(ready) as PhotoBytesResult.Bytes).bytes,
+    )
+    verify { files.getValue(thumb).getBytes(THUMBNAIL_MAX_BYTES.toLong()) }
+    verify { files.getValue(full).getBytes(FULL_PHOTO_MAX_BYTES.toLong()) }
+  }
+
+  @Test
+  fun reading_failures_areClassified() = runTest {
+    val thumb = "albums/e1/u2_0/$uploadId/thumb.jpg"
+    for ((failure, expected) in
+        listOf(
+            storageError(404) to PhotoBytesResult.NotFound,
+            storageError(403) to PhotoBytesResult.NotAllowed,
+            storageError(-2) to PhotoBytesResult.NetworkError,
+            storageError(500) to PhotoBytesResult.UnexpectedError,
+            IllegalStateException("no bucket") to PhotoBytesResult.UnexpectedError,
+        )) {
+      fileAnswers(thumb, Tasks.forException(failure))
+      assertEquals(failure.toString(), expected, repository.readThumbnail(ready))
+    }
+    fileAnswers(thumb, Tasks.forCanceled())
+    assertEquals(PhotoBytesResult.UnexpectedError, repository.readThumbnail(ready))
+  }
+
+  @Test
+  fun reading_offline_isANetworkError_withoutTryingStorage() = runTest {
+    online = false
+
+    assertEquals(PhotoBytesResult.NetworkError, repository.readFullPhoto(ready))
+    verify(exactly = 0) { root.child(any()) }
+  }
+
+  // -- delete --
+
+  private val mine = Photo("e1", "u1_0", "u1", uploadId, PhotoStatus.READY, now, expiresAt)
+
+  @Test
+  fun delete_deletesTheOwnDocument() = runTest {
+    ownPhotosAre(stored("u1_0"))
+
+    assertEquals(DeletePhotoResult.Deleted, repository.delete(mine))
+    verify { transaction.delete(documents.getValue("u1_0")) }
+  }
+
+  @Test
+  fun delete_ofAPhotoAlreadyGone_isDeleted_withoutWriting() = runTest {
+    assertEquals(DeletePhotoResult.Deleted, repository.delete(mine))
+    noWrite()
+  }
+
+  @Test
+  fun delete_refusesBeforeReading() = runTest {
+    assertEquals(DeletePhotoResult.NotAllowed, repository.delete(ready))
+    assertEquals(DeletePhotoResult.NotAllowed, repository.delete(mine.copy(eventId = "a/b")))
+    online = false
+    assertEquals(DeletePhotoResult.NetworkError, repository.delete(mine))
+    auth.user = null
+    assertEquals(DeletePhotoResult.NotSignedIn, repository.delete(mine))
+    verify(exactly = 0) { ownQuery.get(any<Source>()) }
+    noWrite()
+  }
+
+  @Test
+  fun delete_failures_areClassified() = runTest {
+    ownPhotosAre(stored("u1_0"))
+    for ((failure, expected) in
+        listOf(
+            failed(UNAVAILABLE) to DeletePhotoResult.NetworkError,
+            failed(PERMISSION_DENIED) to DeletePhotoResult.UnexpectedError,
+            FirebaseException("other") to DeletePhotoResult.UnexpectedError,
+            IllegalStateException("terminated") to DeletePhotoResult.UnexpectedError,
+        )) {
+      commits.addLast(failure)
+      assertEquals(failure.toString(), expected, repository.delete(mine))
+    }
+    ownAnswers.clear()
+    ownAnswers.addLast(Tasks.forCanceled())
+    assertEquals(DeletePhotoResult.UnexpectedError, repository.delete(mine))
+  }
+
+  // -- observePhotos --
+
+  private val readyListener = slot<EventListener<QuerySnapshot>>()
+  private val ownListener = slot<EventListener<QuerySnapshot>>()
+  private val readyRegistration = mockk<ListenerRegistration>(relaxed = true)
+  private val ownRegistration = mockk<ListenerRegistration>(relaxed = true)
+
+  private fun stubListeners() {
+    every {
+      readyQuery.addSnapshotListener(MetadataChanges.INCLUDE, capture(readyListener))
+    } returns readyRegistration
+    every { ownQuery.addSnapshotListener(MetadataChanges.INCLUDE, capture(ownListener)) } returns
+        ownRegistration
+  }
+
+  @Test
+  fun observePhotos_mergesBothQueries_onceBothAnswered_andStopsListening() =
+      runTest(UnconfinedTestDispatcher()) {
+        stubListeners()
+        val emitted = mutableListOf<AlbumPhotos>()
+        val job = launch { repository.observePhotos("e1").toList(emitted) }
+
+        readyListener.captured.onEvent(answer(stored("u2_0"), stored("bad_0", status = "?")), null)
+        assertTrue(emitted.isEmpty())
+        ownListener.captured.onEvent(
+            answer(stored("u1_0", status = "uploading"), fromCache = true),
+            null,
+        )
+        job.cancel()
+
+        val album = emitted.single() as AlbumPhotos.Photos
+        assertEquals(setOf("u1_0", "u2_0"), album.photos.map { it.id }.toSet())
+        assertTrue(album.fromCache)
+        verify { readyRegistration.remove() }
+        verify { ownRegistration.remove() }
+      }
+
+  @Test
+  fun observePhotos_waitsForTheReadyQuery_whenTheOwnQueryAnswersFirst() =
+      runTest(UnconfinedTestDispatcher()) {
+        stubListeners()
+        val emitted = mutableListOf<AlbumPhotos>()
+        val job = launch { repository.observePhotos("e1").toList(emitted) }
+
+        ownListener.captured.onEvent(answer(stored("u1_0", status = "uploading")), null)
+        assertTrue(emitted.isEmpty())
+        readyListener.captured.onEvent(answer(), null)
+        job.cancel()
+
+        assertEquals(listOf("u1_0"), (emitted.single() as AlbumPhotos.Photos).photos.map { it.id })
+      }
+
+  @Test
+  fun observePhotos_endsWithAnError_whenAListenerFails() =
+      runTest(UnconfinedTestDispatcher()) {
+        stubListeners()
+        val emitted = mutableListOf<AlbumPhotos>()
+        val job = launch { repository.observePhotos("e1").toList(emitted) }
+
+        ownListener.captured.onEvent(null, failed(PERMISSION_DENIED))
+
+        assertEquals(listOf(AlbumPhotos.Error), emitted)
+        assertTrue(job.isCompleted)
+      }
+
+  @Test
+  fun observePhotos_endsWithAnError_whenASnapshotCantBeRead() =
+      runTest(UnconfinedTestDispatcher()) {
+        stubListeners()
+        val emitted = mutableListOf<AlbumPhotos>()
+        launch { repository.observePhotos("e1").toList(emitted) }
+        val broken = mockk<QuerySnapshot>()
+        every { broken.documents } throws IllegalStateException("broken")
+
+        readyListener.captured.onEvent(broken, null)
+
+        assertEquals(listOf(AlbumPhotos.Error), emitted)
+      }
+
+  @Test
+  fun observePhotos_isAnError_signedOut_forAnInvalidId_orWhenListeningThrows() = runTest {
+    every { readyQuery.addSnapshotListener(any<MetadataChanges>(), any()) } throws
+        IllegalStateException("terminated")
+    assertEquals(listOf(AlbumPhotos.Error), repository.observePhotos("e1").toList())
+    assertEquals(listOf(AlbumPhotos.Error), repository.observePhotos("a/b").toList())
+    auth.user = null
+    assertEquals(listOf(AlbumPhotos.Error), repository.observePhotos("e1").toList())
+  }
+
+  @Test
+  fun aSlotAndItsExpiry_areReadFromTheServerNotTheCache() = runTest {
+    repository.upload("e1", prepared)
+
+    verify { eventDocument.get(Source.SERVER) }
+    verify { ownQuery.get(Source.SERVER) }
+    verify(exactly = 0) { ownQuery.get() }
+  }
+}
