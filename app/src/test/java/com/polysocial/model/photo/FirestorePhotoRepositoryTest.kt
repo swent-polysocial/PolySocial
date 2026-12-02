@@ -26,6 +26,7 @@ import com.google.firebase.firestore.SnapshotMetadata
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.Transaction
 import com.google.firebase.storage.FirebaseStorage
+import com.google.firebase.storage.OnProgressListener
 import com.google.firebase.storage.StorageException
 import com.google.firebase.storage.StorageMetadata
 import com.google.firebase.storage.StorageReference
@@ -208,12 +209,33 @@ class FirestorePhotoRepositoryTest {
     }
   }
 
-  private fun uploadTask(failure: Exception?) =
-      mockk<UploadTask>().also {
-        every { it.isComplete } returns true
-        every { it.exception } returns failure
-        every { it.isCanceled } returns false
-        every { it.result } returns mockk()
+  /**
+   * A finished upload of [size] bytes: its progress listener hears half of them twice, as the SDK
+   * may repeat a value, then all of them, or only half when it fails with [failure].
+   */
+  private fun uploadTask(size: Int, failure: Exception?): UploadTask =
+      mockk<UploadTask>().also { task ->
+        every { task.isComplete } returns true
+        every { task.exception } returns failure
+        every { task.isCanceled } returns false
+        every { task.result } returns mockk()
+        every {
+          task.addOnProgressListener(any<OnProgressListener<UploadTask.TaskSnapshot>>())
+        } answers
+            {
+              val listener = firstArg<OnProgressListener<UploadTask.TaskSnapshot>>()
+              val heard =
+                  if (failure == null) listOf(size / 2L, size / 2L, size.toLong())
+                  else listOf(size / 2L, size / 2L)
+              heard.forEach { sent ->
+                listener.onProgress(
+                    mockk<UploadTask.TaskSnapshot>().also {
+                      every { it.bytesTransferred } returns sent
+                    }
+                )
+              }
+              task
+            }
       }
 
   @Before
@@ -282,7 +304,7 @@ class FirestorePhotoRepositoryTest {
                     uploads += path
                     uploaded[path] =
                         firstArg<ByteArray>() to secondArg<StorageMetadata>().contentType
-                    uploadTask(uploadFailures.removeFirstOrNull())
+                    uploadTask(firstArg<ByteArray>().size, uploadFailures.removeFirstOrNull())
                   }
             }
           }
@@ -321,6 +343,37 @@ class FirestorePhotoRepositoryTest {
       transaction.set(document, any())
       transaction.update(document, "status", "ready")
     }
+  }
+
+  /** 100 bytes of thumbnail and 300 of full photo, so each half-file step is a round fraction. */
+  private val sized = PreparedPhoto(ByteArray(300), ByteArray(100))
+
+  @Test
+  fun upload_reportsItsProgress_fromTheDocumentAcrossBothFiles() = runTest {
+    val progress = mutableListOf<Float>()
+
+    assertEquals(
+        UploadPhotoResult.Uploaded("u1_0"),
+        repository.upload("e1", sized) { progress += it },
+    )
+
+    // 0 once the document is written, then the thumbnail's 100 bytes and the full photo's 300.
+    assertEquals(listOf(0f, 0.125f, 0.25f, 0.625f, 1f), progress)
+  }
+
+  @Test
+  fun upload_whoseFullPhotoFails_neverReportsOne_andARefusalReportsNothing() = runTest {
+    val progress = mutableListOf<Float>()
+    uploadFailures.addLast(null)
+    uploadFailures.addLast(storageError(-2))
+
+    assertEquals(UploadPhotoResult.NetworkError, repository.upload("e1", sized) { progress += it })
+    assertEquals(listOf(0f, 0.125f, 0.25f, 0.625f), progress)
+
+    progress.clear()
+    online = false
+    assertEquals(UploadPhotoResult.NetworkError, repository.upload("e1", sized) { progress += it })
+    assertEquals(emptyList<Float>(), progress)
   }
 
   @Test
@@ -539,6 +592,20 @@ class FirestorePhotoRepositoryTest {
     )
     assertEquals("ready", server.getValue("u1_3")["status"])
     verify(exactly = 0) { transaction.set(any(), any()) }
+  }
+
+  @Test
+  fun retryUpload_reportsItsFilesProgress_butNothingForAReadyPhoto() = runTest {
+    ownPhotosAre(stored("u1_3", status = "uploading"))
+    val progress = mutableListOf<Float>()
+
+    repository.retryUpload(pending, sized) { progress += it }
+    assertEquals(listOf(0f, 0.125f, 0.25f, 0.625f, 1f), progress)
+
+    progress.clear()
+    ownPhotosAre(stored("u1_3"))
+    repository.retryUpload(pending, sized) { progress += it }
+    assertEquals(emptyList<Float>(), progress)
   }
 
   @Test

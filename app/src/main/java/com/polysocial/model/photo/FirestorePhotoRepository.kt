@@ -157,7 +157,11 @@ class FirestorePhotoRepository(
    * slot) tries the next free slot; no document means the rules refuse it,
    * [UploadPhotoResult.NotAllowed]. So a lost answer never adds the photo twice.
    */
-  override suspend fun upload(eventId: String, photo: PreparedPhoto): UploadPhotoResult {
+  override suspend fun upload(
+      eventId: String,
+      photo: PreparedPhoto,
+      onProgress: (Float) -> Unit,
+  ): UploadPhotoResult {
     if (!isReadableEventId(eventId)) return UploadPhotoResult.NotAllowed
     val uid = auth.currentUser()?.uid ?: return UploadPhotoResult.NotSignedIn
     if (!photo.fitsLimits) return UploadPhotoResult.InvalidPhoto
@@ -177,7 +181,7 @@ class FirestorePhotoRepository(
                   ?: return@uploading UploadPhotoResult.NotAllowed
           if (uploadIdOf(stored.data) != uploadId) return@repeat
         }
-        return@uploading finish(eventId, uid, id, uploadId, photo)
+        return@uploading finish(eventId, uid, id, uploadId, photo, onProgress)
       }
       // Every attempt lost its slot to another phone: something else is wrong.
       UploadPhotoResult.UnexpectedError
@@ -189,7 +193,11 @@ class FirestorePhotoRepository(
    * photo added since in the same slot is another photo, so [pending] is
    * [UploadPhotoResult.NotFound] and the new one is never overwritten. Then finishes it.
    */
-  override suspend fun retryUpload(pending: Photo, photo: PreparedPhoto): UploadPhotoResult {
+  override suspend fun retryUpload(
+      pending: Photo,
+      photo: PreparedPhoto,
+      onProgress: (Float) -> Unit,
+  ): UploadPhotoResult {
     val uid = auth.currentUser()?.uid ?: return UploadPhotoResult.NotSignedIn
     if (!photo.fitsLimits) return UploadPhotoResult.InvalidPhoto
     if (pending.uploaderId != uid || !isReadableEventId(pending.eventId)) {
@@ -202,7 +210,7 @@ class FirestorePhotoRepository(
             it.id == pending.id && it.uploadId == pending.uploadId
           } ?: return@uploading UploadPhotoResult.NotFound
       if (stored.status == PhotoStatus.READY) UploadPhotoResult.Uploaded(stored.id)
-      else finish(stored.eventId, uid, stored.id, stored.uploadId, photo)
+      else finish(stored.eventId, uid, stored.id, stored.uploadId, photo, onProgress)
     }
   }
 
@@ -336,6 +344,9 @@ class FirestorePhotoRepository(
    * attempt whose answer was lost and that the SDK retries finds it `ready` and succeeds. A photo
    * deleted or replaced meanwhile is [UploadPhotoResult.NotFound]; the rules refuse reading a
    * missing document, so a refusal is checked against the server's documents again.
+   *
+   * [onProgress] hears 0 first, then the share of both files' bytes sent, from the Storage SDK's
+   * progress listener, each only when it grows.
    */
   private suspend fun finish(
       eventId: String,
@@ -343,11 +354,21 @@ class FirestorePhotoRepository(
       id: String,
       uploadId: String,
       photo: PreparedPhoto,
+      onProgress: (Float) -> Unit,
   ): UploadPhotoResult {
     val root = files().reference
     val metadata = StorageMetadata.Builder().setContentType(JPEG).build()
-    root.child(thumbnailPath(eventId, id, uploadId)).putBytes(photo.thumbnail, metadata).await()
-    root.child(fullPhotoPath(eventId, id, uploadId)).putBytes(photo.full, metadata).await()
+    val progress = UploadProgress(photo.thumbnail.size + photo.full.size, onProgress)
+    root
+        .child(thumbnailPath(eventId, id, uploadId))
+        .putBytes(photo.thumbnail, metadata)
+        .addOnProgressListener { progress.sent(it.bytesTransferred) }
+        .await()
+    root
+        .child(fullPhotoPath(eventId, id, uploadId))
+        .putBytes(photo.full, metadata)
+        .addOnProgressListener { progress.sent(photo.thumbnail.size + it.bytesTransferred) }
+        .await()
     val document = photos(eventId).document(id)
     return try {
       db.runTransaction { transaction ->
@@ -406,4 +427,27 @@ class FirestorePhotoRepository(
       } catch (e: Exception) {
         UploadPhotoResult.UnexpectedError
       }
+}
+
+/**
+ * Reports an upload of [total] bytes to [onProgress] as a share from 0 to 1, starting at 0, and
+ * then only when it grows: the SDK's listener may repeat a value, and runs on the main thread while
+ * the upload's coroutine may not, hence the lock.
+ */
+private class UploadProgress(private val total: Int, private val onProgress: (Float) -> Unit) {
+  private var reported = 0f
+
+  init {
+    onProgress(0f)
+  }
+
+  /** [bytes] of the [total] are sent. */
+  @Synchronized
+  fun sent(bytes: Long) {
+    val share = (bytes.toFloat() / total).coerceIn(0f, 1f)
+    if (share > reported) {
+      reported = share
+      onProgress(share)
+    }
+  }
 }
