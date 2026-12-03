@@ -3,6 +3,7 @@
 // Contributors: Claude (Sonnet 5.5, Anthropic) (its own screen tag now the pencil is gone, #495).
 // Contributors: Claude (Opus 5.5, Anthropic) (Figma review fixes, #449).
 // Contributors: OpenAI Codex (username field and validation feedback, #451).
+// Contributors: Claude (Opus 5.5, Anthropic) (Figma review fixes, #451).
 package com.polysocial.ui.profile
 
 import androidx.activity.compose.BackHandler
@@ -198,8 +199,7 @@ fun EditProfileScreen(
             }
             PrimaryButton(
                 stringResource(
-                    if (state.failure == null) R.string.edit_profile_save
-                    else R.string.edit_profile_try_again
+                    if (state.failure == null) R.string.edit_profile_save else R.string.retry
                 ),
                 enabled = !locked && state.valid && state.changed,
                 tag = EditProfileTags.SAVE,
