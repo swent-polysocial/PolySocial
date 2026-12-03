@@ -6,6 +6,7 @@
 // one-off location permission and distance state for #51).
 // Contributors: Claude (the names of the associations with events on the map, #128; the search
 // and filters on the loaded events, #116; an association's own events, #133).
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high, required the injected map saved state).
 package com.polysocial.ui.map
 
 import androidx.lifecycle.SavedStateHandle
@@ -141,7 +142,7 @@ open class MapViewModel(
     private val locationService: LocationService,
     private val clock: Clock,
     private val associationNames: AssociationNames,
-    private val savedState: SavedStateHandle = SavedStateHandle(),
+    private val savedState: SavedStateHandle,
 ) : ViewModel() {
   private val mutableState =
       MutableStateFlow(

@@ -1,9 +1,11 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high, wired saved state into map tests).
 // Contributors: OpenAI Codex (map stream, day labels, selection and privacy regression tests
 // for #50; optional location test dependency and lifecycle-safe setup for #51).
 // Contributors: Claude (the association names dependency, #128).
 // Contributors: Claude (Opus 5.5, Anthropic) (a change of section followed live, #552).
 package com.polysocial.ui.map
 
+import androidx.lifecycle.SavedStateHandle
 import com.polysocial.model.association.FakeAssociationNames
 import com.polysocial.model.event.Coordinates
 import com.polysocial.model.event.FakeEventRepository
@@ -40,6 +42,7 @@ class MapViewModelTest {
             FakeLocationService(),
             MAP_TEST_CLOCK,
             FakeAssociationNames(),
+            savedState = SavedStateHandle(),
         )
   }
 
@@ -90,6 +93,7 @@ class MapViewModelTest {
             FakeLocationService(),
             Clock.fixed(now, ZoneOffset.UTC),
             FakeAssociationNames(),
+            savedState = SavedStateHandle(),
         )
     val tonight = event.copy(startTime = Instant.parse("2026-10-09T18:00:00Z"))
     val tomorrow = event.copy(id = "tomorrow", startTime = Instant.parse("2026-10-10T18:00:00Z"))
@@ -117,6 +121,7 @@ class MapViewModelTest {
             FakeLocationService(),
             Clock.fixed(now, ZoneOffset.UTC),
             FakeAssociationNames(),
+            savedState = SavedStateHandle(),
         )
     val morning = event.copy(startTime = Instant.parse("2026-10-09T08:00:00Z"))
     val tomorrow = morning.copy(id = "tomorrow", startTime = Instant.parse("2026-10-10T08:00:00Z"))
@@ -213,6 +218,7 @@ class MapViewModelTest {
             FakeLocationService(),
             MAP_TEST_CLOCK,
             FakeAssociationNames(),
+            savedState = SavedStateHandle(),
         )
     val flowFailure =
         MapViewModel(
@@ -220,6 +226,7 @@ class MapViewModelTest {
             FakeLocationService(),
             MAP_TEST_CLOCK,
             FakeAssociationNames(),
+            savedState = SavedStateHandle(),
         )
     mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle()
     assertEquals(MapContentStatus.ERROR, factoryFailure.uiState.value.status)
@@ -254,6 +261,7 @@ class MapViewModelTest {
             FakeLocationService(),
             MAP_TEST_CLOCK,
             FakeAssociationNames(),
+            savedState = SavedStateHandle(),
         )
     fun shown() = map.uiState.value.events.map { it.id }.toSet()
     mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle()
@@ -281,7 +289,14 @@ class MapViewModelTest {
         }
       }
     }
-    val model = MapViewModel(source, FakeLocationService(), MAP_TEST_CLOCK, FakeAssociationNames())
+    val model =
+        MapViewModel(
+            source,
+            FakeLocationService(),
+            MAP_TEST_CLOCK,
+            FakeAssociationNames(),
+            savedState = SavedStateHandle(),
+        )
     mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle()
     model.retry()
     mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle()
@@ -308,6 +323,7 @@ class MapViewModelTest {
             FakeLocationService(),
             MAP_TEST_CLOCK,
             FakeAssociationNames(),
+            savedState = SavedStateHandle(),
         )
     emit(MapEventResult.Events(listOf(event)))
     model.selectEvent(event.id)
@@ -338,6 +354,7 @@ class MapViewModelTest {
             FakeLocationService(),
             MAP_TEST_CLOCK,
             FakeAssociationNames(),
+            savedState = SavedStateHandle(),
         )
     mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle()
     model.onRenderStatus(MapRenderStatus.ERROR)

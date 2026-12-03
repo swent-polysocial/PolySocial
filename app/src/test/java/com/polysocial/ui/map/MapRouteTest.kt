@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high, wired saved state into map tests).
 // Contributors: OpenAI Codex (rationale-aware results and review regressions, #278).
 // Contributors: OpenAI Codex (permission launcher and foreground lifecycle integration tests, #51).
 // Contributors: OpenAI Codex (dismissed permission dialog regression, #278).
@@ -28,6 +29,7 @@ import androidx.core.app.ActivityOptionsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -89,6 +91,7 @@ class MapRouteTest {
           service,
           MAP_TEST_CLOCK,
           FakeAssociationNames(),
+          savedState = SavedStateHandle(),
       )
 
   private fun show(initialState: Lifecycle.State = Lifecycle.State.RESUMED) {

@@ -2,6 +2,7 @@
 // Contributors: Claude (wrote this test, #128).
 // Contributors: Claude (Opus 5.5, Anthropic) passed the detail fake groups and profiles, #233.
 // Contributors: Claude Opus 5.5 (passed the new reminder scheduler fake, second PR of #123).
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high, wired saved state into map tests).
 package com.polysocial.ui.event
 
 import androidx.lifecycle.SavedStateHandle
@@ -69,6 +70,7 @@ class AssociationNamesAcrossScreensTest {
             FakeLocationService(),
             clock,
             fixture.names,
+            savedState = SavedStateHandle(),
         )
     val detail =
         EventDetailViewModel(

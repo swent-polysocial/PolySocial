@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high, wired saved state into map tests).
 // Contributors: OpenAI Codex (rationale-aware results and review regressions, #278).
 // Contributors: OpenAI Codex (fake-renderer map UI and day-label regression tests for #50;
 // denied and granted location preview tests for #51).
@@ -36,6 +37,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.polysocial.R
@@ -78,7 +80,14 @@ class MapScreenTest {
 
   @Before
   fun setUp() {
-    vm = MapViewModel(MapEventSource { source }, location, MAP_TEST_CLOCK, FakeAssociationNames())
+    vm =
+        MapViewModel(
+            MapEventSource { source },
+            location,
+            MAP_TEST_CLOCK,
+            FakeAssociationNames(),
+            savedState = SavedStateHandle(),
+        )
   }
 
   private fun show(

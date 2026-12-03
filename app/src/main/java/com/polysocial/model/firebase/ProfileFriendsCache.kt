@@ -1,9 +1,12 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high, SonarCloud preference lint cleanup).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; #450 under Lucas Pinto Ricardo's supervision and
 // approval).
 package com.polysocial.model.firebase
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import com.polysocial.model.user.PublicProfile
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.security.MessageDigest
@@ -23,16 +26,18 @@ class ProfileFriendsCache(private val preferences: SharedPreferences) {
   ) : this(context.getSharedPreferences("profile_friends_cache", Context.MODE_PRIVATE))
 
   internal fun remember(viewer: String, profile: PublicProfile, ids: List<String>) {
-    preferences.edit().putString(key(viewer, profile.uid), fingerprint(profile, ids)).apply()
+    preferences.edit { putString(key(viewer, profile.uid), fingerprint(profile, ids)) }
   }
 
   internal fun matches(viewer: String, profile: PublicProfile, ids: List<String>): Boolean =
       preferences.getString(key(viewer, profile.uid), null) == fingerprint(profile, ids)
 
   internal fun forget(viewer: String, owner: String) {
-    preferences.edit().remove(key(viewer, owner)).apply()
+    preferences.edit { remove(key(viewer, owner)) }
   }
 
+  // KTX edit discards the commit result required to detect a failed disk write during sign-out.
+  @SuppressLint("UseKtx")
   internal fun clear() {
     check(preferences.edit().clear().commit()) { "Could not clear profile friends cache" }
   }
