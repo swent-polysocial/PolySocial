@@ -1,5 +1,6 @@
 // Contributors: OpenAI Codex (friends list audience controls and recovery, #449).
-// Contributors: Claude (Opus 5.5, Anthropic) (pointed the controls at their own ViewModel, #449).
+// Contributors: Claude (Opus 5.5, Anthropic) (pointed the controls at their own ViewModel and
+// applied the Figma review fixes, #449).
 package com.polysocial.ui.profile
 
 import androidx.annotation.StringRes
@@ -118,6 +119,7 @@ internal fun ProfileVisibilitySettings(
         style = screenTextStyle(14, 18f),
         color = Ink2,
     )
+    HorizontalDivider(color = Border)
   }
 }
 
@@ -166,6 +168,6 @@ private fun VisibilityError(@StringRes message: Int, onRetry: () -> Unit) {
       color = MaterialTheme.colorScheme.error,
   )
   TextButton(onClick = onRetry, modifier = Modifier.testTag(ProfileVisibilityTags.RETRY)) {
-    Text(stringResource(R.string.edit_profile_try_again))
+    Text(stringResource(R.string.retry))
   }
 }
