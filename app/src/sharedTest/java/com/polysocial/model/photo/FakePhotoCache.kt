@@ -6,12 +6,16 @@ import java.io.IOException
 import java.time.Instant
 
 /**
- * In-memory [PhotoCache] for tests. [failWrites] makes [store] return false, and [failClear] makes
- * [clear] throw, like a full or broken disk.
+ * In-memory [PhotoCache] for tests, following its contract: each [clear], even a failed one,
+ * starts a new [session] whose older stores cache nothing. [failWrites] makes [store] return
+ * false, and [failClear] makes [clear] throw, like a full or broken disk.
  */
 class FakePhotoCache : PhotoCache {
   /** The cached files, by photo, upload and file. */
   private val files = mutableMapOf<Triple<String, String, PhotoFile>, ByteArray>()
+
+  override var session = 0L
+    private set
 
   /** When true, [store] caches nothing and returns false. */
   var failWrites = false
@@ -31,8 +35,13 @@ class FakePhotoCache : PhotoCache {
 
   override suspend fun read(photo: Photo, file: PhotoFile): ByteArray? = files[keyOf(photo, file)]
 
-  override suspend fun store(photo: Photo, file: PhotoFile, bytes: ByteArray): Boolean {
-    if (failWrites) return false
+  override suspend fun store(
+      photo: Photo,
+      file: PhotoFile,
+      bytes: ByteArray,
+      session: Long,
+  ): Boolean {
+    if (failWrites || session != this.session) return false
     files[keyOf(photo, file)] = bytes
     return true
   }
@@ -44,6 +53,7 @@ class FakePhotoCache : PhotoCache {
   }
 
   override suspend fun clear() {
+    session++
     if (failClear) throw IOException("fake disk failure")
     files.clear()
     clears++

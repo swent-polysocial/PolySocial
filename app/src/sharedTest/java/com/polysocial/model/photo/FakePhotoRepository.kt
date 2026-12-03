@@ -52,6 +52,9 @@ class FakePhotoRepository(
   /** When set, [upload] and [retryUpload] wait for it before writing, like a slow connection. */
   var uploadGate: CompletableDeferred<Unit>? = null
 
+  /** When set, [readThumbnail] and [readFullPhoto] wait for it before reading, like a download. */
+  var readGate: CompletableDeferred<Unit>? = null
+
   /** When set, [readThumbnail] and [readFullPhoto] return this instead of reading. */
   var readFailure: PhotoBytesResult? = null
 
@@ -155,10 +158,11 @@ class FakePhotoRepository(
 
   override suspend fun readFullPhoto(photo: Photo): PhotoBytesResult = read(photo) { it.full }
 
-  private fun read(photo: Photo, file: (PreparedPhoto) -> ByteArray): PhotoBytesResult {
+  private suspend fun read(photo: Photo, file: (PreparedPhoto) -> ByteArray): PhotoBytesResult {
     readFailure?.let {
       return it
     }
+    readGate?.await()
     reads++
     if (current(photo) == null) return PhotoBytesResult.NotFound
     val stored = filesOf(photo.eventId, photo.id) ?: return PhotoBytesResult.NotFound

@@ -41,7 +41,7 @@ class LocalCachesCleanerTest {
   @Test
   fun clearing_emptiesTheFriendsAndThePhotosCaches() = runTest {
     friends.remember("u1", profile, listOf("u3"))
-    photos.store(photo, PhotoFile.THUMBNAIL, byteArrayOf(1))
+    photos.store(photo, PhotoFile.THUMBNAIL, byteArrayOf(1), photos.session)
 
     localCachesCleaner(friends, photos)()
 

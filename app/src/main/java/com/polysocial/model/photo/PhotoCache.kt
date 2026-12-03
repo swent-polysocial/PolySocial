@@ -28,11 +28,20 @@ enum class PhotoFile {
  * deletes all of it with the Firestore cache.
  */
 interface PhotoCache {
+  /**
+   * The current session: each [clear] starts a new one, even when it fails, so a download the old
+   * account started can't put its photo back once the cleanup has begun (#581 review).
+   */
+  val session: Long
+
   /** The cached [file] of [photo], or null when it isn't cached or can't be read. */
   suspend fun read(photo: Photo, file: PhotoFile): ByteArray?
 
-  /** Caches [bytes] as [photo]'s [file]; false when it couldn't be written. */
-  suspend fun store(photo: Photo, file: PhotoFile, bytes: ByteArray): Boolean
+  /**
+   * Caches [bytes] as [photo]'s [file], read in [session]; false when it couldn't be written or the
+   * cache was cleared since [session] began.
+   */
+  suspend fun store(photo: Photo, file: PhotoFile, bytes: ByteArray, session: Long): Boolean
 
   /**
    * Keeps, of the event [eventId]'s files, only those of [photos] (its album as just listed), and
@@ -51,8 +60,9 @@ interface PhotoCache {
  * [PhotoCache] in the app's cache folder, `album_photos/<event>/<photo>.<upload
  * ID>.<expiry>.<file>`, where `<event>` is the event ID's SHA-256 (any ID makes a valid folder
  * name) and `<expiry>` the photo's expiry in epoch seconds. Writes go to a temporary file first, so
- * a file is never read half-written, and a failed write deletes it. Android may also delete the
- * cache folder when storage runs low.
+ * a file is never read half-written, and a failed write deletes it. [store] and [clear] take turns,
+ * so a store of an old session can't recreate the folder after [clear] deleted it. Android may also
+ * delete the cache folder when storage runs low.
  *
  * @param writeFile writes a temporary file; a test makes it fail halfway.
  */
@@ -63,6 +73,13 @@ class FilePhotoCache(
 ) : PhotoCache {
   @Inject constructor(@ApplicationContext context: Context) : this(File(context.cacheDir, FOLDER))
 
+  /** Guards [current] and orders [store] and [clear]. */
+  private val lock = Any()
+  private var current = 0L
+
+  override val session: Long
+    get() = synchronized(lock) { current }
+
   override suspend fun read(photo: Photo, file: PhotoFile): ByteArray? =
       withContext(Dispatchers.IO) {
         try {
@@ -72,23 +89,31 @@ class FilePhotoCache(
         }
       }
 
-  override suspend fun store(photo: Photo, file: PhotoFile, bytes: ByteArray): Boolean =
+  override suspend fun store(
+      photo: Photo,
+      file: PhotoFile,
+      bytes: ByteArray,
+      session: Long,
+  ): Boolean =
       withContext(Dispatchers.IO) {
-        val folder = folderOf(photo.eventId)
-        val target = fileOf(photo, file)
-        var temporary: File? = null
-        try {
-          if (!folder.isDirectory && !folder.mkdirs()) return@withContext false
-          // Assigned before writing, so a write that fails halfway still deletes the partial file.
-          temporary = File.createTempFile("photo", ".tmp", folder)
-          writeFile(temporary, bytes)
-          temporary.renameTo(target)
-        } catch (e: IOException) {
-          false
-        } finally {
-          temporary?.takeIf { it.exists() }?.delete()
-        }
+        synchronized(lock) { session == current && write(photo, file, bytes) }
       }
+
+  private fun write(photo: Photo, file: PhotoFile, bytes: ByteArray): Boolean {
+    val folder = folderOf(photo.eventId)
+    var temporary: File? = null
+    return try {
+      if (!folder.isDirectory && !folder.mkdirs()) return false
+      // Assigned before writing, so a write that fails halfway still deletes the partial file.
+      temporary = File.createTempFile("photo", ".tmp", folder)
+      writeFile(temporary, bytes)
+      temporary.renameTo(fileOf(photo, file))
+    } catch (e: IOException) {
+      false
+    } finally {
+      temporary?.takeIf { it.exists() }?.delete()
+    }
+  }
 
   override suspend fun keepOnly(eventId: String, photos: Collection<Photo>, now: Instant): Boolean =
       withContext(Dispatchers.IO) {
@@ -106,7 +131,10 @@ class FilePhotoCache(
 
   override suspend fun clear() =
       withContext(Dispatchers.IO) {
-        if (!root.deleteRecursively()) throw IOException("Could not clear the photo cache")
+        synchronized(lock) {
+          current++
+          if (!root.deleteRecursively()) throw IOException("Could not clear the photo cache")
+        }
       }
 
   private fun folderOf(eventId: String) = File(root, sha256(eventId))
@@ -133,7 +161,9 @@ class FilePhotoCache(
 /**
  * Reads a photo's files from [cache] first, then through [repository], caching what it reads, so
  * the album shows them offline. A file read through the rules is cached; a refusal or failure is
- * returned as it is and caches nothing.
+ * returned as it is and caches nothing. A read the session's cleanup overtook (logout, another
+ * account) is [PhotoBytesResult.NotAllowed] and caches nothing, so the next account never sees the
+ * previous one's photos.
  */
 class CachedPhotoReader
 @Inject
@@ -143,15 +173,20 @@ constructor(private val repository: PhotoRepository, private val cache: PhotoCac
   suspend fun fullPhoto(photo: Photo): PhotoBytesResult = read(photo, PhotoFile.FULL)
 
   private suspend fun read(photo: Photo, file: PhotoFile): PhotoBytesResult {
-    cache.read(photo, file)?.let {
-      return PhotoBytesResult.Bytes(it)
-    }
+    val session = cache.session
+    val cached = cache.read(photo, file)
     val result =
-        when (file) {
-          PhotoFile.THUMBNAIL -> repository.readThumbnail(photo)
-          PhotoFile.FULL -> repository.readFullPhoto(photo)
-        }
-    if (result is PhotoBytesResult.Bytes) cache.store(photo, file, result.bytes)
-    return result
+        if (cached != null) PhotoBytesResult.Bytes(cached)
+        else
+            fetch(photo, file).also {
+              if (it is PhotoBytesResult.Bytes) cache.store(photo, file, it.bytes, session)
+            }
+    return if (cache.session == session) result else PhotoBytesResult.NotAllowed
   }
+
+  private suspend fun fetch(photo: Photo, file: PhotoFile): PhotoBytesResult =
+      when (file) {
+        PhotoFile.THUMBNAIL -> repository.readThumbnail(photo)
+        PhotoFile.FULL -> repository.readFullPhoto(photo)
+      }
 }
