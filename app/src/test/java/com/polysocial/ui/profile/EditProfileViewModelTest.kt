@@ -2,6 +2,7 @@
 // Contributors: OpenAI Codex (tests for editing section, year and interests and recovering from
 // repository failures, #235).
 // Contributors: OpenAI Codex (username validation, claim and retry tests, #451).
+// Contributors: Claude (Opus 5.5, Anthropic) (combined with #449's bio after rebase, #451).
 package com.polysocial.ui.profile
 
 import com.polysocial.model.auth.AuthUser
@@ -9,8 +10,8 @@ import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.user.AccountType
 import com.polysocial.model.user.EnsurePublicProfileResult
 import com.polysocial.model.user.FakeUserProfileRepository
-import com.polysocial.model.user.MAX_PROFILE_BIO_LENGTH
 import com.polysocial.model.user.FakeUsernameRepository
+import com.polysocial.model.user.MAX_PROFILE_BIO_LENGTH
 import com.polysocial.model.user.ProfileResult
 import com.polysocial.model.user.SetUsernameResult
 import com.polysocial.model.user.UpdateProfileResult
@@ -236,6 +237,24 @@ class EditProfileViewModelTest {
     vm.save()
     settle()
     assertEquals(EditProfileState.UsernameProblem.RESERVED, vm.form().usernameProblem)
+  }
+
+  @Test
+  fun oneSaveThatRenamesAndChangesTheBio_claimsTheNameAndWritesTheBio() {
+    val vm = viewModel()
+    vm.username("new.name")
+    vm.bio(" Likes hiking ")
+    vm.save()
+    settle()
+
+    assertTrue(vm.form().saved)
+    assertEquals(listOf("new.name"), names.setNames)
+    assertEquals(profile.uid, names.names["new.name"])
+    assertTrue(profiles.ensuredUids.isEmpty())
+    assertEquals(
+        profile.copy(username = "new.name", bio = "Likes hiking"),
+        profiles.updatedProfiles.single(),
+    )
   }
 
   @Test
