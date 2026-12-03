@@ -7,6 +7,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
+import java.time.Clock
 import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -161,18 +162,24 @@ class FilePhotoCache(
 /**
  * Reads a photo's files from [cache] first, then through [repository], caching what it reads, so
  * the album shows them offline. A file read through the rules is cached; a refusal or failure is
- * returned as it is and caches nothing. A read the session's cleanup overtook (logout, another
- * account) is [PhotoBytesResult.NotAllowed] and caches nothing, so the next account never sees the
- * previous one's photos.
+ * returned as it is and caches nothing. An expired photo is [PhotoBytesResult.NotFound] from its
+ * expiry on, even cached or offline, since the album's TTL deletes it. A read the session's cleanup
+ * overtook (logout, another account) is [PhotoBytesResult.NotAllowed] and caches nothing, so the
+ * next account never sees the previous one's photos.
  */
 class CachedPhotoReader
 @Inject
-constructor(private val repository: PhotoRepository, private val cache: PhotoCache) {
+constructor(
+    private val repository: PhotoRepository,
+    private val cache: PhotoCache,
+    private val clock: Clock,
+) {
   suspend fun thumbnail(photo: Photo): PhotoBytesResult = read(photo, PhotoFile.THUMBNAIL)
 
   suspend fun fullPhoto(photo: Photo): PhotoBytesResult = read(photo, PhotoFile.FULL)
 
   private suspend fun read(photo: Photo, file: PhotoFile): PhotoBytesResult {
+    if (!clock.instant().isBefore(photo.expiresAt)) return PhotoBytesResult.NotFound
     val session = cache.session
     val cached = cache.read(photo, file)
     val result =
