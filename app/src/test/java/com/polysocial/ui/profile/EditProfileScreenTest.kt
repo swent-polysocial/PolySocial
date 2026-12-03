@@ -2,6 +2,7 @@
 // Contributors: OpenAI Codex (UI tests for editing section, year and interests, including the
 // route's offline retry and confirmed save, #235).
 // Contributors: OpenAI Codex (username field errors and offline retry, #451).
+// Contributors: Claude (Opus 5.5, Anthropic) (Figma review fixes, #451).
 package com.polysocial.ui.profile
 
 import android.app.Application
@@ -236,7 +237,7 @@ class EditProfileScreenTest {
     names.setFailure = SetUsernameResult.NetworkError
     save.performScrollTo().performClick()
     settleRoute()
-    save.assertTextContains(string(R.string.edit_profile_try_again))
+    save.assertTextContains(string(R.string.retry))
     input.performScrollTo().assertTextContains("free_2")
     assertEquals(0, closes)
     names.setFailure = null
