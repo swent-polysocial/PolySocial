@@ -12,9 +12,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -27,8 +27,8 @@ import com.polysocial.R
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.user.FakeUserProfileRepository
-import com.polysocial.model.user.MAX_PROFILE_BIO_LENGTH
 import com.polysocial.model.user.FakeUsernameRepository
+import com.polysocial.model.user.MAX_PROFILE_BIO_LENGTH
 import com.polysocial.model.user.ProfileResult
 import com.polysocial.model.user.SetUsernameResult
 import com.polysocial.model.user.UpdateProfileResult

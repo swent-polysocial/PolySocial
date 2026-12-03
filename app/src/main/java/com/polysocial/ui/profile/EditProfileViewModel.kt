@@ -94,10 +94,10 @@ sealed interface EditProfileState {
 }
 
 /**
- * Edits the signed-in student's optional username, section, year, interests and bio. The
- * repository writes the private and public copies together. Each visit is scoped to its navigation
- * entry; a different account can never save the previous account's form. Missing or failed reads
- * offer Retry and Back, and a failed write retains the form for an explicit retry.
+ * Edits the signed-in student's optional username, section, year, interests and bio. The repository
+ * writes the private and public copies together. Each visit is scoped to its navigation entry; a
+ * different account can never save the previous account's form. Missing or failed reads offer Retry
+ * and Back, and a failed write retains the form for an explicit retry.
  */
 @HiltViewModel
 class EditProfileViewModel
