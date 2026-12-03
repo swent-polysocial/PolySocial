@@ -1,5 +1,6 @@
 // Contributors: Claude (Opus 5.5, Anthropic) and Konstantinos Perdikeas (original Friends input,
 // #452); OpenAI Codex (adapted the input for Friends and Edit profile, #451).
+// Contributors: Claude (Opus 5.5, Anthropic) (Figma review fixes, #451).
 package com.polysocial.ui.common
 
 import androidx.compose.foundation.layout.Box
@@ -30,8 +31,8 @@ internal fun UsernameField(
     value: String,
     onValueChange: (String) -> Unit,
     label: String,
-    fieldDecoration: Modifier,
     modifier: Modifier = Modifier,
+    fieldDecoration: Modifier = Modifier,
     enabled: Boolean = true,
     prefixColor: Color = Ink,
     prefixSpacing: Dp = 0.dp,

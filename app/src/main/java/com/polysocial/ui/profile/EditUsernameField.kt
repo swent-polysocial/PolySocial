@@ -1,4 +1,5 @@
 // Contributors: OpenAI Codex (optional username editor from the approved #367 frames, #451).
+// Contributors: Claude (Opus 5.5, Anthropic) (Figma review fixes, #451).
 package com.polysocial.ui.profile
 
 import androidx.compose.foundation.background
@@ -24,7 +25,6 @@ import com.polysocial.ui.common.UsernameField
 import com.polysocial.ui.common.screenTextStyle
 import com.polysocial.ui.theme.Accent
 import com.polysocial.ui.theme.AccentText
-import com.polysocial.ui.theme.Border
 import com.polysocial.ui.theme.Ink
 import com.polysocial.ui.theme.Ink2
 import com.polysocial.ui.theme.Surface
@@ -67,7 +67,7 @@ internal fun EditUsernameField(form: EditProfileState.Editing, onUsername: (Stri
         fieldDecoration =
             Modifier.heightIn(min = 44.dp)
                 .background(Surface, shape)
-                .border(1.dp, if (message != null) Accent else Border, shape)
+                .then(if (message != null) Modifier.border(1.dp, Accent, shape) else Modifier)
                 .padding(horizontal = 12.dp),
     )
     if (message != null) {
