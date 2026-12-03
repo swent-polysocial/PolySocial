@@ -288,6 +288,7 @@
     <string name="scan_friend_profile_title">Public profile</string>
     <string name="scan_friend_interests">Interests</string>
     <string name="student_profile_title">Student profile</string>
+    <string name="profile_username_handle">\@%1$s</string>
     <string name="profile_friends_title">Friends</string>
     <string name="profile_friends_count">Friends · %1$d</string>
     <string name="profile_friends_unknown_count">Friends · –</string>
