@@ -1,6 +1,6 @@
 <!-- Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared unavailable profile copy, #475). -->
 <!-- Contributors: OpenAI Codex (profile visibility and bio privacy notice, #449); Claude (Opus 5.5, Anthropic) (left the username out of the notice until #451 adds it, #449). -->
-<!-- Contributors: OpenAI Codex (username collection, visibility and release notice, #451). -->
+<!-- Contributors: OpenAI Codex (profile handle, username collection, visibility and release notice, #451). -->
 <!-- Contributors: OpenAI Codex (GPT-6.2 Sol, high; location permission disclosure for #469 under Lucas Pinto Ricardo’s supervision and approval). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (Edit event's refused organizer changes, #443). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (check-in in the privacy notice, #473); Konstantinos Perdikeas (directed, reviewed and owns it). -->
@@ -338,7 +338,7 @@
     <string name="profile_visibility_public_friend">You can still appear in a public friend\'s list.</string>
     <string name="profile_visibility_offline">You\'re offline. Connect and try again to change who can see your friends list.</string>
     <string name="profile_visibility_failed">Couldn\'t save your visibility choice. Try again.</string>
-    <string name="privacy_profile_title">Name, section, year, interests and username</string>
+    <string name="privacy_profile_title">Name, section, year, interests, bio and username</string>
     <string name="privacy_profile_body">Verified students see your name, section, year, interests, any bio you add and your optional username. They can find you by your exact username. Your email stays private. Your friend code holds only your account identifier. Scanning a friend’s code uses your camera only while the scanner is open; the picture is read on your phone and never kept.</string>
     <string name="privacy_location_title">Location</string>
     <string name="privacy_location_body">Read once for distances on Map or Events. Kept in memory; map requests go to Mapbox. Check my location reads one precise fix, compares it with the venue on your phone and never stores or sends it.</string>
