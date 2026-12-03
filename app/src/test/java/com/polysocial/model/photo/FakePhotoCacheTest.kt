@@ -29,7 +29,8 @@ class FakePhotoCacheTest {
       id: String,
       eventId: String = "e1",
       uploadId: String = "AbCdEfGhIjKlMnOpQr_-09",
-  ) = Photo(eventId, id, "u1", uploadId, PhotoStatus.READY, now, Instant.MAX)
+      expiresAt: Instant = Instant.MAX,
+  ) = Photo(eventId, id, "u1", uploadId, PhotoStatus.READY, now, expiresAt)
 
   private suspend fun store(photo: Photo, file: PhotoFile, bytes: ByteArray) =
       cache.store(photo, file, bytes, cache.session)
@@ -50,6 +51,19 @@ class FakePhotoCacheTest {
     cache.clear()
     assertFalse(cache.contains(photo("u1_0"), PhotoFile.FULL))
     assertEquals(1, cache.clears)
+  }
+
+  @Test
+  fun keepOnly_removesEveryEventsExpiredPhotos_fromTheMomentTheyExpire() = runTest {
+    val expired = photo("u1_0", eventId = "e2", expiresAt = now)
+    val stillValid = photo("u1_1", eventId = "e2", expiresAt = now.plusSeconds(1))
+    store(expired, PhotoFile.THUMBNAIL, byteArrayOf(1))
+    store(stillValid, PhotoFile.THUMBNAIL, byteArrayOf(2))
+
+    assertTrue(cache.keepOnly("e1", emptyList(), now))
+
+    assertFalse(cache.contains(expired, PhotoFile.THUMBNAIL))
+    assertTrue(cache.contains(stillValid, PhotoFile.THUMBNAIL))
   }
 
   @Test

@@ -2,8 +2,10 @@
 // Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.photo
 
+import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneOffset
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -18,7 +20,7 @@ class CachedPhotoReaderTest {
   private val now = Instant.parse("2026-12-02T18:00:00Z")
   private val repository = FakePhotoRepository(currentUid = "u1", now = now)
   private val cache = FakePhotoCache()
-  private val reader = CachedPhotoReader(repository, cache)
+  private val reader = CachedPhotoReader(repository, cache, Clock.fixed(now, ZoneOffset.UTC))
   private val files = PreparedPhoto(byteArrayOf(1, 2), byteArrayOf(3))
   private val photo =
       Photo(
@@ -73,6 +75,25 @@ class CachedPhotoReaderTest {
 
     assertTrue(cache.contains(photo, PhotoFile.THUMBNAIL))
     assertFalse(cache.contains(photo, PhotoFile.FULL))
+  }
+
+  @Test
+  fun anExpiredPhoto_isNotFound_evenCachedOrOffline_untilItsLastSecond() = runTest {
+    val expired = photo.copy(expiresAt = now)
+    val lastSecond = photo.copy(id = "u2_1", expiresAt = now.plusSeconds(1))
+    for (p in listOf(expired, lastSecond)) {
+      repository.seedPhoto(p, files)
+      cache.store(p, PhotoFile.THUMBNAIL, byteArrayOf(9), cache.session)
+    }
+
+    // Its album was deleted by the TTL: neither the cache nor the network shows it.
+    assertEquals(PhotoBytesResult.NotFound, reader.thumbnail(expired))
+    assertEquals(PhotoBytesResult.NotFound, reader.fullPhoto(expired))
+    assertEquals(0, repository.reads)
+    assertArrayEquals(
+        byteArrayOf(9),
+        (reader.thumbnail(lastSecond) as PhotoBytesResult.Bytes).bytes,
+    )
   }
 
   @Test
