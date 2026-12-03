@@ -255,6 +255,7 @@ class EditProfileViewModelTest {
         profile.copy(username = "new.name", bio = "Likes hiking"),
         profiles.updatedProfiles.single(),
     )
+    assertEquals(listOf(profile.copy(username = "new.name")), profiles.updateOriginals)
   }
 
   @Test
