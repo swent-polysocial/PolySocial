@@ -51,11 +51,16 @@ interface PhotoCache {
  * [PhotoCache] in the app's cache folder, `album_photos/<event>/<photo>.<upload
  * ID>.<expiry>.<file>`, where `<event>` is the event ID's SHA-256 (any ID makes a valid folder
  * name) and `<expiry>` the photo's expiry in epoch seconds. Writes go to a temporary file first, so
- * a file is never read half-written. Android may also delete the cache folder when storage runs
- * low.
+ * a file is never read half-written, and a failed write deletes it. Android may also delete the
+ * cache folder when storage runs low.
+ *
+ * @param writeFile writes a temporary file; a test makes it fail halfway.
  */
 @Singleton
-class FilePhotoCache(private val root: File) : PhotoCache {
+class FilePhotoCache(
+    private val root: File,
+    private val writeFile: (File, ByteArray) -> Unit = File::writeBytes,
+) : PhotoCache {
   @Inject constructor(@ApplicationContext context: Context) : this(File(context.cacheDir, FOLDER))
 
   override suspend fun read(photo: Photo, file: PhotoFile): ByteArray? =
@@ -74,7 +79,9 @@ class FilePhotoCache(private val root: File) : PhotoCache {
         var temporary: File? = null
         try {
           if (!folder.isDirectory && !folder.mkdirs()) return@withContext false
-          temporary = File.createTempFile("photo", ".tmp", folder).also { it.writeBytes(bytes) }
+          // Assigned before writing, so a write that fails halfway still deletes the partial file.
+          temporary = File.createTempFile("photo", ".tmp", folder)
+          writeFile(temporary, bytes)
           temporary.renameTo(target)
         } catch (e: IOException) {
           false
