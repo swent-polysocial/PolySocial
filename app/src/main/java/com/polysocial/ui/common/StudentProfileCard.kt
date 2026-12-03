@@ -4,7 +4,8 @@
 // the group member's profile shares it, #368); Konstantinos Perdikeas (directed, reviewed and owns
 // it).
 // Contributors: Claude (Opus 5.5, Anthropic) (Figma review fixes, #449).
-// Contributors: OpenAI Codex (optional username beneath the profile details, #451).
+// Contributors: OpenAI Codex (optional username beneath the name, #451).
+// Contributors: Claude (Opus 5.5, Anthropic) (Figma review fixes, #451).
 package com.polysocial.ui.common
 
 import androidx.compose.foundation.background
@@ -44,7 +45,7 @@ import com.polysocial.ui.theme.SuccessSoft
 
 /**
  * A student's public profile as Figma "Scanned student · Public profile" draws it: their initials,
- * name, section, year and optional username, optional bio, then interests (none shown when they
+ * name, optional username, section and year, optional bio, then interests (none shown when they
  * chose none). Shared by Scan a friend's code (#359), a group member's profile (#368), My profile
  * (#495) and the friend card. The bio remains visible for both public and private profiles (#449).
  */
@@ -89,22 +90,22 @@ private fun ProfileHeader(profile: PublicProfile) {
           style = screenTextStyle(22, 27.7f, FontWeight.ExtraBold),
           modifier = Modifier.testTag(C.Tag.student_profile_name).semantics { heading() },
       )
-      Text(
-          studentDetails(profile.section, profile.year),
-          color = Ink2,
-          style = screenTextStyle(14, 18f),
-          modifier = Modifier.testTag(C.Tag.student_profile_details),
-      )
       profile.username
           ?.takeIf { it.isNotBlank() }
           ?.let { name ->
             Text(
                 stringResource(R.string.profile_username_handle, name),
                 color = Ink2,
-                style = screenTextStyle(12, 15f),
-                modifier = Modifier.padding(top = 4.dp).testTag(C.Tag.student_profile_username),
+                style = screenTextStyle(13, 17f),
+                modifier = Modifier.testTag(C.Tag.student_profile_username),
             )
           }
+      Text(
+          studentDetails(profile.section, profile.year),
+          color = Ink2,
+          style = screenTextStyle(14, 18f),
+          modifier = Modifier.testTag(C.Tag.student_profile_details),
+      )
     }
   }
 }

@@ -1,6 +1,7 @@
 // Contributors: Claude (Sonnet 5.5, Anthropic) (wrote these tests of the signed-in student's own
 // profile screen, #495).
 // Contributors: OpenAI Codex (displaying the optional profile username, #451).
+// Contributors: Claude (Opus 5.5, Anthropic) (Figma review fixes, #451).
 package com.polysocial.ui.profile
 
 import android.content.Context
@@ -20,6 +21,7 @@ import com.polysocial.model.user.PublicProfile
 import com.polysocial.resources.C
 import com.polysocial.ui.theme.PolySocialTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -62,9 +64,14 @@ class MyProfileScreenTest {
   }
 
   @Test
-  fun aClaimedUsernameIsShownWithOneAtSign() {
+  fun aClaimedUsernameIsShownWithOneAtSignBetweenTheNameAndTheDetails() {
     show(StudentProfileUiState.Found(me.copy(username = "demo_3")))
-    compose.onNodeWithTag(C.Tag.student_profile_username).assertTextEquals("@demo_3")
+    val username = compose.onNodeWithTag(C.Tag.student_profile_username)
+    username.assertTextEquals("@demo_3")
+
+    val top = { tag: String -> compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.top }
+    assertTrue(top(C.Tag.student_profile_name) < top(C.Tag.student_profile_username))
+    assertTrue(top(C.Tag.student_profile_username) < top(C.Tag.student_profile_details))
   }
 
   @Test
