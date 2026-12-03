@@ -3,6 +3,7 @@
 // Contributors: Claude Opus 5.5 (moved the scanned student's card out of Scan a friend's code so
 // the group member's profile shares it, #368); Konstantinos Perdikeas (directed, reviewed and owns
 // it).
+// Contributors: Claude (Opus 5.5, Anthropic) (Figma review fixes, #449).
 package com.polysocial.ui.common
 
 import androidx.compose.foundation.background
@@ -56,12 +57,12 @@ fun StudentProfileCard(profile: PublicProfile, modifier: Modifier = Modifier) {
           Spacer(Modifier.height(16.dp))
           Text(
               bio,
-              color = Ink2,
+              color = Ink,
               style = screenTextStyle(14, 20f),
               modifier = Modifier.testTag(C.Tag.student_profile_bio),
           )
         }
-    Spacer(Modifier.height(30.dp))
+    Spacer(Modifier.height(if (profile.bio.isNullOrBlank()) 30.dp else 16.dp))
     ProfileInterests(profile)
   }
 }
