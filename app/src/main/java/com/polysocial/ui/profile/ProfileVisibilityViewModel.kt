@@ -1,7 +1,6 @@
 // Contributors: OpenAI Codex (student friends-list audience state and persistence, #449).
 // Contributors: Claude (Opus 5.5, Anthropic) (moved the audience editor out of PrivacyViewModel
-// into
-// its own student-only ViewModel after review, #449).
+// into its own student-only ViewModel after review, #449).
 package com.polysocial.ui.profile
 
 import androidx.lifecycle.ViewModel

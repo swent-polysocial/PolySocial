@@ -354,7 +354,7 @@ class PrivacyScreenTest {
     rule.onNodeWithTag(C.Tag.privacy_chats).performScrollTo().assertIsDisplayed()
     rule.onNodeWithText(text(R.string.privacy_chats_body)).assertIsDisplayed()
     rule.onNodeWithTag(C.Tag.privacy_full_notice).performScrollTo().performClick()
-    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 30 November 2026")
+    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 3 December 2026")
   }
 
   @Test
@@ -560,7 +560,7 @@ class PrivacyScreenTest {
                 "there.",
             "Deleting your account doesn't erase a group message's text; only unsending does.",
         )
-    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 30 November 2026")
+    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 3 December 2026")
   }
 
   @Test
