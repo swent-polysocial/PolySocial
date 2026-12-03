@@ -31,11 +31,14 @@ class FakePhotoCacheTest {
       uploadId: String = "AbCdEfGhIjKlMnOpQr_-09",
   ) = Photo(eventId, id, "u1", uploadId, PhotoStatus.READY, now, Instant.MAX)
 
+  private suspend fun store(photo: Photo, file: PhotoFile, bytes: ByteArray) =
+      cache.store(photo, file, bytes, cache.session)
+
   @Test
   fun theCache_storesPerUpload_keepsOnlyTheListedPhotos_andClears() = runTest {
-    assertTrue(cache.store(photo("u1_0"), PhotoFile.FULL, byteArrayOf(1)))
-    cache.store(photo("u1_1"), PhotoFile.FULL, byteArrayOf(2))
-    cache.store(photo("u1_1", eventId = "e2"), PhotoFile.FULL, byteArrayOf(3))
+    assertTrue(store(photo("u1_0"), PhotoFile.FULL, byteArrayOf(1)))
+    store(photo("u1_1"), PhotoFile.FULL, byteArrayOf(2))
+    store(photo("u1_1", eventId = "e2"), PhotoFile.FULL, byteArrayOf(3))
 
     assertArrayEquals(byteArrayOf(1), cache.read(photo("u1_0"), PhotoFile.FULL))
     assertNull(cache.read(photo("u1_0", uploadId = "ZZCdEfGhIjKlMnOpQr_-09"), PhotoFile.FULL))
@@ -50,11 +53,28 @@ class FakePhotoCacheTest {
   }
 
   @Test
+  fun aStoreFromBeforeAClear_storesNothing_evenWhenTheClearFailed() = runTest {
+    val before = cache.session
+    cache.clear()
+    assertFalse(cache.store(photo("u1_0"), PhotoFile.FULL, byteArrayOf(1), before))
+    assertFalse(cache.contains(photo("u1_0"), PhotoFile.FULL))
+
+    val failedSession = cache.session
+    cache.failClear = true
+    try {
+      cache.clear()
+      fail("clear should throw")
+    } catch (expected: IOException) {
+      assertFalse(cache.store(photo("u1_0"), PhotoFile.FULL, byteArrayOf(1), failedSession))
+    }
+  }
+
+  @Test
   fun theCache_fails_asItIsTold() = runTest {
     cache.failWrites = true
-    assertFalse(cache.store(photo("u1_0"), PhotoFile.FULL, byteArrayOf(1)))
+    assertFalse(store(photo("u1_0"), PhotoFile.FULL, byteArrayOf(1)))
     cache.failWrites = false
-    cache.store(photo("u1_0"), PhotoFile.FULL, byteArrayOf(1))
+    store(photo("u1_0"), PhotoFile.FULL, byteArrayOf(1))
     cache.failClear = true
     try {
       cache.clear()

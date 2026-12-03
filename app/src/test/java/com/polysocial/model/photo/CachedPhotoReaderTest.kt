@@ -4,6 +4,9 @@ package com.polysocial.model.photo
 
 import java.time.Duration
 import java.time.Instant
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -71,4 +74,22 @@ class CachedPhotoReaderTest {
     assertTrue(cache.contains(photo, PhotoFile.THUMBNAIL))
     assertFalse(cache.contains(photo, PhotoFile.FULL))
   }
+
+  @Test
+  fun aDownloadThatFinishesAfterTheSessionIsCleared_isNeitherShownNorCached() =
+      runTest(UnconfinedTestDispatcher()) {
+        repository.seedPhoto(photo, files)
+        val gate = CompletableDeferred<Unit>()
+        repository.readGate = gate
+
+        val result = async { reader.thumbnail(photo) }
+        cache.clear() // Logout while the download is paused.
+        gate.complete(Unit)
+
+        assertEquals(PhotoBytesResult.NotAllowed, result.await())
+        assertFalse(cache.contains(photo, PhotoFile.THUMBNAIL))
+        // The next session reads and caches it again.
+        assertTrue(reader.thumbnail(photo) is PhotoBytesResult.Bytes)
+        assertTrue(cache.contains(photo, PhotoFile.THUMBNAIL))
+      }
 }
