@@ -100,6 +100,20 @@ class FilePhotoCacheTest {
   }
 
   @Test
+  fun aWriteThatFailsHalfway_isReported_andLeavesNoPartialFile() = runTest {
+    // Some of the photo's bytes reach the disk, then the write fails, like a full disk.
+    val failing =
+        FilePhotoCache(root) { file, bytes ->
+          file.writeBytes(bytes.copyOf(1))
+          throw IOException("disk full")
+        }
+
+    assertFalse(failing.store(photo(), PhotoFile.FULL, byteArrayOf(1, 2, 3)))
+    assertNull(failing.read(photo(), PhotoFile.FULL))
+    assertEquals(emptyList<String>(), root.listFiles()!!.single().list()!!.toList())
+  }
+
+  @Test
   fun keepOnly_leavesAnotherEventsFilesItCantDate() = runTest {
     cache.store(photo(eventId = "e2"), PhotoFile.THUMBNAIL, byteArrayOf(1))
     val otherEvent = root.listFiles()!!.single()
