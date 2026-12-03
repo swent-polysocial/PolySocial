@@ -1,8 +1,9 @@
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; check-in flow and session-ended state for #469
 // under Lucas Pinto Ricardo’s
 // supervision and approval).
-// Contributors: Claude (Opus 5.5, Anthropic) (the entrance QR scan, #470; kept the scanner shut
-// while a scanned code is saved, #470 review); Ayoub Fechtane (directed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (the entrance QR scan, #470; kept the scanner and
+// the location check shut while a scanned code is saved, #470 reviews); Ayoub Fechtane (directed
+// and owns it).
 package com.polysocial.ui.event.checkin
 
 import androidx.lifecycle.ViewModel
@@ -131,7 +132,10 @@ constructor(
   private var target: CheckInTarget? = null
   private var operation: Job? = null
 
-  /** The write of a scanned code, which goes on when the scanner is closed (see [closeScan]). */
+  /**
+   * The write of a scanned code, which goes on when the scanner is closed (see [closeScan]) and
+   * stops when the screen is: its result is only shown on the screen it was scanned from.
+   */
   private var codeSave: Job? = null
 
   fun open(target: CheckInTarget) {
@@ -143,6 +147,7 @@ constructor(
 
   fun close() {
     operation?.cancel()
+    codeSave?.cancel()
     target = null
     closeScan()
     mutableState.value = CheckInState.Stage.LOADING
@@ -155,9 +160,13 @@ constructor(
     mutableState.value = CheckInState.Stage.READY
   }
 
-  /** Returns true when the UI should launch Android's location permission prompt. */
+  /**
+   * Returns true when the UI should launch Android's location permission prompt. Ignored while a
+   * scanned code is being saved, as [onScanQr] is: a location result would replace its check-in.
+   */
   fun onLocationAction(preciseGranted: Boolean): Boolean {
     val target = target ?: return false
+    if (codeSave?.isActive == true) return false
     when (state.value) {
       CheckInState.Stage.STATUS_ERROR -> {
         readStatus(target)

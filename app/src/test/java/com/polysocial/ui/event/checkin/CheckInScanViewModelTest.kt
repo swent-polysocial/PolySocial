@@ -1,5 +1,6 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests of the entrance QR scan, #470;
-// the scanner staying shut while saving, #470 review); Ayoub Fechtane (directed and owns them).
+// the scanner and the location check staying shut while saving, #470 reviews); Ayoub Fechtane
+// (directed and owns them).
 package com.polysocial.ui.event.checkin
 
 import com.polysocial.model.checkin.CheckInRepository
@@ -315,6 +316,41 @@ class CheckInScanViewModelTest {
     assertNull(vm.scan.value)
     assertEquals(CheckInState.Confirmed(checkedInAt), vm.state.value)
     assertEquals(listOf(TOKEN), repository.scannedTokens)
+  }
+
+  @Test
+  fun checkMyLocation_whileAClosedScannersCodeIsSaving_isIgnored_soTheCheckInStays() = runTest {
+    val gate = CompletableDeferred<Unit>()
+    repository.checkInGate = gate
+    val vm = scanning()
+    vm.onCodeScanned("polysocial://checkin/venue-event/$TOKEN")
+    runCurrent()
+    vm.closeScan()
+
+    assertEquals(false, vm.onLocationAction(preciseGranted = true))
+    runCurrent()
+    assertEquals("No fix over a code still being saved", 0, location.preciseRequestCount)
+    assertEquals(Stage.READY, vm.state.value)
+
+    gate.complete(Unit)
+    runCurrent()
+    assertEquals(CheckInState.Confirmed(checkedInAt), vm.state.value)
+  }
+
+  @Test
+  fun closingTheScreenWhileACodeIsSaving_dropsItsResult() = runTest {
+    val gate = CompletableDeferred<Unit>()
+    repository.checkInGate = gate
+    val vm = scanning()
+    vm.onCodeScanned("polysocial://checkin/venue-event/$TOKEN")
+    runCurrent()
+    vm.closeScan()
+    vm.close()
+
+    gate.complete(Unit)
+    runCurrent()
+    assertEquals("A closed screen shows no result", Stage.LOADING, vm.state.value)
+    assertNull(vm.scan.value)
   }
 
   @Test
