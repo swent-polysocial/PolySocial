@@ -64,6 +64,15 @@ internal sealed interface CheckInState {
   }
 
   data class Confirmed(val time: Instant) : CheckInState
+
+  companion object {
+    /**
+     * The location's failures, whose screens offer Scan entrance QR next to their own way out: the
+     * screen shows the button and [CheckInViewModel.onScanQr] opens the scanner from them.
+     */
+    val QR_FALLBACK =
+        setOf(Stage.DENIED, Stage.APPROXIMATE_ONLY, Stage.TOO_FAR, Stage.NO_FIX, Stage.TIMED_OUT)
+  }
 }
 
 /** Why a scanned entrance code checked nobody in: the sheets over the paused camera (#470). */
@@ -208,7 +217,7 @@ constructor(
    */
   fun onScanQr() {
     if (target == null || codeSave?.isActive == true) return
-    if (state.value != CheckInState.Stage.READY && state.value !in SCAN_OFFERED) return
+    if (state.value != CheckInState.Stage.READY && state.value !in CheckInState.QR_FALLBACK) return
     scannedToken = null
     mutableScan.value = EntranceScanState.Scanning
   }
@@ -378,15 +387,5 @@ constructor(
 
   private companion object {
     const val STATUS_TIMEOUT_MILLIS = 10_000L
-
-    /** The screens that offer Scan entrance QR besides the prompt: the location's failures. */
-    val SCAN_OFFERED =
-        setOf(
-            CheckInState.Stage.DENIED,
-            CheckInState.Stage.APPROXIMATE_ONLY,
-            CheckInState.Stage.TOO_FAR,
-            CheckInState.Stage.NO_FIX,
-            CheckInState.Stage.TIMED_OUT,
-        )
   }
 }

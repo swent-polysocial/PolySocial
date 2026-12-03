@@ -1,8 +1,8 @@
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared student UI primitives, #475).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; implemented Figma Section 20 for #469 under Lucas
 // Pinto Ricardo’s supervision and approval).
-// Contributors: Claude (Opus 5.5, Anthropic) (Scan entrance QR opens the scanner, #470); Ayoub
-// Fechtane (directed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (Scan entrance QR opens the scanner, #470; one
+// shared set of the screens offering it, #470 review); Ayoub Fechtane (directed and owns it).
 package com.polysocial.ui.event.checkin
 
 import androidx.annotation.DrawableRes
@@ -272,7 +272,7 @@ private fun CheckInButtons(
           state == Stage.EVENT_UNAVAILABLE ||
           state == Stage.REGISTRATION_REQUIRED ||
           state == Stage.SESSION_ENDED -> OutlineButton(back, CheckInTags.BACK + "_footer", onBack)
-      state in qrFallback -> QrFallbackButtons(state, onCheck, onQr, onSettings)
+      state in CheckInState.QR_FALLBACK -> QrFallbackButtons(state, onCheck, onQr, onSettings)
       else -> {
         PrimaryButton(retry, true, CheckInTags.RETRY, onClick = onCheck)
         OutlineButton(back, CheckInTags.BACK + "_footer", onBack)
@@ -309,9 +309,6 @@ private fun ColumnScope.QrFallbackButtons(
   if (approximate) OutlineButton(settings, CheckInTags.SETTINGS, onSettings)
   else OutlineButton(retry, CheckInTags.RETRY, onCheck)
 }
-
-private val qrFallback =
-    setOf(Stage.DENIED, Stage.APPROXIMATE_ONLY, Stage.TOO_FAR, Stage.NO_FIX, Stage.TIMED_OUT)
 
 private fun problem(stage: Stage): Pair<Int, Int> =
     when (stage) {
