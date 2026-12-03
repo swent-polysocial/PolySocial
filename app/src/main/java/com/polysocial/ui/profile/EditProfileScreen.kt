@@ -1,6 +1,7 @@
 // Contributors: OpenAI Codex (bio field, counter and visibility hint, #449).
 // Contributors: OpenAI Codex (profile editor reusing setup fields and chips, #235).
 // Contributors: Claude (Sonnet 5.5, Anthropic) (its own screen tag now the pencil is gone, #495).
+// Contributors: Claude (Opus 5.5, Anthropic) (Figma review fixes, #449).
 package com.polysocial.ui.profile
 
 import androidx.activity.compose.BackHandler
@@ -187,8 +188,7 @@ fun EditProfileScreen(
             }
             PrimaryButton(
                 stringResource(
-                    if (state.failure == null) R.string.edit_profile_save
-                    else R.string.edit_profile_try_again
+                    if (state.failure == null) R.string.edit_profile_save else R.string.retry
                 ),
                 enabled = !locked && state.valid && state.changed,
                 tag = EditProfileTags.SAVE,
@@ -222,7 +222,7 @@ private fun BioField(value: String, onChange: (String) -> Unit, enabled: Boolean
               .semantics { contentDescription = label }
               .testTag(EditProfileTags.BIO),
   )
-  Spacer(Modifier.height(12.dp))
+  Spacer(Modifier.height(16.dp))
   Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
     Text(
         stringResource(R.string.edit_profile_bio_hint),
