@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Contributors: OpenAI Codex (bio and privacy choice copy, #449). -->
 <!-- Contributors: OpenAI Codex (student profile edit and recovery copy, #235). -->
-<!-- Contributors: OpenAI Codex (username field, errors and profile handle, #451). -->
+<!-- Contributors: OpenAI Codex (username field and errors, #451). -->
 <resources>
     <string name="edit_profile_username">Username · optional</string>
     <string name="edit_profile_existing_username">Username</string>
