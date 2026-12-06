@@ -1,3 +1,4 @@
+<!-- Contributors: Claude (Opus 5.5, Anthropic) (the unread chats design and its rules, section 3.13, #458); Franciszek Najda (directed it). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the album repository contract noted as built, #424); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (drafted the event album model, #421); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 <!-- Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared renderer for the event location map, #389). -->
@@ -933,6 +934,80 @@ flowchart TB
 - **Tests the PO's review asked for.** #423: reading is allowed for a checked-in student, a student organizer and a verified association organizer, and refused for a revoked association organizer, an organizer whose `users/{uid}` is gone (deleted account), a student whose check-in is gone, a student removed from a private event, and anyone else; writing is refused for another `uploadId`, a `ready` document and a deleted account. After Lucas's review of #566: another student in the circle can't `get` or `list` an `uploading` document, its uploader can, and #424's two queries are allowed; a student whose profile was created again as an association is refused by Firestore; a file write and `ready` are refused with the marker and the profile both present. #425: `deleteAccount` has deleted a photo's files before it deletes the Auth user; a slot used again keeps its new files when the old document's `deletePhotoFiles` runs late or retries after the replacement uploaded; with more check-ins than one batch, all are deleted before the profile; a run stopped after the marker or after one batch leaves the profile, and Retry deletes the rest, then the profile; a check-in committed just before the marker is deleted, and one written after it is refused; an association's call writes no marker; once the profile is gone, no check-in of the student is left.
 - **Tasks** (created in Sprint 6, updated to match): #422 the album in Figma (2 h), #423 Cloud Storage and the rules (4 h), #424 the repository, preparation and cache (5 h; in 3 PRs: the contract, built: `model/photo`'s `Photo`, slot helpers, `albumOf`, `PreparedPhoto`, `PhotoRepository` and `FakePhotoRepository`; then the Firestore and Storage repository, built: `FirestorePhotoRepository`, every write a transaction after server reads of the event and the student's own photos, Storage retries bounded to 30 s; then preparation and `PhotoCache`, built: `AndroidPhotoPreparer`, `FilePhotoCache` cleared with the session, `CachedPhotoReader`), #425 deletion with the account and the event, and `deletePhotoFiles` (3 h), #426 the album screens (4 h), #388 adding photos and the privacy notice (4 h).
 
+### 3.13 Unread chats (Product Backlog, decided in #458)
+
+```mermaid
+flowchart TB
+  classDef pb fill:#dbe4ff,stroke:#364fc7,color:#000
+  classDef ext fill:#fff3bf,stroke:#e67700,color:#000
+
+  tab["Chats tab<br/>unread rows in bold, #586"]:::pb --> tabVM["<b>Chats ViewModel</b><br/>unread = latest message another's,<br/>newer than readUpTo or no marker"]:::pb
+  bar["Tab bar<br/>dot on Chats, no count"]:::pb --> tabVM
+  chatS["Group or one-to-one chat"]:::pb --> chatVM["<b>Chat ViewModels</b><br/>mark read up to the latest message shown"]:::pb
+  tabVM --> repo["<b>OneToOneChatRepository</b> · <b>MessageRepository</b><br/>my read chats · mark read"]:::pb
+  chatVM --> repo
+  repo --> fs[("Firestore<br/>users/{uid}/readChats/{pairId}<br/>users/{uid}/readGroupChats/{eventId}~{groupId}")]:::ext
+  leave["leaveGroup (#232)"]:::pb -. "deletes the group's" .-> fs
+  del["deleteAccount"]:::pb -. "deletes both" .-> fs
+```
+
+- **What is stored.** A student's read position on a chat is their own private marker, holding exactly `readUpTo`: the `createdAt` of the latest message the chat screen showed them. One-to-one chats use `users/{uid}/readChats/{pairId}` and group chats `users/{uid}/readGroupChats/{eventId}~{groupId}`, two collections as for delete for me (3.8), so a pair ID and a group's ID never meet. Times the student saw, not the server's time when the chat was opened: a message stored between the screen's last update and the write would otherwise count as read without ever being seen. Nothing is stored on the chat or the message, so nobody learns what another student has read (no read receipts).
+- **What counts as read.** Opening a chat marks it read up to its latest message, and the position follows new messages while the chat stays open on the screen. A chat is **unread** when it has a latest message, that message is another student's (a deleted author's, with an empty `senderId`, included), and either it is newer than `readUpTo` or the student has **no marker** for the chat. So when the feature ships, every chat whose latest message is someone else's shows as unread until it is opened once. A chat whose latest message is the student's own, or without a message, is never unread. An unsend keeps its message's time, so it changes nothing. The decision is one pure function in `model/chat`, unit-tested, applied by the Chats ViewModel to its rows.
+- **What the tab shows** (Figma section 28, #586, decided by the Sprint 8 PO on 2026-12-03): an unread row has its chat name, time, members and latest message in bold; the tab bar's Chats icon has a dot, no count, on every tab while at least one chat is unread. A chat hidden by delete for me isn't listed, so it never counts.
+- **Offline.** The tab reads the markers from Firestore's cache, like the rest of the list. The marker is written with a plain `set`, **queued offline rather than refused**, unlike the app's other shared writes (#546 decides the general model); the chat shows as read on the device at once. The last write wins: a write that reaches the server behind a newer time (another device read further meanwhile) is refused by the forward-only rule, and the cache takes the server's time back, which changes nothing the student would notice.
+- **Leaving and account deletion.** Leaving a group deletes the leaver's read marker in #232's leave transaction, without reading it, next to the delete-for-me marker (3.8), so a rejoined group's chat starts unread. `deleteAccount` deletes `users/{uid}/readChats/*` and `users/{uid}/readGroupChats/*` in the step that deletes the delete-for-me markers (section 7). A one-to-one marker stays while the account does, like a delete-for-me marker.
+- **Cost.** One listener per collection on the Chats tab (one read per marker when it starts), and one write when a chat is opened or a message arrives while it is open. No index.
+- **Privacy notice.** The read markers are personal data (which chats the student opened, and when): the UI task updates the notice to say what is stored, that only the student sees it, and that it is deleted with the account, or for a group chat when they leave it.
+- **Tasks, one PR each:** the rules (built), the repository (read markers and mark read, Firestore and fake), the leave's and `deleteAccount`'s deletions, then the Chats tab, the tab bar dot, the chat screens marking read and the privacy notice.
+
+**Security Rules** (built, #458; `firestore.rules`, in the shape of `hiddenChats` and `hiddenGroupChats`, sharing `isMarkerOwner()`, `isMarkerData(field)`, now taking the field's name, and the group checks moved out of the `hiddenGroupChats` block, `isInGroupOfChat`, `isInGroupOfChatAfter` and `isGroupMarkerDelete`):
+
+```
+match /users/{uid}/readChats/{pairId} {
+  function isValidMarker() {
+    return isMarkerOwner(uid)
+        && isPairIdOf(pairId, uid)
+        && exists(/databases/$(database)/documents/chats/$(pairId))
+        && isMarkerData('readUpTo');
+  }
+  allow get, list: if isMarkerOwner(uid);
+  allow create: if isValidMarker();
+  allow update: if isValidMarker()
+      && request.resource.data.readUpTo >= resource.data.readUpTo;
+}
+
+match /users/{uid}/readGroupChats/{chatId} {
+  function isValidMarker() {
+    return isMarkerOwner(uid)
+        && isInGroupOfChat(chatId, uid)
+        && isMarkerData('readUpTo');
+  }
+  allow get, list: if isMarkerOwner(uid);
+  allow create: if isValidMarker();
+  allow update: if isValidMarker()
+      && request.resource.data.readUpTo >= resource.data.readUpTo;
+  allow delete: if isGroupMarkerDelete(uid, chatId);
+}
+```
+
+Each condition, replaced by `true` in turn (and the forward-only check removed), made at least one of the rules tests below fail, and the delete-for-me tests still pass on the shared functions.
+
+**Allowed:**
+1. A student writes their own marker `users/{uid}/readChats/{pairId}` for an existing chat of theirs, read-only ones and one with a deleted account included: exactly `readUpTo`, a timestamp no later than the server's time (the server's time itself passes). They move it forward (the same time again passes too), get it and list their own markers.
+2. A group member writes their own marker `users/{uid}/readGroupChats/{eventId}~{groupId}` for a group they are in, with the same content, moves it forward, gets it and lists their own.
+3. Leaving a group deletes the leaver's read marker in the leave transaction without reading it, whether or not it exists, with their delete-for-me marker, also as the last member and under a deletion marker; once out of the group, its owner deletes it.
+4. The other students of the chat or group see no change, and still write their own markers, also when the first student is under a deletion marker.
+
+**Denied:**
+1. A read marker holding anything but exactly `readUpTo`, a timestamp no later than the server's time: another field too or instead, `hiddenUpTo` (and `readUpTo` in a delete-for-me marker), no field, a future time, a string, a number, `null`.
+2. Moving a marker back: a millisecond earlier, or the epoch, by `update` or `set`; a write queued offline that reaches the server behind a newer one changes nothing.
+3. A one-to-one marker for a chat that doesn't exist, another pair's chat, or under an ID that isn't the exact pair ID (unsorted, a trailing `~`, one UID, a group's ID).
+4. A group marker for a group its owner isn't in (another group of the event, a missing group, the same group ID under another event, after leaving), or under an ID that isn't exactly `{eventId}~{groupId}` (a trailing `~`, three parts, one part, an empty event ID, the parts swapped, a pair ID).
+5. Reading another student's markers, by `get` or list, whether or not they exist, even the chat's other student or a member of the group; writing them; deleting a one-to-one marker, one's own included; deleting a group marker while its owner is in the group, by anyone else, or under an ID that isn't exactly two non-empty parts.
+6. Collection-group queries on `readChats` or `readGroupChats`, and any subcollection of a marker.
+7. A caller under a `deletedAccounts/{uid}` marker: reading, creating or moving their markers.
+8. An association, unverified or verified, with or without an `@epfl.ch` email, an unverified `@epfl.ch` account, a token without `email_verified`, a verified non-EPFL account with a student's profile and a signed-out user: no read marker of either kind, not even of their own chat or group.
+
 ## 4. Key flows
 
 Each flow shows who calls whom, top to bottom. "App" is the screen together with its ViewModel.
@@ -1103,6 +1178,7 @@ flowchart LR
   directMsgs["chats/{pairId}/messages<br/>#365"]:::pb
   hidden["users/{uid}/hiddenChats/{pairId}<br/>delete for me, #365"]:::pb
   hiddenGroup["users/{uid}/hiddenGroupChats/{eventId}~{groupId}<br/>delete for me, #365"]:::pb
+  readMarkers["users/{uid}/readChats/{pairId}<br/>readGroupChats/{eventId}~{groupId}<br/>read state, #458"]:::pb
   storage[("Cloud Storage<br/>albums/{eventId}/{photoId}/… · profilePhotos")]:::ext
   names["usernames/{name}<br/>get only, #366"]:::pb
   friendList["publicProfiles/{uid}/friends/{friendUid}<br/>kept by a trigger, #366"]:::pb
@@ -1134,6 +1210,8 @@ flowchart LR
   hidden -. "pairId" .-> direct
   users --> |"own, private"| hiddenGroup
   hiddenGroup -. "eventId, groupId" .-> groups
+  users --> |"own, private"| readMarkers
+  readMarkers -. "pairId · eventId, groupId" .-> direct
 ```
 
 ### 5.2 Collections and key fields
@@ -1162,6 +1240,7 @@ flowchart LR
 | `chats/{pairId}/messages/{id}` | group chat's fields (#237): `senderId` (empty after account deletion, displayed as Deleted account), `text` (1–1000; empty once its sender unsends it, displayed as "This message was deleted"), server-set `createdAt` | 🟦 decided in #365; rules 🟩 S7 #428 (unsend 🟩 S8 #435) |
 | `users/{uid}/hiddenChats/{pairId}` | delete for me: exactly `hiddenUpTo`, the later of the `createdAt` of the latest message the student saw when they deleted the chat and, if they were friends, the friendship's `acceptedAt`; the chat is off their Chats list while neither its latest message nor a current friendship's `acceptedAt` is newer. Only its owner reads and writes it, and only moves it forward; no client deletes it, so it stays until the account is deleted. `deleteAccount` deletes the account's markers (deleting `users/{uid}` doesn't) | 🟦 decided in #365; 🟩 S8 #437 (repository and rules; the Chats tab's action is #438) |
 | `users/{uid}/hiddenGroupChats/{eventId}~{groupId}` | delete for me in a group chat: exactly `hiddenUpTo`, as above, or the group's `createdAt` for a group chat without a message. Only its owner reads, creates or moves it, for a group they are in, and only forward; leaving the group deletes it (#232's leave transaction), so a rejoined group's chat is listed again. `deleteAccount` deletes them with the one-to-one markers | 🟦 decided in #365; 🟩 S8 #441 (repository, rules and the leave's delete; the Chats tab's action, #442, not yet) |
+| `users/{uid}/readChats/{pairId}`, `users/{uid}/readGroupChats/{eventId}~{groupId}` | read state: exactly `readUpTo`, the `createdAt` of the latest message the chat screen showed the student. The chat is unread while its latest message is another student's and newer, or there is no marker. Only its owner reads and writes it, for an existing chat of theirs or a group that lists them, and only forward; written with a plain `set`, queued offline. Leaving the group deletes a group one; `deleteAccount` deletes both (section 7) | 🟦 decided in #458 (3.13); rules built, #458 |
 | `reports/{reporterUid}~{messagePath}` | `reporterUid`, `reportedUid`, `chatPath`, `messageId`, `reason` (`spam`, `harassment`, `inappropriate`, `other`), `text` (the one reported message, 1–1000), server-set `createdAt`. Read only in the console; deleted by the admin, and with either account | 🟦 PB, proposed in #376 |
 | `users/{blockerUid}/blocks/{blockedUid}` | `blockedUid`, server-set `createdAt`. Private to the blocker; deleted on unblock and with the blocker's account | 🟦 PB, proposed in #376 |
 | `rateLimits/{uid}` | `lastMessageAt`, `lastMessagePath`, `friendRequestDay`, `friendRequestCount`, `lastFriendRequestAt`, `lastFriendRequestPath`, `reportDay`, `reportCount`, `lastReportAt`, `lastReportPath`, each updated in the batch of the write it limits. Deleted with the account by `deleteAccount` | 🟦 PB, proposed in #376 |
@@ -1197,6 +1276,7 @@ Rules live in `firebase/firestore/firestore.rules` and are tested against the Fi
 | `chats/{pairId}/messages/{id}` | the two students the document ID names, friends or not (the conversation stays readable after unfriending), not under a deletion marker; no query across chats | one of the two, while friends (`accepted`), with the chat document existing after the write: exactly `senderId` = own UID, `text` 1–1000, server `createdAt`. Per operation, so rate limiting fits later. No association access | update: only unsend, by the sender of their own message, while friends, not under a deletion marker: `text` becomes `''` and nothing else changes; no other edit and no delete. Account cleanup replaces `senderId` with an empty string, preserving text/time (#241's collection-group query already covers it) | #365, #428, #435 | 🟩 S7 #428; unsend 🟩 S8 #435 |
 | `users/{uid}/hiddenChats/{pairId}` | its owner only (`isStudent()`, own UID, not under a `deletedAccounts/{uid}` marker), one marker or a list of their own; nobody else, whether a marker exists or not; no collection-group query | its owner, for an existing chat whose ID is exactly the pair ID with their UID (`isPairIdOf`): exactly `hiddenUpTo`, a timestamp no later than the server's time | update: as create, and never to an earlier `hiddenUpTo` than the stored one (deleting the chat again); no client delete; `deleteAccount` (Admin SDK) deletes the account's markers. No association access | #365, #437 | 🟩 S8 #437 |
 | `users/{uid}/hiddenGroupChats/{chatId}` | as `hiddenChats` | its owner, under an ID that is exactly two non-empty parts, `{eventId}~{groupId}` (`isTwoPartId`), for a group that exists and lists them in `memberUids`: exactly `hiddenUpTo`, a timestamp no later than the server's time | update: as `hiddenChats`, forward only; delete: its owner (a student, their own UID, also under a deletion marker), under a two-part ID, only once they are out of the group after the write (`existsAfter`/`getAfter`): in #232's leave transaction, or for a group they left or that was deleted; deleted with the account. No association access | #365, #441 | 🟩 S8 #441 |
+| `users/{uid}/readChats/{pairId}`, `users/{uid}/readGroupChats/{chatId}` | as `hiddenChats` | as `hiddenChats` and `hiddenGroupChats`, holding exactly `readUpTo` (`isMarkerData('readUpTo')`) | update: forward only; a group one deleted as a `hiddenGroupChats` marker is (`isGroupMarkerDelete`), a one-to-one one by no client; deleted with the account. No association access | #458 | 🟩 rules built, #458 (3.13) |
 | `publicProfiles/{uid}/friends/{friendUid}` | an active student (neither viewer nor owner under a deletion marker): the owner, another student when `publicProfiles/{uid}.profileVisibility == 'public'`, or the owner's accepted friend (`friendships/{pair}` exists with `status == 'accepted'`, the pair ID built from the two UIDs). The owner's UID is in the path, so a list rule can check it. No association | no client writes; the trigger and backfill use the Admin SDK | no client deletes; the trigger removes entries | #366 | 🟩 #447 |
 | `usernames/{name}` | `get` by an active student; **no list**, so no student directory | an active student, the ID matches `^[a-z][a-z0-9_.]{2,19}$` and isn't reserved (`polysocial`, `admin`, `support`, `epfl`, `agepoly`, `staff`, `moderator`, `official`, `help`), exactly `{uid: <own UID>}`, with `users/{uid}.username == name` after the write (`getAfter`) | no update; delete by its owner, only when `users/{uid}` no longer names it after the write (rename, removal, or the profile deleted); `deleteAccount` releases it (Admin SDK). In turn, a `users/{uid}` update that changes or removes `username`, or a client delete of a profile that has one, must delete the old `usernames/{name}` in the same write (`!existsAfter`) | #366, #448 | 🟩 built (#448) |
 | Storage `profilePhotos/{uid}.jpg` | a verified EPFL student, not an association (`firestore.get` of the caller's profile) | the owner only, an active student (`publicProfiles/{uid}` exists and no `deletedAccounts/{uid}` marker, `firestore.exists`), `image/jpeg`, at most 500 KB | the owner replaces or deletes it; `deleteAccount` deletes it | #366 | 🟦 decided |
@@ -1390,6 +1470,7 @@ Decided by the team on 2026-10-03, with 13 and 14 revised on 2026-10-04 after re
 | `chats/*/messages` the UID sent (#365) | `senderId` replaced by an empty string, text and time kept, so the other student's conversation stays with a "Deleted account" author: #241's step (the collection-group query on `messages.senderId`, with the same index) already covers one-to-one chats (since #429 it queries again when a message it rewrites was deleted meanwhile, `NOT_FOUND`). A message the student unsent keeps its empty text. In a chat nobody is left in, the next row's step deletes them first | function (Admin SDK) |
 | `chats/*` containing the UID (#365; built, #429, the `leave-chats` step) | from the marker on, the rules refuse the deleted account's token every read and send. **After** the friendships are deleted (no chat can be created for the UID any more), a query on `uids array-contains` finds its chats and a transaction per chat decides. While the other student still has an account, the UID is taken out of `uids`: they keep the chat, read-only, shown as "Deleted account". When nobody else is left (no other UID, or one under a deletion marker), `uids` is left unchanged, the messages are deleted, then the chat, so Retry's query still finds a deletion that was interrupted. The document ID keeps the UID (opaque, like `createdBy` on an event). Idempotent. Runs right after the friendships step, before the messages step | function (Admin SDK) |
 | `users/{uid}/hiddenChats/*` and `users/{uid}/hiddenGroupChats/*`, the student's delete-for-me markers (#365) | deleted in the same step, after the chats, in batches of 500 until none is left. Deleting `users/{uid}` in step 1 doesn't delete them (a subcollection outlives its parent document), and from the marker on the rules refuse the deleted account's token every marker read, create and update (it can still delete a group marker of its own once out of the group, so that leaving keeps working; that removes data), so Retry's query finds only what is left. Other students' markers are theirs and stay. Built by #429, for both collections | function (Admin SDK) |
+| `users/{uid}/readChats/*` and `users/{uid}/readGroupChats/*`, the student's read markers (#458, 3.13) | to delete in the same step as the delete-for-me markers, in batches of 500 until none is left; from the marker on the rules refuse the deleted account's token every read marker read, create and update. Not built yet | function (Admin SDK) |
 | Firestore disk cache | cleared after `Deleted` (`SessionCache.clear()`) | client |
 | `verification_timing` keys for the UID | cleared (`VerificationStore.clear(uid)`) | client |
 | tab and auth UI state | reset; Welcome shown, Back can't return | client |
@@ -1569,6 +1650,7 @@ Every Scrum Board item mapped to the components it touches.
 | #28 Real-time list of matches | Groups & Matchmaking | Profile matches list, snapshot listener | 🟦 |
 | #15 Ping friends | Groups & Matchmaking | FriendRepository, notifications | ⬜ |
 | #25 Chat | Chat | Chats tab with `ChatsViewModel` (built, #364), `ChatsRepository` (built, #363), group chat with `GroupChatViewModel` and `MessageRepository` (built, #237, #238; `messages` under the group), one-to-one chat (`chats/{pairId}`, decided in #365; `OneToOneChatRepository` and `FirestoreOneToOneChatRepository` built, #428; `deleteAccount`'s step built, #429); reporting and blocking proposed in #376 | 🟦 |
+| #458 Unread chats, #586 | Chat | `readChats` and `readGroupChats` markers and their rules (built), the chat repositories, the leave and `deleteAccount`, `ChatsViewModel`, the tab bar dot, the chat ViewModels, the privacy notice (3.13) | 🟦 rules built |
 | #16 Adding friends | Groups & Matchmaking | Friends screen, Friends ViewModel, FriendRepository, `friendships/{pairId}`, rules and `deleteAccount` cleanup (built, #357); Add by @username (`usernames/{name}`, #366; built, #452) | 🟦 decided in #338 |
 | Public profiles and profile visibility | Groups & Matchmaking | Privacy & data visibility switch, Edit profile (bio, photo, username), a student's profile with their friends, `syncFriendLists`, `usernames/{name}`, Storage `profilePhotos` | 🟦 decided in #366 |
 | #17 Meeting people by QR | Groups & Matchmaking | QrScanner and Scan a friend's code (built, #359), QR payload parsing (built, #337), My friend code (built, #339), FriendRepository (built, #357) | 🟦 S5 #336, #337, #339 |
