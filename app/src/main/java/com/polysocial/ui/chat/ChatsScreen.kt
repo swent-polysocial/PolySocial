@@ -2,6 +2,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the Chats list, from #362's Figma section 16, #364;
 // one-to-one rows and the partly failed note, from #430's Figma section 25, #432; an unsent latest
 // message's placeholder, #436).
+// Contributors: Claude (Opus 5.5, Anthropic) (unread rows in bold, from #586's Figma section 28,
+// #458).
 package com.polysocial.ui.chat
 
 import androidx.compose.foundation.background
@@ -43,6 +45,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -201,6 +206,7 @@ private fun ChatRowItem(row: ChatRow, onClick: () -> Unit) {
   Column(
       Modifier.fillMaxWidth()
           .clickable(role = Role.Button, onClick = onClick)
+          .unreadState(row.unread)
           .testTag(ChatsTags.row(row.eventId, row.groupId))
   ) {
     Row(
@@ -214,25 +220,21 @@ private fun ChatRowItem(row: ChatRow, onClick: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-          EventTitle(row.event, Modifier.weight(1f))
-          row.latest?.let {
-            Text(it.time.label(), style = smallTextStyle(), color = Ink3, maxLines = 1)
-          }
+          EventTitle(row.event, row.unread, Modifier.weight(1f))
+          row.latest?.let { RowTime(it.time, row.unread) }
         }
         Text(
             members(row),
-            style = smallTextStyle(),
+            style = smallTextStyle().unreadIf(row.unread),
             color = Ink2,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         val latest = row.latest
-        Text(
+        LatestText(
             if (latest == null) stringResource(R.string.chats_no_messages) else preview(latest),
-            style = secondaryTextStyle(),
-            color = if (latest == null || latest.unsent) Ink3 else Ink2,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            dimmed = latest == null || latest.unsent,
+            unread = row.unread,
         )
       }
     }
@@ -277,6 +279,7 @@ private fun OneToOneRowItem(
                 onLongClickLabel = deleteForMe.takeIf { onDeleteForMe != null },
                 onLongClick = onDeleteForMe?.let { { menu = true } },
             )
+            .unreadState(row.unread)
             .testTag(ChatsTags.oneToOneRow(row.pairId)),
     )
     if (onDeleteForMe != null) {
@@ -321,17 +324,11 @@ private fun OneToOneRowContent(row: OneToOneChatRow, name: String?, modifier: Mo
               Box(Modifier.size(width = 110.dp, height = 10.dp).background(Disabled, CircleShape))
             }
           } else {
-            TitleText(name, Modifier.weight(1f))
+            TitleText(name, row.unread, Modifier.weight(1f))
           }
-          Text(row.latest.time.label(), style = smallTextStyle(), color = Ink3, maxLines = 1)
+          RowTime(row.latest.time, row.unread)
         }
-        Text(
-            preview(row.latest),
-            style = secondaryTextStyle(),
-            color = if (row.latest.unsent) Ink3 else Ink2,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        LatestText(preview(row.latest), dimmed = row.latest.unsent, unread = row.unread)
       }
     }
     HorizontalDivider(color = Border)
@@ -381,23 +378,27 @@ private fun CategoryTile(event: ChatEvent) {
 }
 
 @Composable
-private fun EventTitle(event: ChatEvent, modifier: Modifier) {
+private fun EventTitle(event: ChatEvent, unread: Boolean, modifier: Modifier) {
   when (event) {
     // A grey bar until the event answers, as the group's roster does (#234).
     ChatEvent.Loading ->
         Box(modifier.heightIn(min = 19.dp), contentAlignment = Alignment.CenterStart) {
           Box(Modifier.size(width = 140.dp, height = 10.dp).background(Disabled, CircleShape))
         }
-    is ChatEvent.Known -> TitleText(event.title, modifier)
-    ChatEvent.Unavailable -> TitleText(stringResource(R.string.group_chat_title), modifier)
+    is ChatEvent.Known -> TitleText(event.title, unread, modifier)
+    ChatEvent.Unavailable -> TitleText(stringResource(R.string.group_chat_title), unread, modifier)
   }
 }
 
+/** The row's name: medium, or bold when the chat is unread (Figma section 28, #586). */
 @Composable
-private fun TitleText(text: String, modifier: Modifier) {
+private fun TitleText(text: String, unread: Boolean, modifier: Modifier) {
   Text(
       text,
-      style = MaterialTheme.typography.titleSmall,
+      style =
+          MaterialTheme.typography.titleSmall.copy(
+              fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium
+          ),
       color = Ink,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
@@ -449,6 +450,49 @@ private fun ChatTime.label(): String =
           day.getDisplayName(DayNameStyle.SHORT, LocalConfiguration.current.locales[0])
       is ChatTime.Earlier -> date.format(DATE_FORMAT)
     }
+
+/** The latest message's time: grey, or bold in ink when the chat is unread (#586). */
+@Composable
+private fun RowTime(time: ChatTime, unread: Boolean) {
+  Text(
+      time.label(),
+      style = smallTextStyle().unreadIf(unread),
+      color = if (unread) Ink else Ink3,
+      maxLines = 1,
+  )
+}
+
+/**
+ * The latest message's preview: grey, lighter when [dimmed] (no message yet, or an unsent one), or
+ * bold in ink when the chat is unread (#586).
+ */
+@Composable
+private fun LatestText(text: String, dimmed: Boolean, unread: Boolean) {
+  Text(
+      text,
+      style = secondaryTextStyle().unreadIf(unread),
+      color =
+          when {
+            unread -> Ink
+            dimmed -> Ink3
+            else -> Ink2
+          },
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+  )
+}
+
+/** [this] in bold when [unread], as every text of an unread row is (#586). */
+private fun TextStyle.unreadIf(unread: Boolean): TextStyle =
+    if (unread) copy(fontWeight = FontWeight.Bold) else this
+
+/** Says "Unread" to accessibility services on an unread row, which sighted students see in bold. */
+@Composable
+private fun Modifier.unreadState(unread: Boolean): Modifier {
+  if (!unread) return this
+  val description = stringResource(R.string.chats_unread)
+  return semantics { stateDescription = description }
+}
 
 /** Figma's 12 sp regular text: the time and the members. */
 @Composable

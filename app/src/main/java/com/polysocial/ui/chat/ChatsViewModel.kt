@@ -1,6 +1,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the Chats list, from #362's Figma section 16, #364;
 // the first name moved to model/user for Find a group, #497; one-to-one chats merged into it, from
 // #430's Figma section 25, #432).
+// Contributors: Claude (Opus 5.5, Anthropic) (unread chats, from #586's Figma section 28, #458).
 package com.polysocial.ui.chat
 
 import androidx.lifecycle.ViewModel
@@ -11,12 +12,17 @@ import com.polysocial.model.chat.ChatsRepository
 import com.polysocial.model.chat.DELETED_MESSAGE_SENDER
 import com.polysocial.model.chat.HiddenChatsResult
 import com.polysocial.model.chat.HideChatResult
+import com.polysocial.model.chat.Message
+import com.polysocial.model.chat.MessageRepository
 import com.polysocial.model.chat.MyChatsResult
 import com.polysocial.model.chat.OneToOneChatPreview
 import com.polysocial.model.chat.OneToOneChatPreviewsResult
 import com.polysocial.model.chat.OneToOneChatRepository
+import com.polysocial.model.chat.ReadChatsResult
+import com.polysocial.model.chat.hiddenGroupChatId
 import com.polysocial.model.chat.hideChatUpTo
 import com.polysocial.model.chat.isChatHidden
+import com.polysocial.model.chat.isChatUnread
 import com.polysocial.model.chat.observeChatPreviews
 import com.polysocial.model.event.EventCategory
 import com.polysocial.model.event.EventRepository
@@ -89,6 +95,7 @@ sealed interface ChatListRow
  *   group's order.
  * @property otherCount how many other members the group has, named or not.
  * @property latest the latest message, or null while the group has none.
+ * @property unread whether the chat shows as unread (#458, [isChatUnread]): its row is in bold.
  */
 data class ChatRow(
     val eventId: String,
@@ -97,6 +104,7 @@ data class ChatRow(
     val otherNames: List<String>,
     val otherCount: Int,
     val latest: LatestMessage?,
+    val unread: Boolean = false,
 ) : ChatListRow
 
 /**
@@ -106,11 +114,13 @@ data class ChatRow(
  * @property pairId the chat's pair ID, which opens it (#431).
  * @property latest the latest message: "You: …" for the student's own, the text alone for the
  *   friend's, since the row names them.
+ * @property unread whether the chat shows as unread (#458, [isChatUnread]): its row is in bold.
  */
 data class OneToOneChatRow(
     val pairId: String,
     val friend: ChatListFriend,
     val latest: LatestMessage,
+    val unread: Boolean = false,
 ) : ChatListRow
 
 /** Who a one-to-one row is with, as it names them. */
@@ -184,6 +194,12 @@ sealed interface Sender {
  * them, and if either fails or doesn't answer in time, the one-to-one chats fail as a whole (never
  * listed unfiltered), with the note and Retry. [askDeleteForMe], [deleteForMe] and
  * [closeDeleteForMe] run the action ([deleteForMeState]).
+ *
+ * Unread chats (#458, Architecture Diagram 3.13): each row is unread while [isChatUnread] says so,
+ * from the student's read markers ([OneToOneChatRepository.observeReadChats],
+ * [MessageRepository.observeReadGroupChats]). They don't hold the list back: until a kind's markers
+ * have answered, or if they can't be read, its rows show as read rather than all unread, and a
+ * failure is tried again with [retry] or the next reading.
  */
 @HiltViewModel
 class ChatsViewModel
@@ -191,6 +207,7 @@ class ChatsViewModel
 constructor(
     private val chats: ChatsRepository,
     private val oneToOneChats: OneToOneChatRepository,
+    private val messages: MessageRepository,
     private val friends: FriendRepository,
     private val events: EventRepository,
     private val profiles: PublicProfileRepository,
@@ -214,6 +231,10 @@ constructor(
   private var oneToOne: Read<OneToOneChatPreviewsResult.Success> = Read.Waiting
   private var markers: Read<HiddenChatsResult.Success> = Read.Waiting
   private var friendships: Read<Map<String, Friendship>> = Read.Waiting
+
+  /** The read markers by chat ID, one-to-one and group (#458), or null until they answered. */
+  private var readChats: Map<String, Instant>? = null
+  private var readGroupChats: Map<String, Instant>? = null
 
   /** The one-to-one chats the last list showed, by pair ID: the rows Delete for me can act on. */
   private var listedChats: Map<String, OneToOneChatPreview> = emptyMap()
@@ -318,6 +339,8 @@ constructor(
     oneToOne = Read.Waiting
     markers = Read.Waiting
     friendships = Read.Waiting
+    readChats = null
+    readGroupChats = null
     listened.clear()
     requested.clear()
     session = viewModelScope.launch {
@@ -338,6 +361,18 @@ constructor(
             HiddenChatsResult.NetworkError,
             HiddenChatsResult.UnexpectedError -> markers = Read.Failed
           }
+          show()
+        }
+      }
+      launch {
+        oneToOneChats.observeReadChats().collect { result ->
+          readChats = readUpToOrNull(result)
+          show()
+        }
+      }
+      launch {
+        messages.observeReadGroupChats().collect { result ->
+          readGroupChats = readUpToOrNull(result)
           show()
         }
       }
@@ -442,6 +477,25 @@ constructor(
     }
   }
 
+  /** The markers of [result], or null while they haven't answered or couldn't be read. */
+  private fun readUpToOrNull(result: ReadChatsResult): Map<String, Instant>? =
+      (result as? ReadChatsResult.Success)?.readUpTo
+
+  /**
+   * Whether the chat [chatId] is unread with [latest] as its latest message, from [markers]: never
+   * while the markers haven't answered or nobody is signed in, so the rows don't all show as unread
+   * before they do.
+   */
+  private fun unread(
+      markers: Map<String, Instant>?,
+      chatId: String?,
+      latest: Message?,
+  ): Boolean {
+    val uid = me
+    if (markers == null || uid == null) return false
+    return isChatUnread(chatId?.let(markers::get), latest, uid)
+  }
+
   /** The time left until the next midnight in [clock]'s zone, at least 1 ms. */
   private fun untilMidnight(): Long {
     val now = clock.instant()
@@ -534,6 +588,12 @@ constructor(
                   time = chatTime(message.createdAt, now, clock.zone),
               )
             },
+        unread =
+            unread(
+                readGroupChats,
+                hiddenGroupChatId(group.eventId, group.id),
+                preview.latestMessage,
+            ),
     )
   }
 
@@ -557,6 +617,7 @@ constructor(
                 text = message.text,
                 time = chatTime(message.createdAt, now, clock.zone),
             ),
+        unread = unread(readChats, preview.chat.id, message),
     )
   }
 

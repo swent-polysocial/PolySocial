@@ -2,6 +2,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, #364; one-to-one chats in the
 // list, #432; one-to-one chats that don't answer in time, from #521's review; an unsent latest
 // message, #436; an unsent group message, #440).
+// Contributors: Claude (Opus 5.5, Anthropic) (unread chats, #458).
 package com.polysocial.ui.chat
 
 import com.polysocial.model.auth.AuthRepository
@@ -12,8 +13,10 @@ import com.polysocial.model.chat.FakeMessageRepository
 import com.polysocial.model.chat.FakeOneToOneChatRepository
 import com.polysocial.model.chat.HiddenChatsResult
 import com.polysocial.model.chat.HideChatResult
+import com.polysocial.model.chat.MessageRepository
 import com.polysocial.model.chat.MyOneToOneChatsResult
 import com.polysocial.model.chat.OneToOneChatRepository
+import com.polysocial.model.chat.ReadChatsResult
 import com.polysocial.model.chat.UNSENT_MESSAGE_TEXT
 import com.polysocial.model.chat.UnsendMessageResult
 import com.polysocial.model.event.EventCategory
@@ -95,10 +98,12 @@ class ChatsViewModelTest {
       oneToOneRepository: OneToOneChatRepository = oneToOne,
       friendRepository: FriendRepository = friends,
       authRepository: AuthRepository = FakeAuthRepository(AuthUser(ME, "me@epfl.ch", true)),
+      messageRepository: MessageRepository = messages,
   ) =
       ChatsViewModel(
           ChatsRepository(groupRepository, messages),
           oneToOneRepository,
+          messageRepository,
           friendRepository,
           events,
           profiles,
@@ -135,6 +140,8 @@ class ChatsViewModelTest {
                         "I'm at the entrance",
                         ChatTime.Today(LocalTime.of(12, 0)),
                     ),
+                // Léa's message, and no read marker yet (#458).
+                unread = true,
             ),
             ChatRow(
                 eventId = "climb",
@@ -403,6 +410,8 @@ class ChatsViewModelTest {
                 tomChat,
                 ChatListFriend.Named("Tom Rossi"),
                 LatestMessage(Sender.Unknown, "Thanks!", ChatTime.Today(LocalTime.of(11, 59))),
+                // Tom's message, and no read marker yet (#458).
+                unread = true,
             ),
         ),
         viewModel.oneToOneRows(),
@@ -436,6 +445,8 @@ class ChatsViewModelTest {
                 tomChat,
                 ChatListFriend.Named("Tom Rossi"),
                 LatestMessage(Sender.Unknown, "Thanks!", ChatTime.Today(LocalTime.of(11, 59))),
+                // Tom's message, and no read marker yet (#458).
+                unread = true,
             ),
         ),
         viewModel.oneToOneRows(),
@@ -1225,6 +1236,116 @@ class ChatsViewModelTest {
     assertNull(viewModel.deleteForMeState.value)
     assertEquals(NOON, oneToOne.hiddenUpToOf(leaChat))
     assertEquals(emptyList<String>(), viewModel.listedPairs())
+  }
+
+  // ---- Unread chats (#458) ----
+
+  private fun ChatsViewModel.unreadRows(): List<String> =
+      allRows()
+          .filter {
+            when (it) {
+              is ChatRow -> it.unread
+              is OneToOneChatRow -> it.unread
+            }
+          }
+          .map {
+            when (it) {
+              is ChatRow -> "group/${it.groupId}"
+              is OneToOneChatRow -> "pair/${it.pairId}"
+            }
+          }
+
+  @Test
+  fun aChatIsUnread_whileAnothersLatestMessageIsNewerThanTheMarker_orWithoutOne() {
+    val party = groups.seedGroup("party", listOf(ME, "lea"))
+    val climb = groups.seedGroup("climb", listOf(ME, "tom"))
+    messages.seedMessage("party", party.id, "m1", "lea", "Group news", NOON)
+    messages.seedMessage("climb", climb.id, "m2", "tom", "See you", NOON)
+    messages.seedReadGroupChat("climb", climb.id, NOON)
+    oneToOne.seedChat(leaChat)
+    oneToOne.seedMessage(leaChat, "p1", "lea", "Newest", NOON)
+    oneToOne.seedReadChat(leaChat, NOON.minusSeconds(60))
+    oneToOne.seedChat(tomChat)
+    oneToOne.seedMessage(tomChat, "p2", "tom", "Read", NOON)
+    oneToOne.seedReadChat(tomChat, NOON)
+
+    val viewModel = viewModel()
+    runPending()
+
+    // The party chat has no marker; Léa's message is newer than its marker; the others are read.
+    assertEquals(setOf("pair/$leaChat", "group/${party.id}"), viewModel.unreadRows().toSet())
+  }
+
+  @Test
+  fun theStudentsOwnLatestMessage_orNoMessage_isNeverUnread() {
+    val party = groups.seedGroup("party", listOf(ME, "lea"))
+    groups.seedGroup("climb", listOf(ME, "tom"))
+    messages.seedMessage("party", party.id, "m1", ME, "On my way", NOON)
+    oneToOne.seedChat(leaChat)
+    oneToOne.seedMessage(leaChat, "p1", ME, "Coffee?", NOON)
+
+    val viewModel = viewModel()
+    runPending()
+
+    assertEquals(emptyList<String>(), viewModel.unreadRows())
+  }
+
+  @Test
+  fun markingAChatRead_elsewhere_makesItsRowRead_live() {
+    val party = groups.seedGroup("party", listOf(ME, "lea"))
+    messages.seedMessage("party", party.id, "m1", "lea", "Group news", NOON)
+    oneToOne.seedChat(leaChat)
+    oneToOne.seedMessage(leaChat, "p1", "lea", "Hi", NOON)
+    val viewModel = viewModel()
+    runPending()
+    assertEquals(2, viewModel.unreadRows().size)
+
+    // The chat screens write the markers (ChatReads).
+    oneToOne.markChatRead(leaChat, NOON)
+    messages.markGroupChatRead("party", party.id, NOON)
+    runPending()
+
+    assertEquals(emptyList<String>(), viewModel.unreadRows())
+  }
+
+  @Test
+  fun markersThatCantBeRead_showTheRowsAsRead_andTheListStillShows() {
+    val party = groups.seedGroup("party", listOf(ME, "lea"))
+    messages.seedMessage("party", party.id, "m1", "lea", "Group news", NOON)
+    oneToOne.seedChat(leaChat)
+    oneToOne.seedMessage(leaChat, "p1", "lea", "Hi", NOON)
+    oneToOne.readChatsReadFailure = FakeMessageRepository.ReadFailure.NETWORK
+    messages.readGroupChatsReadFailure = FakeMessageRepository.ReadFailure.UNEXPECTED
+
+    val viewModel = viewModel()
+    runPending()
+
+    assertEquals(2, viewModel.allRows().size)
+    assertFalse((viewModel.state.value as ChatsUiState.Chats).partlyFailed)
+    assertEquals(emptyList<String>(), viewModel.unreadRows())
+  }
+
+  @Test
+  fun markersThatHaventAnsweredYet_dontHoldTheListBack_andShowNothingUnread() {
+    val party = groups.seedGroup("party", listOf(ME, "lea"))
+    messages.seedMessage("party", party.id, "m1", "lea", "Group news", NOON)
+    val silent =
+        object : MessageRepository by messages {
+          override fun observeReadGroupChats() =
+              flow<ReadChatsResult> {
+                emit(ReadChatsResult.Loading)
+                awaitCancellation()
+              }
+        }
+
+    val viewModel = viewModel(messageRepository = silent)
+    runPending()
+
+    assertEquals(
+        listOf("group/${party.id}"),
+        viewModel.allRows().map { "group/${(it as ChatRow).groupId}" },
+    )
+    assertEquals(emptyList<String>(), viewModel.unreadRows())
   }
 
   private companion object {
