@@ -16,6 +16,7 @@ const { after, before, beforeEach, test } = require("node:test");
 // Contributors: OpenAI Codex (deleted-token membership creation/join regression, #241).
 // Contributors: Claude Opus 5.5 (friend requests involving an association, written test-first from the #416 review); Konstantinos Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (fixed client times in the friendship tests, #522).
+// Contributors: Claude (Opus 5.5, Anthropic) (the marker helpers shared over their field, for #458).
 // Contributors: Claude (Opus 5.5, Anthropic) (the album's photo document tests, written test-first, #423); Konstantinos Perdikeas (directed, reviewed and owns it).
 const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
@@ -6625,9 +6626,9 @@ function markerPath(uid, pairId) {
   return `users/${uid}/hiddenChats/${pairId}`;
 }
 
-/** A marker's data: exactly hiddenUpTo, at [millis]. */
-function upTo(millis) {
-  return { hiddenUpTo: Timestamp.fromMillis(millis) };
+/** A marker's data: exactly [field] (hiddenUpTo, or readUpTo for a read marker), at [millis]. */
+function upTo(millis, field = "hiddenUpTo") {
+  return { [field]: Timestamp.fromMillis(millis) };
 }
 
 /** The student's markers, as the Chats tab's one marker listener reads them. */
@@ -6635,10 +6636,10 @@ function myMarkers(db, uid) {
   return collection(db, `users/${uid}/hiddenChats`);
 }
 
-/** Stores a marker at [millis] as the document [path], of either kind, with the rules off. */
-async function seedMarkerAt(path, millis) {
+/** Stores a marker at [millis] as the document [path], of any kind, with the rules off. */
+async function seedMarkerAt(path, millis, field = "hiddenUpTo") {
   await env.withSecurityRulesDisabled(async (context) => {
-    await setDoc(doc(context.firestore(), path), upTo(millis));
+    await setDoc(doc(context.firestore(), path), upTo(millis, field));
   });
 }
 
@@ -6647,9 +6648,9 @@ async function seedMarker(uid, pairId, millis) {
   await seedMarkerAt(markerPath(uid, pairId), millis);
 }
 
-/** The stored hiddenUpTo of the marker at [path], of either kind, in milliseconds, rules off. */
-async function storedUpToMillisAt(path) {
-  return (await storedAt(path)).hiddenUpTo.toMillis();
+/** The stored [field] of the marker at [path], of any kind, in milliseconds, rules off. */
+async function storedUpToMillisAt(path, field = "hiddenUpTo") {
+  return (await storedAt(path))[field].toMillis();
 }
 
 /** The stored hiddenUpTo of [uid]'s marker of chats/[pairId], in milliseconds, rules off. */
@@ -6765,66 +6766,72 @@ test("a read-only chat and one whose other account was deleted can be deleted fo
 });
 
 /**
- * Marker contents refused on a create and on an overwrite, for both kinds of marker, each as its
- * name and its data: anything but exactly hiddenUpTo, a timestamp no later than the server's time.
+ * Marker contents refused on a create and on an overwrite, for every kind of marker, each as its
+ * name and its data: anything but exactly [field], a timestamp no later than the server's time.
+ * The other kind's field is refused too: a read marker is no delete-for-me marker, and back.
  */
-const REFUSED_MARKER_DATA = [
-  // The server's time, so that on an overwrite only the extra field refuses it.
-  ["another field too", { hiddenUpTo: serverTimestamp(), extra: true }],
-  ["another field instead", { hiddenAt: Timestamp.fromMillis(SEEN_MILLIS) }],
-  ["no field", {}],
-  ["a future time", { hiddenUpTo: FAR_FUTURE }],
-  ["a string", { hiddenUpTo: "2026-09-21T10:21:00Z" }],
-  ["a number", { hiddenUpTo: SEEN_MILLIS }],
-  ["null", { hiddenUpTo: null }],
-];
+function refusedMarkerData(field) {
+  const other = field === "hiddenUpTo" ? "readUpTo" : "hiddenUpTo";
+  return [
+    // The server's time, so that on an overwrite only the extra field refuses it.
+    ["another field too", { [field]: serverTimestamp(), extra: true }],
+    ["another field instead", { hiddenAt: Timestamp.fromMillis(SEEN_MILLIS) }],
+    [`${other} instead`, { [other]: Timestamp.fromMillis(SEEN_MILLIS) }],
+    ["no field", {}],
+    ["a future time", { [field]: FAR_FUTURE }],
+    ["a string", { [field]: "2026-09-21T10:21:00Z" }],
+    ["a number", { [field]: SEEN_MILLIS }],
+    ["null", { [field]: null }],
+  ];
+}
 
 /**
- * Checks that [uid]'s marker at [path], of either kind, which they may otherwise create, holds
- * exactly hiddenUpTo, a timestamp no later than the server's time: REFUSED_MARKER_DATA is refused
- * on a create and on an overwrite, and the server's time itself passes.
+ * Checks that [uid]'s marker at [path], of any kind, which they may otherwise create, holds
+ * exactly [field], a timestamp no later than the server's time: refusedMarkerData is refused on a
+ * create and on an overwrite, and the server's time itself passes.
  */
-async function expectExactlyHiddenUpTo(uid, path) {
+async function expectExactlyUpTo(uid, path, field = "hiddenUpTo") {
   const marker = doc(studentDb(uid), path);
-  for (const [name, data] of REFUSED_MARKER_DATA) {
+  const refused = refusedMarkerData(field);
+  for (const [name, data] of refused) {
     await assertFails(setDoc(marker, data)).catch((error) => {
       throw new Error(`Creating a marker with ${name} was allowed: ${error.message}`);
     });
   }
   await expectMissing(path);
   // The server's time itself is no later than the server's time.
-  await assertSucceeds(setDoc(marker, { hiddenUpTo: serverTimestamp() }));
-  const stored = await storedUpToMillisAt(path);
-  for (const [name, data] of REFUSED_MARKER_DATA) {
+  await assertSucceeds(setDoc(marker, { [field]: serverTimestamp() }));
+  const stored = await storedUpToMillisAt(path, field);
+  for (const [name, data] of refused) {
     await assertFails(setDoc(marker, data)).catch((error) => {
       throw new Error(`Overwriting a marker with ${name} was allowed: ${error.message}`);
     });
   }
   await assertFails(updateDoc(marker, { extra: true }));
-  assert.equal(await storedUpToMillisAt(path), stored);
-  assert.deepEqual(Object.keys(await storedAt(path)), ["hiddenUpTo"]);
+  assert.equal(await storedUpToMillisAt(path, field), stored);
+  assert.deepEqual(Object.keys(await storedAt(path)), [field]);
 }
 
 /**
- * Checks that [uid]'s marker at [path], of either kind, which they may otherwise write, only moves
- * forward: from SEEN_MILLIS, an earlier time, even 1970, is refused by update and set; the same
- * time again and a later one pass.
+ * Checks that [uid]'s marker at [path], of any kind, holding [field], which they may otherwise
+ * write, only moves forward: from SEEN_MILLIS, an earlier time, even 1970, is refused by update
+ * and set; the same time again and a later one pass.
  */
-async function expectOnlyForward(uid, path) {
-  await seedMarkerAt(path, SEEN_MILLIS);
+async function expectOnlyForward(uid, path, field = "hiddenUpTo") {
+  await seedMarkerAt(path, SEEN_MILLIS, field);
   const marker = doc(studentDb(uid), path);
   for (const [name, millis] of [["a millisecond earlier", SEEN_MILLIS - 1], ["the epoch", 0]]) {
-    await assertFails(updateDoc(marker, upTo(millis))).catch((error) => {
+    await assertFails(updateDoc(marker, upTo(millis, field))).catch((error) => {
       throw new Error(`Updating to ${name} was allowed: ${error.message}`);
     });
-    await assertFails(setDoc(marker, upTo(millis))).catch((error) => {
+    await assertFails(setDoc(marker, upTo(millis, field))).catch((error) => {
       throw new Error(`Setting ${name} was allowed: ${error.message}`);
     });
   }
-  assert.equal(await storedUpToMillisAt(path), SEEN_MILLIS);
-  await assertSucceeds(setDoc(marker, upTo(SEEN_MILLIS)));
-  await assertSucceeds(updateDoc(marker, upTo(LATER_MILLIS)));
-  assert.equal(await storedUpToMillisAt(path), LATER_MILLIS);
+  assert.equal(await storedUpToMillisAt(path, field), SEEN_MILLIS);
+  await assertSucceeds(setDoc(marker, upTo(SEEN_MILLIS, field)));
+  await assertSucceeds(updateDoc(marker, upTo(LATER_MILLIS, field)));
+  assert.equal(await storedUpToMillisAt(path, field), LATER_MILLIS);
 }
 
 /**
@@ -6851,7 +6858,7 @@ async function expectOlderRowsWriteNothing(uid, path) {
 
 test("a marker holds exactly hiddenUpTo, a timestamp no later than the server's time", async () => {
   await seedChat("u1~u2");
-  await expectExactlyHiddenUpTo("u1", markerPath("u1", "u1~u2"));
+  await expectExactlyUpTo("u1", markerPath("u1", "u1~u2"));
 });
 
 test("a marker only moves forward: an earlier time, even 1970, is refused; the same time again passes", async () => {
@@ -7074,7 +7081,7 @@ test("a group chat without a message is deleted up to the group's createdAt; its
 
 test("a group marker holds exactly hiddenUpTo, a timestamp no later than the server's time", async () => {
   await seedGroup("e1", "g1", ["u1", "u2"]);
-  await expectExactlyHiddenUpTo("u1", groupMarkerPath("u1", "e1~g1"));
+  await expectExactlyUpTo("u1", groupMarkerPath("u1", "e1~g1"));
 });
 
 test("a group marker only moves forward: an earlier time, even 1970, is refused; the same time again passes", async () => {
