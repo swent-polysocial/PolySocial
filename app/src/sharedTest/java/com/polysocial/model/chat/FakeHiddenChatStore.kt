@@ -1,4 +1,5 @@
 // Contributors: Claude
+// Contributors: Claude (Opus 5.5, Anthropic) (read markers, #458).
 package com.polysocial.model.chat
 
 import java.time.Instant
@@ -7,9 +8,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 
 /**
- * The stored delete-for-me markers of a chat fake (#437): each student's markers, as their own
- * marker collection holds them, with each marker's `hiddenUpTo` by its document ID. A fake keeps
- * one store per kind of marker, so the two kinds' IDs never meet, as in Firestore.
+ * The stored markers of a chat fake, delete-for-me (#437) or read (#458): each student's markers, as
+ * their own marker collection holds them, with each marker's time (`hiddenUpTo` or `readUpTo`) by
+ * its document ID. A fake keeps one store per kind of marker, so the kinds' IDs never meet, as in
+ * Firestore.
  */
 class FakeHiddenChatStore {
   /** Each student's markers' `hiddenUpTo`, by marker ID, by the student's UID. */
@@ -25,7 +27,7 @@ class FakeHiddenChatStore {
     markers.value += uid to (markers.value[uid].orEmpty() - id)
   }
 
-  /** The `hiddenUpTo` of the student [uid]'s marker [id], or null without one. */
+  /** The time of the student [uid]'s marker [id], or null without one. */
   fun hiddenUpToOf(uid: String, id: String): Instant? = markers.value[uid]?.get(id)
 
   /** The student [uid]'s markers, each time any student's markers change. */
@@ -43,5 +45,18 @@ class FakeHiddenChatStore {
     if (!allowed()) return HideChatResult.UnexpectedError
     store(uid, id, upTo)
     return HideChatResult.Hidden
+  }
+
+  /**
+   * What the server does with a read marker's write once it arrives (#458): it stores [upTo] for
+   * the student [uid]'s marker [id] when [allowed] (the Security Rules' check of what the marker
+   * names) and [upTo] is no earlier than the stored time; otherwise it refuses it and keeps the
+   * stored marker, as the cache then does. Returns whether it stored it.
+   */
+  fun markRead(uid: String, id: String, upTo: Instant, allowed: () -> Boolean): Boolean {
+    val stored = hiddenUpToOf(uid, id)
+    if (!allowed() || (stored != null && stored > upTo)) return false
+    store(uid, id, upTo)
+    return true
   }
 }

@@ -1,5 +1,6 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote this fake for tests, #428; unsend, #435, its
 // checks shared with the group chat fake, #439).
+// Contributors: Claude (Opus 5.5, Anthropic) (read markers, #458).
 package com.polysocial.model.chat
 
 import com.polysocial.model.event.isReadableEventId
@@ -278,5 +279,61 @@ class FakeOneToOneChatRepository(var currentUid: String? = "test-student") :
       return it
     }
     return hiddenChats.hide(uid, pairId, upTo) { pairId in chats.value }
+  }
+
+  /**
+   * When set, [observeReadChats] emits Loading, then this failure and ends, like a failed listener,
+   * while the chat and message flows still read; [readFailure] fails it too.
+   */
+  var readChatsReadFailure: FakeMessageRepository.ReadFailure? = null
+
+  /** Each student's read markers, by pair ID. */
+  private val readChats = FakeHiddenChatStore()
+
+  /**
+   * Stores the read marker of the student [uid] on the chat [pairId] directly with [upTo],
+   * replacing a stored one, like their other device's write.
+   */
+  fun seedReadChat(pairId: String, upTo: Instant, uid: String = checkNotNull(currentUid)) {
+    readChats.store(uid, pairId, upTo)
+  }
+
+  /** The `readUpTo` of the student [uid]'s read marker on the chat [pairId], or null without one. */
+  fun readUpToOf(pairId: String, uid: String = checkNotNull(currentUid)): Instant? =
+      readChats.hiddenUpToOf(uid, pairId)
+
+  /** Only the signed-in student's read markers, as the Security Rules let them read their own. */
+  override fun observeReadChats(): Flow<ReadChatsResult> = flow {
+    emit(ReadChatsResult.Loading)
+    val failure = readChatsReadFailure ?: readFailure
+    val uid = currentUid
+    when {
+      failure != null ->
+          emit(
+              if (failure == FakeMessageRepository.ReadFailure.NETWORK) ReadChatsResult.NetworkError
+              else ReadChatsResult.UnexpectedError
+          )
+      uid == null -> emit(ReadChatsResult.UnexpectedError)
+      else ->
+          emitAll(
+              combine(readChats.observe(uid), fromCache) { stored, cached ->
+                    ReadChatsResult.Success(stored, cached)
+                  }
+                  .distinctUntilChanged()
+          )
+    }
+  }
+
+  /**
+   * Checks the ID and the signed-in user, then stores the marker as the server would accept it
+   * ([FakeHiddenChatStore.markRead]): only for an existing chat, and only forward. A refused write
+   * is still [MarkChatReadResult.Marked], since the real repository doesn't wait for the server;
+   * offline ([online] false), it is stored too, as Firestore's cache and queue would.
+   */
+  override fun markChatRead(pairId: String, upTo: Instant): MarkChatReadResult {
+    val uid = currentUid
+    if (uid == null || !isFriendshipIdOf(pairId, uid)) return MarkChatReadResult.UnexpectedError
+    readChats.markRead(uid, pairId, upTo) { pairId in chats.value }
+    return MarkChatReadResult.Marked
   }
 }
