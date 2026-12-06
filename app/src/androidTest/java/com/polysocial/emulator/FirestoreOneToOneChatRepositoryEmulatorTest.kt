@@ -1,5 +1,6 @@
 // Contributors: Claude
 // Contributors: Claude (Opus 5.5, Anthropic) (unsend against the real rules, #435).
+// Contributors: Claude (Opus 5.5, Anthropic) (read markers against the real rules, #458).
 package com.polysocial.emulator
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -12,14 +13,19 @@ import com.polysocial.model.chat.HiddenChatsResult
 import com.polysocial.model.chat.HideChatResult
 import com.polysocial.model.chat.LatestMessageResult
 import com.polysocial.model.chat.MESSAGES_COLLECTION
+import com.polysocial.model.chat.MarkChatReadResult
 import com.polysocial.model.chat.Message
 import com.polysocial.model.chat.MessagesResult
 import com.polysocial.model.chat.MyOneToOneChatsResult
 import com.polysocial.model.chat.OneToOneChat
 import com.polysocial.model.chat.OneToOneChatRepository
+import com.polysocial.model.chat.READ_CHATS_COLLECTION
+import com.polysocial.model.chat.READ_UP_TO
+import com.polysocial.model.chat.ReadChatsResult
 import com.polysocial.model.chat.SendMessageResult
 import com.polysocial.model.chat.UnsendMessageResult
 import com.polysocial.model.chat.isChatHidden
+import com.polysocial.model.chat.isChatUnread
 import com.polysocial.model.chat.isUnsent
 import com.polysocial.model.friend.FRIENDSHIPS_COLLECTION
 import com.polysocial.model.friend.friendshipId
@@ -28,6 +34,7 @@ import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
@@ -35,6 +42,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -439,6 +447,125 @@ class FirestoreOneToOneChatRepositoryEmulatorTest {
     }
   }
 
+  /** The student's read markers, as the server first reports them through [repository]. */
+  private suspend fun readChats(repository: OneToOneChatRepository = mine) =
+      repository.observeReadChats().firstFromServer()
+
+  /** The `readUpTo` of the student's own marker on [pairId], read from the server, or null. */
+  private suspend fun storedReadUpTo(uid: String, pairId: String): Instant? =
+      emulator.firestore
+          .collection(USERS_COLLECTION)
+          .document(uid)
+          .collection(READ_CHATS_COLLECTION)
+          .document(pairId)
+          .get(Source.SERVER)
+          .await()
+          .getTimestamp(READ_UP_TO)
+          ?.toDate()
+          ?.toInstant()
+
+  /** Waits until the server holds [expected] as [uid]'s `readUpTo` on [pairId]. */
+  private suspend fun awaitStoredReadUpTo(uid: String, pairId: String, expected: Instant?) =
+      withTimeout(TIMEOUT_MS) { while (storedReadUpTo(uid, pairId) != expected) delay(POLL_MS) }
+
+  @Test
+  fun openingAChat_marksItRead_onlyForward_andChangesNothingForMyFriend() = runBlocking {
+    val pair = signInPair()
+    befriend(pair)
+    assertEquals(SendMessageResult.Sent, timed { theirs.sendMessage(pair.id, "Coffee at 4?") })
+    val first = checkNotNull((latest(pair.id) as LatestMessageResult.Success).message)
+    // Listing all of users/{uid}/readChats passes the rules, with no marker too: unread.
+    assertEquals(ReadChatsResult.Success(emptyMap(), fromCache = false), readChats())
+    assertTrue(isChatUnread(null, first, pair.me))
+
+    assertEquals(MarkChatReadResult.Marked, mine.markChatRead(pair.id, first.createdAt))
+    awaitStoredReadUpTo(pair.me, pair.id, first.createdAt)
+    assertEquals(ReadChatsResult.Success(mapOf(pair.id to first.createdAt), false), readChats())
+    assertFalse(isChatUnread(first.createdAt, first, pair.me))
+
+    // The friend's next message is stored at a later server time: unread again until read.
+    assertEquals(SendMessageResult.Sent, timed { theirs.sendMessage(pair.id, "Still there?") })
+    val newer = checkNotNull((latest(pair.id) as LatestMessageResult.Success).message)
+    assertTrue(isChatUnread(first.createdAt, newer, pair.me))
+    assertEquals(MarkChatReadResult.Marked, mine.markChatRead(pair.id, newer.createdAt))
+    awaitStoredReadUpTo(pair.me, pair.id, newer.createdAt)
+
+    // An older time (another device's) is refused by the rules: the server keeps the newer one.
+    assertEquals(MarkChatReadResult.Marked, mine.markChatRead(pair.id, first.createdAt))
+    assertEquals(
+        ReadChatsResult.Success(mapOf(pair.id to newer.createdAt), false),
+        withTimeout(TIMEOUT_MS) {
+          mine.observeReadChats().first {
+            it is ReadChatsResult.Success &&
+                !it.fromCache &&
+                it.readUpTo[pair.id] == newer.createdAt
+          }
+        },
+    )
+    assertEquals(newer.createdAt, storedReadUpTo(pair.me, pair.id))
+
+    // The friend has no marker of theirs.
+    assertEquals(ReadChatsResult.Success(emptyMap(), false), readChats(theirs))
+  }
+
+  @Test
+  fun aChatMarkedReadOffline_showsReadAtOnce_andReachesTheServerOnceOnline() = runBlocking {
+    val me = emulator.signInVerifiedUser(STUDENT_EMAIL).uid
+    val pairId = seedChatWith(me, OTHER_UID)
+    assertEquals(ReadChatsResult.Success(emptyMap(), fromCache = false), readChats())
+
+    emulator.firestore.disableNetwork().await()
+    try {
+      assertEquals(MarkChatReadResult.Marked, mine.markChatRead(pairId, SEEN))
+      // The cache holds it at once, waiting for the server.
+      val cached =
+          withTimeout(TIMEOUT_MS) {
+            mine.observeReadChats().first {
+              it is ReadChatsResult.Success && it.readUpTo[pairId] == SEEN
+            }
+          }
+      assertTrue((cached as ReadChatsResult.Success).fromCache)
+      assertFalse(emulator.existsAsAdmin("$USERS_COLLECTION/$me/$READ_CHATS_COLLECTION", pairId))
+    } finally {
+      emulator.firestore.enableNetwork().await()
+    }
+
+    awaitStoredReadUpTo(me, pairId, SEEN)
+    assertEquals(ReadChatsResult.Success(mapOf(pairId to SEEN), false), readChats())
+  }
+
+  @Test
+  fun aReadMarkerTheRulesRefuse_isNotStored_andTheCacheTakesTheServersBack() = runBlocking {
+    val me = emulator.signInVerifiedUser(STUDENT_EMAIL).uid
+    val pairId = seedChatWith(me, OTHER_UID)
+    // The student's own pair ID, but no chat there. Never created, so the write is refused
+    // whenever it reaches the server (the writes aren't awaited).
+    val noChat = checkNotNull(friendshipId(me, THIRD_UID))
+
+    assertEquals(MarkChatReadResult.Marked, mine.markChatRead(noChat, SEEN))
+    // A time later than the server's, on an existing chat: refused too.
+    assertEquals(MarkChatReadResult.Marked, mine.markChatRead(pairId, FUTURE))
+    // Another pair's chat: the repository refuses its ID before Firestore.
+    val others = seedChatWith(OTHER_UID, THIRD_UID)
+    assertEquals(MarkChatReadResult.UnexpectedError, mine.markChatRead(others, SEEN))
+
+    // The cache shows both until the server refuses them, then takes them back.
+    assertEquals(
+        ReadChatsResult.Success(emptyMap(), false),
+        withTimeout(TIMEOUT_MS) {
+          mine.observeReadChats().first {
+            it is ReadChatsResult.Success && !it.fromCache && it.readUpTo.isEmpty()
+          }
+        },
+    )
+    val markers = "$USERS_COLLECTION/$me/$READ_CHATS_COLLECTION"
+    assertFalse(emulator.existsAsAdmin(markers, noChat))
+    assertFalse(emulator.existsAsAdmin(markers, pairId))
+
+    assertEquals(MarkChatReadResult.Marked, mine.markChatRead(pairId, SEEN))
+    awaitStoredReadUpTo(me, pairId, SEEN)
+  }
+
   @Test
   fun theFirstMessage_offline_isANetworkError_andStartsNoChat() = runBlocking {
     val pair = signInPair()
@@ -466,6 +593,7 @@ class FirestoreOneToOneChatRepositoryEmulatorTest {
     const val DRAFT = "draft-1"
     const val TIMEOUT_MS = 15_000L
     const val OFFLINE_TIMEOUT_MS = 30_000L
+    const val POLL_MS = 200L
     const val OTHER_UID = "fictional-other-student"
     const val THIRD_UID = "fictional-third-student"
     /** Marker times before the server's time, which the rules require. */

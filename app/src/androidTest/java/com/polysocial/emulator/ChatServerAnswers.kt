@@ -1,5 +1,6 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the group chat's emulator test helpers, #237);
 // Claude (Fable 5.2, Anthropic) (the latest message's, #363).
+// Contributors: Claude (Opus 5.5, Anthropic) (the read markers' server answer, #458).
 package com.polysocial.emulator
 
 import com.polysocial.model.chat.HiddenChatsResult
@@ -7,6 +8,7 @@ import com.polysocial.model.chat.LatestMessageResult
 import com.polysocial.model.chat.Message
 import com.polysocial.model.chat.MessagesResult
 import com.polysocial.model.chat.MyOneToOneChatsResult
+import com.polysocial.model.chat.ReadChatsResult
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
@@ -51,6 +53,13 @@ suspend fun Flow<HiddenChatsResult>.firstFromServer(): HiddenChatsResult =
       first {
         it !is HiddenChatsResult.Loading && (it !is HiddenChatsResult.Success || !it.fromCache)
       }
+    }
+
+/** Like [firstFromServer] for a chat's messages, for a student's read markers (#458). */
+@JvmName("firstReadChatsFromServer")
+suspend fun Flow<ReadChatsResult>.firstFromServer(): ReadChatsResult =
+    withTimeout(SERVER_ANSWER_TIMEOUT_MS) {
+      first { it !is ReadChatsResult.Loading && (it !is ReadChatsResult.Success || !it.fromCache) }
     }
 
 /** The messages of the server's first answer ([firstFromServer]), failing the test without any. */

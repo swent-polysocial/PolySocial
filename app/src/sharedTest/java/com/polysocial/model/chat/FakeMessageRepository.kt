@@ -4,6 +4,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (members read from the groups, after review, #363).
 // Contributors: Claude (Opus 5.5, Anthropic) (stored messages moved to FakeMessageStore, #428).
 // Contributors: Claude (Opus 5.5, Anthropic) (unsending a message, #439).
+// Contributors: Claude (Opus 5.5, Anthropic) (group chats' read markers, #458).
 package com.polysocial.model.chat
 
 import com.polysocial.model.event.isReadableEventId
@@ -259,6 +260,81 @@ class FakeMessageRepository(var currentUid: String? = "test-student") : MessageR
     }
     // The rules accept the write only for a group that lists the student, read before the write.
     return hiddenGroupChats.hide(uid, chatId, upTo) { isMember(GroupKey(eventId, groupId), uid) }
+  }
+
+  /**
+   * When set, [observeReadGroupChats] emits Loading, then this failure and ends, like a failed
+   * listener, while the message flows still read; [readFailure] fails it too.
+   */
+  var readGroupChatsReadFailure: ReadFailure? = null
+
+  /**
+   * Each student's read markers on group chats, by [hiddenGroupChatId]. A `FakeGroupRepository`
+   * can delete the student's marker when they leave, as for [hiddenGroupChats].
+   */
+  val readGroupChats = FakeHiddenChatStore()
+
+  /**
+   * Stores the read marker of the student [uid] on the chat of the group [groupId] of [eventId]
+   * directly with [upTo], replacing a stored one, like their other device's write. The IDs must
+   * give a marker ID ([hiddenGroupChatId]).
+   */
+  fun seedReadGroupChat(
+      eventId: String,
+      groupId: String,
+      upTo: Instant,
+      uid: String = checkNotNull(currentUid),
+  ) {
+    readGroupChats.store(uid, checkNotNull(hiddenGroupChatId(eventId, groupId)), upTo)
+  }
+
+  /**
+   * The `readUpTo` of the student [uid]'s read marker on the chat of the group [groupId] of
+   * [eventId], or null without one.
+   */
+  fun readGroupChatUpToOf(
+      eventId: String,
+      groupId: String,
+      uid: String = checkNotNull(currentUid),
+  ): Instant? = hiddenGroupChatId(eventId, groupId)?.let { readGroupChats.hiddenUpToOf(uid, it) }
+
+  /** Only the signed-in student's read markers, as the Security Rules let them read their own. */
+  override fun observeReadGroupChats(): Flow<ReadChatsResult> = flow {
+    emit(ReadChatsResult.Loading)
+    val failure = readGroupChatsReadFailure ?: readFailure
+    val uid = currentUid
+    when {
+      failure != null ->
+          emit(
+              if (failure == ReadFailure.NETWORK) ReadChatsResult.NetworkError
+              else ReadChatsResult.UnexpectedError
+          )
+      uid == null -> emit(ReadChatsResult.UnexpectedError)
+      else ->
+          emitAll(
+              readGroupChats
+                  .observe(uid)
+                  .map { ReadChatsResult.Success(it, readFromCache) }
+                  .distinctUntilChanged()
+          )
+    }
+  }
+
+  /**
+   * Checks the IDs and the signed-in user, then stores the marker as the server would accept it
+   * ([FakeHiddenChatStore.markRead]): only for a group that lists the student, and only forward. A
+   * refused write is still [MarkChatReadResult.Marked], since the real repository doesn't wait for
+   * the server; offline, it is stored too, as Firestore's cache and queue would.
+   */
+  override fun markGroupChatRead(
+      eventId: String,
+      groupId: String,
+      upTo: Instant,
+  ): MarkChatReadResult {
+    val chatId = hiddenGroupChatId(eventId, groupId) ?: return MarkChatReadResult.UnexpectedError
+    val uid = currentUid ?: return MarkChatReadResult.UnexpectedError
+    readGroupChats.markRead(uid, chatId, upTo) { isMember(GroupKey(eventId, groupId), uid) }
+    return MarkChatReadResult.Marked
   }
 
   private fun isMember(key: GroupKey, uid: String?) =

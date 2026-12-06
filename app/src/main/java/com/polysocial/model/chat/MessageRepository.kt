@@ -4,6 +4,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the results shared with one-to-one chats, #428).
 // Contributors: Claude (Opus 5.5, Anthropic) (the unsend result, #435; a group chat's unsend,
 // #439).
+// Contributors: Claude (Opus 5.5, Anthropic) (group chats' read markers, #458).
 package com.polysocial.model.chat
 
 import java.time.Instant
@@ -124,7 +125,8 @@ sealed interface UnsendMessageResult {
  * It also stores the student's delete-for-me markers on their group chats (#441), in their own
  * `users/{uid}/hiddenGroupChats`: [observeHiddenGroupChats] and [hideGroupChat], the group chats'
  * counterparts of the one-to-one chats' ([OneToOneChatRepository.observeHiddenChats]), as
- * [unsendMessage] is of [OneToOneChatRepository.unsendMessage].
+ * [unsendMessage] is of [OneToOneChatRepository.unsendMessage]. Likewise its read markers (#458),
+ * in `users/{uid}/readGroupChats`: [observeReadGroupChats] and [markGroupChatRead].
  *
  * All callers compile with the app, so the default argument needs only the interface's JVM
  * implementation.
@@ -254,4 +256,29 @@ interface MessageRepository {
    * newer time and writes nothing ([HideChatResult.Hidden]).
    */
   suspend fun hideGroupChat(eventId: String, groupId: String, upTo: Instant): HideChatResult
+
+  /**
+   * Observes the signed-in student's read markers on their group chats (#458): the `readUpTo` of
+   * each group chat they opened ([markGroupChatRead]), by its [hiddenGroupChatId],
+   * `{eventId}~{groupId}`. One listener on their own `users/{uid}/readGroupChats`, which only they
+   * can read. A group chat shows as unread while [isChatUnread] says so. Leaving the group deletes
+   * its marker, so a rejoined group's chat has none.
+   *
+   * The flow emits and ends like [OneToOneChatRepository.observeReadChats], with the same results.
+   */
+  fun observeReadGroupChats(): Flow<ReadChatsResult>
+
+  /**
+   * Marks the chat of the group [groupId] of the event [eventId] read for the signed-in student up
+   * to [upTo], the `createdAt` of the latest message the chat screen showed them (#458): stores
+   * their marker `users/{uid}/readGroupChats/{eventId}~{groupId}` with exactly `readUpTo`.
+   *
+   * The IDs and the signed-in user are checked first ([MarkChatReadResult.UnexpectedError]: the IDs
+   * must give a marker ID, see [hiddenGroupChatId]); then it writes as
+   * [OneToOneChatRepository.markChatRead] does, without reading or waiting for the server, so
+   * offline it is queued. The Security Rules accept it only for a group that lists the student and
+   * a time no later than the server's and no earlier than the stored one; a refused write is not
+   * reported, and the cache takes the stored marker back.
+   */
+  fun markGroupChatRead(eventId: String, groupId: String, upTo: Instant): MarkChatReadResult
 }

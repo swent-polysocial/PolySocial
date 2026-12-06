@@ -8,8 +8,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the failures of any chat write, for unsend, #435).
 // Contributors: Claude (Opus 5.5, Anthropic) (unsend's transaction and rerun, moved here from
 // FirestoreOneToOneChatRepository to share them with group chats, #439).
-// Contributors: Claude (Opus 5.5, Anthropic) (the marker listener made generic for read markers,
-// #458).
+// Contributors: Claude (Opus 5.5, Anthropic) (the marker listener shared with read markers, and
+// marking a chat read, #458).
 package com.polysocial.model.chat
 
 import com.google.firebase.firestore.CollectionReference
@@ -246,6 +246,48 @@ internal fun listenToHiddenChats(
         upToOf = ::hiddenUpToFromFirestore,
         success = HiddenChatsResult::Success,
     )
+
+/**
+ * [listenToMarkers] for a student's read markers, of one-to-one chats or group chats (#458), with
+ * each readable marker's `readUpTo`. A marker that can't be read (see [readUpToFromFirestore]) is
+ * left out, so its chat counts as having none.
+ */
+internal fun listenToReadChats(
+    auth: AuthRepository,
+    markers: (uid: String) -> Query,
+): Flow<ReadChatsResult> =
+    listenToMarkers(
+        auth,
+        loading = ReadChatsResult.Loading,
+        offline = ReadChatsResult.NetworkError,
+        unexpected = ReadChatsResult.UnexpectedError,
+        markers = markers,
+        upToOf = ::readUpToFromFirestore,
+        success = ReadChatsResult::Success,
+    )
+
+/**
+ * Marks a chat read up to [upTo] for the owner of the marker [marker] gives, in either kind of chat
+ * (#458), after the caller checked the IDs and the user: a plain `set` of exactly `readUpTo`, not a
+ * transaction and not awaited, so Firestore writes it to the cache at once and queues it for the
+ * server while offline. The Security Rules check it when it arrives: one behind a newer stored time
+ * is refused, and the cache takes the stored marker back.
+ *
+ * Firestore can refuse the write at once, for example with an `IllegalStateException` while the
+ * database is terminated and the session's cache cleared (#198): that is
+ * [MarkChatReadResult.UnexpectedError], never a crash.
+ */
+internal fun markReadWithMarker(
+    upTo: Instant,
+    marker: () -> DocumentReference,
+): MarkChatReadResult =
+    try {
+      marker().set(readChatFirestoreMap(upTo))
+      MarkChatReadResult.Marked
+    } catch (_: Exception) {
+      // Not suspending, so no cancellation to let through: every failure here is a refusal.
+      MarkChatReadResult.UnexpectedError
+    }
 
 /**
  * Hides a chat for the owner of the marker [marker] gives up to [upTo], in either kind of chat

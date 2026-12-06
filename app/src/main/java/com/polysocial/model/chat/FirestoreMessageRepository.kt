@@ -5,6 +5,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the listener and send failures moved to
 // FirestoreChatMessages.kt, to share them with one-to-one chats, #428).
 // Contributors: Claude (Opus 5.5, Anthropic) (unsending a message, #439).
+// Contributors: Claude (Opus 5.5, Anthropic) (group chats' read markers, #458).
 package com.polysocial.model.chat
 
 import com.google.firebase.firestore.CollectionReference
@@ -176,5 +177,26 @@ class FirestoreMessageRepository(
     val uid = auth.currentUser()?.uid ?: return HideChatResult.UnexpectedError
     if (!network.isOnline()) return HideChatResult.NetworkError
     return hideChatWithMarker(db, upTo) { db.hiddenGroupChats(uid).document(chatId) }
+  }
+
+  /**
+   * Listens to the student's whole `users/{uid}/readGroupChats` with [listenToReadChats], the
+   * one-to-one read markers' listener; a marker that can't be read is left out.
+   */
+  override fun observeReadGroupChats(): Flow<ReadChatsResult> =
+      listenToReadChats(auth) { uid -> db.readGroupChats(uid) }
+
+  /**
+   * Builds the marker ID with [hiddenGroupChatId] and checks the user, then writes with
+   * [markReadWithMarker]: a plain `set`, queued offline, so no connection check.
+   */
+  override fun markGroupChatRead(
+      eventId: String,
+      groupId: String,
+      upTo: Instant,
+  ): MarkChatReadResult {
+    val chatId = hiddenGroupChatId(eventId, groupId) ?: return MarkChatReadResult.UnexpectedError
+    val uid = auth.currentUser()?.uid ?: return MarkChatReadResult.UnexpectedError
+    return markReadWithMarker(upTo) { db.readGroupChats(uid).document(chatId) }
   }
 }

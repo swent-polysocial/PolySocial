@@ -2,6 +2,7 @@
 // #428).
 // Contributors: Claude (Opus 5.5, Anthropic) (unsending a message, #435; its transaction moved to
 // FirestoreChatMessages.kt to share it with group chats, #439).
+// Contributors: Claude (Opus 5.5, Anthropic) (one-to-one chats' read markers, #458).
 package com.polysocial.model.chat
 
 import com.google.firebase.firestore.CollectionReference
@@ -205,5 +206,22 @@ class FirestoreOneToOneChatRepository(
     if (!isFriendshipIdOf(pairId, uid)) return HideChatResult.UnexpectedError
     if (!network.isOnline()) return HideChatResult.NetworkError
     return hideChatWithMarker(db, upTo) { hiddenChats(uid).document(pairId) }
+  }
+
+  /**
+   * Listens to the student's whole `users/{uid}/readChats` with [listenToReadChats], like
+   * [observeHiddenChats]; a marker that can't be read is left out.
+   */
+  override fun observeReadChats(): Flow<ReadChatsResult> =
+      listenToReadChats(auth) { uid -> db.readChats(uid) }
+
+  /**
+   * Checks the ID and the user, then writes with [markReadWithMarker]: a plain `set`, queued
+   * offline, so unlike [hideChat] no connection check.
+   */
+  override fun markChatRead(pairId: String, upTo: Instant): MarkChatReadResult {
+    val uid = auth.currentUser()?.uid ?: return MarkChatReadResult.UnexpectedError
+    if (!isFriendshipIdOf(pairId, uid)) return MarkChatReadResult.UnexpectedError
+    return markReadWithMarker(upTo) { db.readChats(uid).document(pairId) }
   }
 }

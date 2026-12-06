@@ -196,4 +196,36 @@ interface OneToOneChatRepository {
    * writes nothing ([HideChatResult.Hidden]).
    */
   suspend fun hideChat(pairId: String, upTo: Instant): HideChatResult
+
+  /**
+   * Observes the signed-in student's read markers on their one-to-one chats (#458): the `readUpTo`
+   * of each chat they opened ([markChatRead]), by pair ID. One listener on their own
+   * `users/{uid}/readChats`, which only they can read, so the other student never learns what they
+   * read. A chat shows as unread while [isChatUnread] says so.
+   *
+   * The flow emits and ends like [observeHiddenChats], with its own results:
+   * [ReadChatsResult.Loading], then on every change, including from the offline cache, the
+   * student's own writes not yet on the server, and when only `fromCache` changes; it ends after a
+   * [ReadChatsResult.NetworkError] or [ReadChatsResult.UnexpectedError], which is always delivered.
+   * Cancelling the collection stops listening. The user is read when collection starts.
+   */
+  fun observeReadChats(): Flow<ReadChatsResult>
+
+  /**
+   * Marks the chat [pairId] read for the signed-in student up to [upTo], the `createdAt` of the
+   * latest message the chat screen showed them (#458): stores their marker
+   * `users/{uid}/readChats/{pairId}` with exactly `readUpTo`. Nothing about the chat changes for
+   * the other student.
+   *
+   * The ID and the signed-in user are checked first ([MarkChatReadResult.UnexpectedError]: [pairId]
+   * must be the pair ID of the student and another student, see [observeMessages]). Then it writes
+   * without reading and without waiting for the server, so it works offline: the marker is queued
+   * and sent once the device is back online ([MarkChatReadResult.Marked]).
+   *
+   * The Security Rules accept the write only for an existing chat of the student's, a time no later
+   * than the server's and no earlier than the stored one, so the caller passes only a time newer
+   * than the marker it observes. A refused write is not reported: the cache takes the stored marker
+   * back, which [observeReadChats] shows.
+   */
+  fun markChatRead(pairId: String, upTo: Instant): MarkChatReadResult
 }
