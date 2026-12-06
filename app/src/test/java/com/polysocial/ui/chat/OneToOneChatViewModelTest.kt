@@ -1,5 +1,6 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, #431; the name read again on
 // Retry, from #520's review; unsending, #436; closing Unsend once read-only, #589).
+// Contributors: Claude (Opus 5.5, Anthropic) (the chat marked read while it shows, #458).
 package com.polysocial.ui.chat
 
 import androidx.lifecycle.SavedStateHandle
@@ -560,6 +561,55 @@ class OneToOneChatViewModelTest {
 
         assertTrue(viewModel.message(THEIRS).isUnsent)
         assertEquals(listOf(THEIRS, MINE), viewModel.history().messages.map { it.id })
+      }
+
+  // ---- Read state (#458) ----
+
+  @Test
+  fun openingTheChat_marksItRead_upToTheFriendsLatestMessage_andANewOneMovesIt() =
+      runTest(main.dispatcher) {
+        val viewModel = chatWithMessages()
+
+        // The friend's message, not the student's own later one.
+        assertEquals(NOW, chats.readUpToOf(PAIR))
+
+        chats.seedMessage(PAIR, "later", FRIEND, "On my way", NOW.plusSeconds(120))
+        runCurrent()
+
+        assertEquals(NOW.plusSeconds(120), chats.readUpToOf(PAIR))
+        assertTrue(viewModel.state.value.canWrite)
+      }
+
+  @Test
+  fun aReadOnlyChat_isMarkedRead_too() =
+      runTest(main.dispatcher) {
+        chats.seedChat(PAIR)
+        chats.seedMessage(PAIR, "m1", FRIEND, "Bye", NOW)
+
+        val viewModel = started()
+
+        assertTrue(viewModel.state.value.readOnly)
+        assertEquals(NOW, chats.readUpToOf(PAIR))
+      }
+
+  @Test
+  fun aChatThatIsntShown_orAfterTheAccountChanged_isntMarkedRead() =
+      runTest(main.dispatcher) {
+        befriend()
+        chats.seedChat(PAIR)
+        chats.seedMessage(PAIR, "m1", FRIEND, "Hi", NOW)
+
+        // Never collected, as when the screen isn't on.
+        val hidden = viewModel()
+        runCurrent()
+        assertEquals(null, chats.readUpToOf(PAIR))
+
+        // Shown only once another account signed in on the device.
+        auth.user = AuthUser("another-account", "other@epfl.ch", true)
+        backgroundScope.launch { hidden.state.collect {} }
+        runCurrent()
+        assertTrue(hidden.state.value.history is ChatHistory.Ready)
+        assertEquals(null, chats.readUpToOf(PAIR, uid = ME))
       }
 
   // ---- Read-only ----

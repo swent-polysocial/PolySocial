@@ -4,6 +4,7 @@
 // Contributors: OpenAI Codex (explicit deleted-author rendering regression, #241).
 // Contributors: Claude (Opus 5.5, Anthropic) (Unsend's menu, confirmation, placeholder and
 // failures in the group chat, #440).
+// Contributors: Claude (Opus 5.5, Anthropic) (the chat marked read while it shows, #458).
 package com.polysocial.ui.chat
 
 import android.content.Context
@@ -431,6 +432,33 @@ class GroupChatScreenTest {
     compose.onNodeWithText("First message").assertIsDisplayed()
     compose.onNodeWithText("Second message").assertIsDisplayed()
     compose.onAllNodesWithText("Test Peer").assertCountEquals(1)
+  }
+
+  // ---- Read state (#458) ----
+
+  @Test
+  fun openingTheChat_marksItRead_upToThePeersLatestMessage_andANewOneMovesIt() {
+    showMessages()
+
+    // The peer's message, not the student's own later one.
+    assertEquals(NOW, messages.readGroupChatUpToOf(EVENT, group.id))
+
+    messages.seedMessage(EVENT, group.id, "later", PEER, "On my way", NOW.plusSeconds(120))
+    settle()
+
+    assertEquals(NOW.plusSeconds(120), messages.readGroupChatUpToOf(EVENT, group.id))
+  }
+
+  @Test
+  fun afterLeavingTheGroup_theChatIsntMarkedRead() {
+    messages.seedMessage(EVENT, group.id, THEIRS, PEER, "Meet at 20:00?", NOW)
+    runBlocking {
+      assertEquals(GroupWriteResult.Success(group.id), groups.leaveGroup(EVENT, group.id))
+    }
+
+    show()
+
+    assertEquals(null, messages.readGroupChatUpToOf(EVENT, group.id))
   }
 
   // ---- Unsend (#440) ----
