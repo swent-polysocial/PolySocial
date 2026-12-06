@@ -56,8 +56,9 @@ that stopped earlier), it leaves `uids` unchanged and deletes the messages, then
 chat, so Retry's query still finds an interrupted deletion and no conversation stays
 stored that nobody can read. The pair ID keeps the deleted UID as an opaque identifier.
 Then the account's own delete-for-me markers, `users/{uid}/hiddenChats/*` and
-`users/{uid}/hiddenGroupChats/*`, are deleted in batches of 500 (deleting `users/{uid}`
-doesn't delete its subcollections); other students' markers stay. A message its sender
+`users/{uid}/hiddenGroupChats/*`, and its read markers, `users/{uid}/readChats/*` and
+`users/{uid}/readGroupChats/*` (#458), are deleted in batches of 500 (deleting
+`users/{uid}` doesn't delete its subcollections); other students' markers stay. A message its sender
 unsent keeps its empty text. Details: the Architecture Diagram, section 3.8 and the
 account-deletion matrix.
 
