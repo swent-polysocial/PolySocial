@@ -3,12 +3,14 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the draft and today's date moved to ChatDraft.kt, to
 // share them with the one-to-one chat, #431; the history and its first read's timeout moved to
 // ChatHistory.kt, from #520's review; unsending the student's own messages, #440).
+// Contributors: Claude (Opus 5.5, Anthropic) (the chat marked read while it shows, #458).
 package com.polysocial.ui.chat
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.polysocial.model.auth.AuthRepository
+import com.polysocial.model.chat.MarkChatReadResult
 import com.polysocial.model.chat.Message
 import com.polysocial.model.chat.MessageRepository
 import com.polysocial.model.chat.isUnsent
@@ -35,6 +37,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
@@ -81,7 +84,14 @@ constructor(
   private val drafts = ChatDrafts(viewModelScope)
   private val unsends = ChatUnsends(viewModelScope)
 
-  private val history = reads.flatMapLatest { observeHistory(groups) }
+  /** Marks the chat read while it shows (#458): only while the student is a member, so Ready. */
+  private val chatReads =
+      ChatReads(myUid) { upTo ->
+        if (auth.currentUser()?.uid != myUid) MarkChatReadResult.UnexpectedError
+        else messages.markGroupChatRead(eventId, groupId, upTo)
+      }
+
+  private val history = reads.flatMapLatest { observeHistory(groups) }.onEach(chatReads::shown)
 
   internal val state =
       combine(

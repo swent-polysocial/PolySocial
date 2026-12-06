@@ -70,3 +70,16 @@ fun isChatUnread(readUpTo: Instant?, latestMessage: Message?, myUid: String): Bo
   if (latestMessage == null || latestMessage.senderId == myUid) return false
   return readUpTo == null || latestMessage.createdAt > readUpTo
 }
+
+/**
+ * The time a chat screen showing [messages] marks it read up to (#458): the latest `createdAt` of a
+ * message that isn't the signed-in student's ([myUid]), or null when none is shown, so nothing is
+ * written.
+ *
+ * The student's own messages are left out: a chat whose latest message is theirs is never unread
+ * ([isChatUnread]), and their message's time may still be the device's estimate while it is being
+ * sent, which can be later than the server's and so be refused. Another student's message comes
+ * from the server, with the server's time.
+ */
+fun readUpToShown(messages: List<Message>, myUid: String?): Instant? =
+    messages.filter { it.senderId != myUid }.maxOfOrNull { it.createdAt }

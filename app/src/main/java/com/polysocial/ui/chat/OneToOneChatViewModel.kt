@@ -1,12 +1,14 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the one-to-one chat's state, from #430's frames,
 // #431; the shared history read, the name read again on Retry and its first name, from #520's
 // review; unsending the student's own messages, #436; closing Unsend once read-only, #589).
+// Contributors: Claude (Opus 5.5, Anthropic) (the chat marked read while it shows, #458).
 package com.polysocial.ui.chat
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.polysocial.model.auth.AuthRepository
+import com.polysocial.model.chat.MarkChatReadResult
 import com.polysocial.model.chat.Message
 import com.polysocial.model.chat.MyOneToOneChatsResult
 import com.polysocial.model.chat.OneToOneChatRepository
@@ -187,7 +189,14 @@ constructor(
     )
   }
 
-  private val history = reads.flatMapLatest { observeHistory() }
+  /** Marks the chat read while it shows (#458), read-only ones included. */
+  private val chatReads =
+      ChatReads(myUid) { upTo ->
+        if (auth.currentUser()?.uid != myUid) MarkChatReadResult.UnexpectedError
+        else chats.markChatRead(pairId, upTo)
+      }
+
+  private val history = reads.flatMapLatest { observeHistory() }.onEach(chatReads::shown)
 
   internal val state =
       combine(

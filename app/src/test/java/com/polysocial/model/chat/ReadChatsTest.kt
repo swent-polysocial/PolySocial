@@ -54,6 +54,25 @@ class ReadChatsTest {
     assertTrue(isChatUnread(null, unsent, ALICE))
   }
 
+  // readUpToShown
+
+  @Test
+  fun readUpToShown_isAnothersLatestMessage_whateverTheOrder() {
+    val shown = listOf(message(BOB, AT_11), message(ALICE, AT_12), message("carol", AT_10))
+    assertEquals(AT_11, readUpToShown(shown, ALICE))
+  }
+
+  @Test
+  fun readUpToShown_withOnlyTheStudentsOwnMessages_orNone_isNull() {
+    assertNull(readUpToShown(listOf(message(ALICE, AT_10)), ALICE))
+    assertNull(readUpToShown(emptyList(), ALICE))
+  }
+
+  @Test
+  fun readUpToShown_countsADeletedAuthorsMessage() {
+    assertEquals(AT_10, readUpToShown(listOf(message(DELETED_MESSAGE_SENDER, AT_10)), ALICE))
+  }
+
   // The Firestore form
 
   @Test
@@ -81,5 +100,6 @@ class ReadChatsTest {
     const val BOB = "bob"
     val AT_10: Instant = Instant.parse("2030-02-01T10:00:00.123456789Z")
     val AT_11: Instant = Instant.parse("2030-02-01T11:00:00Z")
+    val AT_12: Instant = Instant.parse("2030-02-01T12:00:00Z")
   }
 }
