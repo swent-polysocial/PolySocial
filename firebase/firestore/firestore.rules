@@ -30,6 +30,7 @@ rules_version = '2';
 // Contributors: Claude (Opus 5.5, Anthropic) (unsending a one-to-one message, #435).
 // Contributors: Claude (Opus 5.5, Anthropic) (unsending a group chat message, #439).
 // Contributors: Claude (Opus 5.5, Anthropic) (the album's photo documents, written test-first, #423); Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (the chat marker checks shared over their field and the group checks, for #458).
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -130,22 +131,61 @@ service cloud.firestore {
           && request.resource.data.createdAt == request.time;
     }
 
-    // The owner of a delete-for-me marker reads or writes it: a student, not under a deletion
-    // marker (#437). For the one-to-one markers (users/{uid}/hiddenChats) and the group chats'
-    // (users/{uid}/hiddenGroupChats, #441), except a group marker's delete.
+    // The owner of a chat marker reads or writes it: a student, not under a deletion marker
+    // (#437). For the delete-for-me markers, one-to-one (users/{uid}/hiddenChats) and group
+    // (users/{uid}/hiddenGroupChats, #441), and the read markers (users/{uid}/readChats and
+    // readGroupChats, #458), except a group marker's delete.
     function isMarkerOwner(uid) {
       return isStudent()
           && request.auth.uid == uid
           && !isDeletedAccount(uid);
     }
 
-    // A delete-for-me marker holds exactly hiddenUpTo, a timestamp no later than the server's time
-    // (#437): a future time would hide the chat until then. Anything that isn't a timestamp, or no
-    // hiddenUpTo at all, makes the comparison an error, so a denial. Shared, like isMarkerOwner(),
-    // by both kinds of marker.
-    function isMarkerData() {
-      return request.resource.data.keys().hasOnly(['hiddenUpTo'])
-          && request.resource.data.hiddenUpTo <= request.time;
+    // A chat marker holds exactly one time, [field], a timestamp no later than the server's time:
+    // hiddenUpTo for delete for me (#437), where a future time would hide the chat until then, and
+    // readUpTo for the read markers (#458), where it would mark messages read before they exist.
+    // Anything that isn't a timestamp, or no such field at all, makes the comparison an error, so
+    // a denial. Shared, like isMarkerOwner(), by every kind of marker.
+    function isMarkerData(field) {
+      return request.resource.data.keys().hasOnly([field])
+          && request.resource.data[field] <= request.time;
+    }
+
+    // The group a group chat marker's ID, {eventId}~{groupId}, names (#441, #458). Only called once
+    // isTwoPartId(chatId) holds.
+    function groupOfChat(chatId) {
+      let ids = chatId.split('~');
+      return /databases/$(database)/documents/events/$(ids[0])/groups/$(ids[1]);
+    }
+
+    // Whether the group of the marker ID [chatId] lists [uid], as it was before the write, so a
+    // marker created in the batch that leaves passes. exists() keeps a missing group a false
+    // condition rather than get()'s error.
+    function isInGroupOfChat(chatId, uid) {
+      return isTwoPartId(chatId)
+          && exists(groupOfChat(chatId))
+          && get(groupOfChat(chatId)).data.memberUids.hasAny([uid]);
+    }
+
+    // Whether [uid] is in the group of the marker ID [chatId] once this write is applied:
+    // existsAfter(), since a group deleted by its last member's leave is a case to allow, and
+    // getAfter() on it fails. Only called once isTwoPartId(chatId) holds.
+    function isInGroupOfChatAfter(chatId, uid) {
+      return existsAfter(groupOfChat(chatId))
+          && getAfter(groupOfChat(chatId)).data.memberUids.hasAny([uid]);
+    }
+
+    // A group chat marker's delete (#441, #458): its owner, a student, only once they are out of
+    // the group after this write: in the leave transaction, where the group no longer lists them
+    // or is deleted, or later. Never while they are in it. It reads only the ID, never the stored
+    // marker, so the leave deletes it without reading it, whether or not it exists. No
+    // deletion-marker check: like the groupMembers delete in the same transaction, it must not
+    // make a deleted account's leave fail, and a delete writes no personal data.
+    function isGroupMarkerDelete(uid, chatId) {
+      return isStudent()
+          && request.auth.uid == uid
+          && isTwoPartId(chatId)
+          && !isInGroupOfChatAfter(chatId, uid);
     }
 
     // The interest codes the app offers (#230): keep them equal to INTERESTS in
@@ -1183,7 +1223,7 @@ service cloud.firestore {
         return isMarkerOwner(uid)
             && isPairIdOf(pairId, uid)
             && exists(/databases/$(database)/documents/chats/$(pairId))
-            && isMarkerData();
+            && isMarkerData('hiddenUpTo');
       }
 
       allow get, list: if isMarkerOwner(uid);
@@ -1203,27 +1243,10 @@ service cloud.firestore {
     // matches a collection-group query on hiddenGroupChats, and the group rules don't require the
     // delete: a client that leaves without it only keeps its own chat off its own list.
     match /users/{uid}/hiddenGroupChats/{chatId} {
-      // The group the ID names. Only called once isTwoPartId(chatId) holds.
-      function group() {
-        let ids = chatId.split('~');
-        return /databases/$(database)/documents/events/$(ids[0])/groups/$(ids[1]);
-      }
-
-      // exists() keeps a missing group a false condition rather than get()'s error. Both read the
-      // group as it was before the write, so a marker created in the batch that leaves passes.
       function isValidMarker() {
         return isMarkerOwner(uid)
-            && isTwoPartId(chatId)
-            && exists(group())
-            && get(group()).data.memberUids.hasAny([uid])
-            && isMarkerData();
-      }
-
-      // Whether the owner is in the group once this write is applied: existsAfter(), since a
-      // group deleted by its last member's leave is a case to allow, and getAfter() on it fails.
-      function isInGroupAfter() {
-        return existsAfter(group())
-            && getAfter(group()).data.memberUids.hasAny([uid]);
+            && isInGroupOfChat(chatId, uid)
+            && isMarkerData('hiddenUpTo');
       }
 
       allow get, list: if isMarkerOwner(uid);
@@ -1231,16 +1254,9 @@ service cloud.firestore {
       // Only forward, as for a one-to-one chat.
       allow update: if isValidMarker()
           && request.resource.data.hiddenUpTo >= resource.data.hiddenUpTo;
-      // Only once its owner is out of the group after this write: in the leave transaction, where
-      // the group no longer lists them or is deleted, or later. Never while they are in it, so no
-      // client un-hides a chat it is still in. It reads only the ID, never the stored marker, so
-      // the leave deletes it without reading it, whether or not it exists. No deletion-marker
-      // check, unlike the rules above: like the groupMembers delete in the same transaction, it
-      // must not make a deleted account's leave fail, and a delete writes no personal data.
-      allow delete: if isStudent()
-          && request.auth.uid == uid
-          && isTwoPartId(chatId)
-          && !isInGroupAfter();
+      // Only once its owner is out of the group after this write (isGroupMarkerDelete), so no
+      // client un-hides a chat it is still in.
+      allow delete: if isGroupMarkerDelete(uid, chatId);
     }
 
     // An association's public profile (#126), keyed by the association account's UID. Its
