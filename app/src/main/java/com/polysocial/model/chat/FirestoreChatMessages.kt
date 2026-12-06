@@ -8,6 +8,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the failures of any chat write, for unsend, #435).
 // Contributors: Claude (Opus 5.5, Anthropic) (unsend's transaction and rerun, moved here from
 // FirestoreOneToOneChatRepository to share them with group chats, #439).
+// Contributors: Claude (Opus 5.5, Anthropic) (the marker listener made generic for read markers,
+// #458).
 package com.polysocial.model.chat
 
 import com.google.firebase.firestore.CollectionReference
@@ -203,31 +205,47 @@ internal suspend fun <T> rerunOnceAfterRead(attempt: suspend (read: AtomicBoolea
 }
 
 /**
- * [listenToChat] for a student's delete-for-me markers, of one-to-one chats (#437) or group chats
- * (#441): one listener on the whole collection [markers] gives for the signed-in student's UID,
- * with each readable marker's `hiddenUpTo` by its document ID. A marker that can't be read (see
+ * [listenToChat] for a student's chat markers of one kind: one listener on the whole collection
+ * [markers] gives for the signed-in student's UID, then [success] of each readable marker's time
+ * ([upToOf] of its data) by its document ID, and whether they came from the cache. A marker whose
+ * time can't be read is left out.
+ */
+private fun <T> listenToMarkers(
+    auth: AuthRepository,
+    loading: T,
+    offline: T,
+    unexpected: T,
+    markers: (uid: String) -> Query,
+    upToOf: (data: Map<String, Any?>?) -> Instant?,
+    success: (upTo: Map<String, Instant>, fromCache: Boolean) -> T,
+): Flow<T> =
+    listenToChat(auth, loading, offline, unexpected, query = markers) { snapshot, _ ->
+      success(
+          snapshot.documents
+              .mapNotNull { marker -> upToOf(marker.data)?.let { marker.id to it } }
+              .toMap(),
+          snapshot.metadata.isFromCache,
+      )
+    }
+
+/**
+ * [listenToMarkers] for a student's delete-for-me markers, of one-to-one chats (#437) or group
+ * chats (#441), with each readable marker's `hiddenUpTo`. A marker that can't be read (see
  * [hiddenUpToFromFirestore]) is left out, so its chat stays listed.
  */
 internal fun listenToHiddenChats(
     auth: AuthRepository,
     markers: (uid: String) -> Query,
 ): Flow<HiddenChatsResult> =
-    listenToChat(
+    listenToMarkers(
         auth,
         loading = HiddenChatsResult.Loading,
         offline = HiddenChatsResult.NetworkError,
         unexpected = HiddenChatsResult.UnexpectedError,
-        query = markers,
-    ) { snapshot, _ ->
-      HiddenChatsResult.Success(
-          snapshot.documents
-              .mapNotNull { marker ->
-                hiddenUpToFromFirestore(marker.data)?.let { marker.id to it }
-              }
-              .toMap(),
-          snapshot.metadata.isFromCache,
-      )
-    }
+        markers = markers,
+        upToOf = ::hiddenUpToFromFirestore,
+        success = HiddenChatsResult::Success,
+    )
 
 /**
  * Hides a chat for the owner of the marker [marker] gives up to [upTo], in either kind of chat
