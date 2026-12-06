@@ -1,6 +1,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) drafted the one-to-one chats' account-deletion step,
 // from #365's prototype, #429; malformed uids tolerated, and entries that can't be a UID, after
 // review.
+// Contributors: Claude (Opus 5.5, Anthropic) (the read markers deleted with the account, #458).
 "use strict";
 
 const { deleteAllMatching } = require("./registrations");
@@ -11,7 +12,8 @@ const UID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 /**
  * Takes the deleted account `uid` out of its one-to-one chats `chats/{pairId}` (#365), each with
  * [leaveChat], then deletes its delete-for-me markers `users/{uid}/hiddenChats/*` and
- * `users/{uid}/hiddenGroupChats/*`, in batches of 500 until none is left (deleteAllMatching):
+ * `users/{uid}/hiddenGroupChats/*` and its read markers `users/{uid}/readChats/*` and
+ * `users/{uid}/readGroupChats/*` (#458), in batches of 500 until none is left (deleteAllMatching):
  * deleting `users/{uid}` doesn't delete its subcollections. Other students' markers are theirs and stay.
  *
  * It runs after the friendships are deleted: from then on no chat can be created for the UID (that
@@ -22,7 +24,7 @@ const UID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 async function leaveUserChats(db, uid) {
   const chats = await db.collection("chats").where("uids", "array-contains", uid).get();
   for (const chat of chats.docs) await leaveChat(db, chat.ref, uid);
-  for (const markers of ["hiddenChats", "hiddenGroupChats"]) {
+  for (const markers of ["hiddenChats", "hiddenGroupChats", "readChats", "readGroupChats"]) {
     await deleteAllMatching(db, db.collection(`users/${uid}/${markers}`));
   }
 }
