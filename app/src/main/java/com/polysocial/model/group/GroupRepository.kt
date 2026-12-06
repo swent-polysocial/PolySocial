@@ -1,6 +1,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (drafted the group repository contract, #232, and
 // revised it after review).
 // Contributors: Claude (Fable 5.2, Anthropic) (the student's groups across events, #363).
+// Contributors: Claude (Opus 5.5, Anthropic) (the leave deletes the read marker too, #458).
 package com.polysocial.model.group
 
 import kotlinx.coroutines.flow.Flow
@@ -178,11 +179,14 @@ interface GroupRepository {
    * Leaving also deletes the student's delete-for-me marker on the group's chat (#441,
    * `users/{uid}/hiddenGroupChats/{eventId}~{groupId}`, see `MessageRepository.hideGroupChat`), in
    * the same write, so a student who rejoins has the chat on their Chats list again at once,
-   * without waiting for a new message. The marker isn't read first: deleting a missing one passes,
-   * so the leave costs no extra read, whether or not the student hid the chat, the last member's
-   * leave included. The delete is skipped when the IDs give no marker ID (`hiddenGroupChatId`: a
-   * `~`, a reserved `__…__` ID, over 1,500 bytes): no marker can exist there, and the delete would
-   * fail the whole leave (refused by the Security Rules, or `INVALID_ARGUMENT` for a reserved ID).
+   * without waiting for a new message, and their read marker on it (#458,
+   * `users/{uid}/readGroupChats/{eventId}~{groupId}`, see `MessageRepository.markGroupChatRead`),
+   * so a rejoined group's chat starts unread. The markers aren't read first: deleting a missing one
+   * passes, so the leave costs no extra read, whether or not the student hid or opened the chat,
+   * the last member's leave included. The deletes are skipped when the IDs give no marker ID
+   * (`hiddenGroupChatId`: a `~`, a reserved `__…__` ID, over 1,500 bytes): no marker can exist
+   * there, and the delete would fail the whole leave (refused by the Security Rules, or
+   * `INVALID_ARGUMENT` for a reserved ID).
    */
   suspend fun leaveGroup(eventId: String, groupId: String): GroupWriteResult
 }

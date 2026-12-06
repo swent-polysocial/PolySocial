@@ -2,6 +2,7 @@
 // FirestoreGroupRepository and the rules after review).
 // Contributors: Claude (Fable 5.2, Anthropic) (the student's groups across events, #363).
 // Contributors: Claude (Opus 5.5, Anthropic) (the members a chat fake reads, after review, #363).
+// Contributors: Claude (Opus 5.5, Anthropic) (the leave deletes the read marker too, #458).
 package com.polysocial.model.group
 
 import com.polysocial.model.chat.FakeHiddenChatStore
@@ -38,7 +39,7 @@ import kotlinx.coroutines.flow.map
  *
  * A `FakeMessageRepository` doesn't know these groups' members unless its `membersOf` reads them
  * from [memberUidsOf], and its group chat markers aren't deleted by [leaveGroup] unless
- * [hiddenGroupChats] is wired to its own.
+ * [hiddenGroupChats] and [readGroupChats] are wired to its own.
  *
  * @property currentUid the signed-in student, or null when nobody is signed in.
  */
@@ -72,6 +73,13 @@ class FakeGroupRepository(var currentUid: String? = "test-student") : GroupRepos
    * Null (the default) deletes none.
    */
   var hiddenGroupChats: FakeHiddenChatStore? = null
+
+  /**
+   * The group chat read markers [leaveGroup] deletes the leaver's from, as the real leave does
+   * (#458): wire it to a `FakeMessageRepository`'s, `groups.readGroupChats =
+   * messages.readGroupChats`. Null (the default) deletes none.
+   */
+  var readGroupChats: FakeHiddenChatStore? = null
 
   /** The stored groups, by event ID, oldest first. */
   private val groups = MutableStateFlow<Map<String, List<Group>>>(emptyMap())
@@ -206,7 +214,10 @@ class FakeGroupRepository(var currentUid: String? = "test-student") : GroupRepos
             if (group.memberUids == listOf(uid)) store(eventId, groupsOf(eventId) - group)
             else replace(eventId, group.copy(memberUids = group.memberUids - uid))
             // Without reading it, and skipped without a marker ID, as in Firestore.
-            hiddenGroupChatId(eventId, groupId)?.let { hiddenGroupChats?.delete(uid, it) }
+            hiddenGroupChatId(eventId, groupId)?.let {
+              hiddenGroupChats?.delete(uid, it)
+              readGroupChats?.delete(uid, it)
+            }
             GroupWriteResult.Success(groupId)
           }
         }

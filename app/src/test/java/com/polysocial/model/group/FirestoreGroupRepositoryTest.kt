@@ -2,6 +2,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, #232).
 // Contributors: Claude (Fable 5.2, Anthropic) (tests of the student's groups across events, #363,
 // with more from a test audit).
+// Contributors: Claude (Opus 5.5, Anthropic) (the leave deletes the read marker too, #458).
 package com.polysocial.model.group
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -24,6 +25,7 @@ import com.google.firebase.firestore.Transaction
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.chat.HIDDEN_GROUP_CHATS_COLLECTION
+import com.polysocial.model.chat.READ_GROUP_CHATS_COLLECTION
 import com.polysocial.model.event.EVENTS_COLLECTION
 import com.polysocial.model.network.snapshotNetworkMonitor
 import com.polysocial.model.user.USERS_COLLECTION
@@ -61,6 +63,8 @@ class FirestoreGroupRepositoryTest {
 
   /** The student's group chat marker on [GROUP] of [EVENT] (#441). */
   private val chatMarker = mockk<DocumentReference>()
+  private val readGroupChats = mockk<CollectionReference>()
+  private val readMarker = mockk<DocumentReference>()
   private val transaction = mockk<Transaction>()
 
   private val auth = FakeAuthRepository(AuthUser(STUDENT, "student@epfl.ch", true))
@@ -87,9 +91,11 @@ class FirestoreGroupRepositoryTest {
           every { users.document(STUDENT) } returns
               mockk<DocumentReference>().also {
                 every { it.collection(HIDDEN_GROUP_CHATS_COLLECTION) } returns hiddenGroupChats
+                every { it.collection(READ_GROUP_CHATS_COLLECTION) } returns readGroupChats
               }
         }
     every { hiddenGroupChats.document("$EVENT~$GROUP") } returns chatMarker
+    every { readGroupChats.document("$EVENT~$GROUP") } returns readMarker
     stubStored(eventExists = true, group = null, hasMarker = false)
     every { transaction.set(any<DocumentReference>(), any<Map<String, Any>>()) } answers
         {
@@ -253,6 +259,7 @@ class FirestoreGroupRepositoryTest {
             Triple("update", group, mapOf(MEMBER_UIDS to listOf("a"))),
             Triple("delete", marker, null),
             Triple("delete", chatMarker, null),
+            Triple("delete", readMarker, null),
         ),
         writes,
     )
@@ -435,6 +442,7 @@ class FirestoreGroupRepositoryTest {
             Triple("update", group, mapOf(MEMBER_UIDS to listOf("creator", "b"))),
             Triple("delete", marker, null),
             Triple("delete", chatMarker, null),
+            Triple("delete", readMarker, null),
         ),
         writes,
     )
@@ -451,6 +459,7 @@ class FirestoreGroupRepositoryTest {
             Triple("delete", group, null),
             Triple("delete", marker, null),
             Triple("delete", chatMarker, null),
+            Triple("delete", readMarker, null),
         ),
         writes,
     )
@@ -466,21 +475,27 @@ class FirestoreGroupRepositoryTest {
         listOf(
             Triple("update", group, mapOf(MEMBER_UIDS to listOf("creator"))),
             Triple("delete", chatMarker, null),
+            Triple("delete", readMarker, null),
         ),
         writes,
     )
   }
 
   @Test
-  fun leaveGroup_deletesTheGroupChatMarker_withoutReadingIt() = runTest {
-    // Hidden or not, the leave deletes the marker in the same transaction (#441): deleting a
-    // missing one passes, so it isn't read, and a rejoined group's chat is listed again at once.
+  fun leaveGroup_deletesTheGroupChatMarkers_withoutReadingThem() = runTest {
+    // Hidden or not, read or not, the leave deletes both markers in the same transaction (#441,
+    // #458): deleting a missing one passes, so neither is read, and a rejoined group's chat is
+    // listed again at once, unread.
     stubStored(eventExists = true, group = storedGroup("creator", STUDENT), hasMarker = true)
 
     assertEquals(GroupWriteResult.Success(GROUP), repository.leaveGroup(EVENT, GROUP))
 
-    assertEquals(Triple("delete", chatMarker, null), writes.last())
+    assertEquals(
+        listOf(Triple("delete", chatMarker, null), Triple("delete", readMarker, null)),
+        writes.takeLast(2),
+    )
     verify(exactly = 0) { transaction.get(chatMarker) }
+    verify(exactly = 0) { transaction.get(readMarker) }
   }
 
   @Test
@@ -514,6 +529,7 @@ class FirestoreGroupRepositoryTest {
       )
     }
     verify(exactly = 0) { hiddenGroupChats.document(any()) }
+    verify(exactly = 0) { readGroupChats.document(any()) }
   }
 
   @Test
