@@ -9,6 +9,7 @@
 // message deleted while the messages step runs, and one pair ID helper, after review, #429).
 // Contributors: Claude (Opus 5.5, Anthropic) (two accounts deleted together, stopping partway, #429).
 // Contributors: Claude (Opus 5.5, Anthropic) (the username freed, idempotently, #448).
+// Contributors: Claude (Opus 5.5, Anthropic) (the read markers deleted with the account, #458).
 "use strict";
 // Contributors: OpenAI Codex (real membership cleanup and retryable message anonymisation, #241).
 // Contributors: Claude (Opus 5.5, Anthropic) (the user's check-ins, #472); Konstantinos Perdikeas
@@ -377,7 +378,7 @@ async function idsIn(path) {
   return (await db.collection(path).get()).docs.map((document) => document.id).sort();
 }
 
-test("the other student keeps the one-to-one chat, and the account's markers go (#429)", async () => {
+test("the other student keeps the one-to-one chat, and the account's markers go (#429, #458)", async () => {
   const uid = await seedUser("student@epfl.ch", { accountType: "student" });
   const other = await seedUser("other@epfl.ch", { accountType: "student" });
   const createdAt = new Date("2026-11-13T10:00:00Z");
@@ -389,6 +390,8 @@ test("the other student keeps the one-to-one chat, and the account's markers go 
   for (const owner of [uid, other]) {
     await db.doc(`users/${owner}/hiddenChats/${chat.id}`).set({ hiddenUpTo: createdAt });
     await db.doc(`users/${owner}/hiddenGroupChats/e1~g1`).set({ hiddenUpTo: createdAt });
+    await db.doc(`users/${owner}/readChats/${chat.id}`).set({ readUpTo: createdAt });
+    await db.doc(`users/${owner}/readGroupChats/e1~g1`).set({ readUpTo: createdAt });
   }
   const idToken = await signIn("student@epfl.ch");
 
@@ -408,6 +411,11 @@ test("the other student keeps the one-to-one chat, and the account's markers go 
   assert.deepEqual(await idsIn(`users/${uid}/hiddenGroupChats`), []);
   assert.deepEqual(await idsIn(`users/${other}/hiddenChats`), [chat.id]);
   assert.deepEqual(await idsIn(`users/${other}/hiddenGroupChats`), ["e1~g1"]);
+  // And its read markers (#458), the other student's kept.
+  assert.deepEqual(await idsIn(`users/${uid}/readChats`), []);
+  assert.deepEqual(await idsIn(`users/${uid}/readGroupChats`), []);
+  assert.deepEqual(await idsIn(`users/${other}/readChats`), [chat.id]);
+  assert.deepEqual(await idsIn(`users/${other}/readGroupChats`), ["e1~g1"]);
 });
 
 test("a one-to-one chat nobody is left in is deleted with its messages (#429)", async () => {

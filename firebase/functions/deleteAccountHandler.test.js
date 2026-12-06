@@ -1,6 +1,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) drafted the deleteAccount handler tests, #206; Mohamed Khellaf (reviewed and revised).
 // Contributors: Claude (the public profile deleted with the account, written test-first, #229;
 // the deletion marker, test-first, after review, #229; the user's registrations, #275).
+// Contributors: Claude (Opus 5.5, Anthropic) (the read markers deleted with the account, #458).
 "use strict";
 // Contributors: OpenAI Codex (group cleanup, partial failure and retry regression tests, #241).
 // Contributors: Claude Opus 5.5 (the user's friendships, written test-first, #357); Konstantinos
@@ -68,7 +69,7 @@ const FRIENDSHIP_CALLS = [
   `commit:friendships/student-uid-0~${UID},friendships/${UID}~student-uid-2`,
   `query:friendships uids array-contains ${UID}`,
 ];
-/** The calls of the chats step for a student without chats or delete-for-me markers (#429). */
+/** The calls of the chats step for a student without chats or chat markers (#429, #458). */
 const CHAT_CALLS = [
   "collection:chats",
   `query:chats uids array-contains ${UID}`,
@@ -76,6 +77,10 @@ const CHAT_CALLS = [
   `list:users/${UID}/hiddenChats`,
   `collection:users/${UID}/hiddenGroupChats`,
   `list:users/${UID}/hiddenGroupChats`,
+  `collection:users/${UID}/readChats`,
+  `list:users/${UID}/readChats`,
+  `collection:users/${UID}/readGroupChats`,
+  `list:users/${UID}/readGroupChats`,
 ];
 
 /** An error as the Admin SDK reports it: a gRPC status code for Firestore, a string for Auth. */
@@ -757,6 +762,8 @@ test("only the user's profiles, marker, registrations, check-ins, friendships, c
     "collection:chats",
     `collection:users/${UID}/hiddenChats`,
     `collection:users/${UID}/hiddenGroupChats`,
+    `collection:users/${UID}/readChats`,
+    `collection:users/${UID}/readGroupChats`,
   ]);
   // Events are read and written only by the registrations' transactions, for their attendeeCount,
   // and under them only the student's own check-ins are deleted (#472).
@@ -1199,34 +1206,41 @@ test("a failed chats query or uids write keeps the Auth user, and a retry finish
   }
 });
 
-/** 501 delete-for-me markers of each kind for the student, and two of the friend's. */
+/** The four kinds of chat marker under users/{uid}: delete for me (#429) and read (#458). */
+const MARKER_KINDS = ["hiddenChats", "hiddenGroupChats", "readChats", "readGroupChats"];
+
+/** The friend's marker of each kind, which deleting the student must keep. */
+const FRIEND_MARKERS = [
+  `users/${FRIEND}/hiddenChats/${UID}~${FRIEND}`, `users/${FRIEND}/hiddenGroupChats/e1~g1`,
+  `users/${FRIEND}/readChats/${UID}~${FRIEND}`, `users/${FRIEND}/readGroupChats/e1~g1`,
+];
+
+/** 501 chat markers of each kind for the student, and one of each of the friend's. */
 function manyMarkers() {
-  const hidden = {
-    [`users/${FRIEND}/hiddenChats/${UID}~${FRIEND}`]: { hiddenUpTo: 1 },
-    [`users/${FRIEND}/hiddenGroupChats/e1~g1`]: { hiddenUpTo: 1 },
-  };
+  const hidden = {};
+  for (const path of FRIEND_MARKERS) hidden[path] = { hiddenUpTo: 1 };
   for (let i = 0; i < 501; i++) {
     hidden[`users/${UID}/hiddenChats/pair${i}`] = { hiddenUpTo: 1 };
     hidden[`users/${UID}/hiddenGroupChats/e${i}~g`] = { hiddenUpTo: 1 };
+    hidden[`users/${UID}/readChats/pair${i}`] = { readUpTo: 1 };
+    hidden[`users/${UID}/readGroupChats/e${i}~g`] = { readUpTo: 1 };
   }
   return hidden;
 }
 
-test("the student's delete-for-me markers of both kinds are deleted after the chats, others' kept", async () => {
+test("the student's chat markers of every kind are deleted after the chats, others' kept", async () => {
   const chat = chatOf(UID, FRIEND);
   const backend = fakeBackend({ chats: { [chat]: { uids: [UID, FRIEND] } }, hidden: manyMarkers() });
   assert.deepEqual(await call(backend), { deleted: true });
-  assert.deepEqual(Object.keys(backend.state.hidden), [
-    `users/${FRIEND}/hiddenChats/${UID}~${FRIEND}`, `users/${FRIEND}/hiddenGroupChats/e1~g1`,
-  ]);
-  assert.deepEqual(batchSizes(backend, `users/${UID}/hiddenChats/`), [500, 1]);
-  assert.deepEqual(batchSizes(backend, `users/${UID}/hiddenGroupChats/`), [500, 1]);
+  assert.deepEqual(Object.keys(backend.state.hidden), FRIEND_MARKERS);
+  for (const kind of MARKER_KINDS) {
+    assert.deepEqual(batchSizes(backend, `users/${UID}/${kind}/`), [500, 1], kind);
+  }
   const order = backend.calls.filter((c) => c.startsWith(`update:${chat}`) || c.startsWith("commit:users/")
       || c.startsWith("query:messages"));
   assert.deepEqual(order.map((c) => c.split("/").slice(0, 3).join("/")), [
     `update:${chat}`,
-    `commit:users/${UID}/hiddenChats`, `commit:users/${UID}/hiddenChats`,
-    `commit:users/${UID}/hiddenGroupChats`, `commit:users/${UID}/hiddenGroupChats`,
+    ...MARKER_KINDS.flatMap((kind) => [`commit:users/${UID}/${kind}`, `commit:users/${UID}/${kind}`]),
     "query:messages",
   ]);
 });
@@ -1239,12 +1253,11 @@ test("a failure after the first batch of markers keeps the Auth user, and a retr
   assert.equal(backend.state.authUserExists, true);
   const left = (kind) => Object.keys(backend.state.hidden).filter((p) => p.startsWith(`users/${UID}/${kind}/`));
   assert.equal(left("hiddenChats").length, 1);
-  assert.equal(left("hiddenGroupChats").length, 501);
+  for (const kind of MARKER_KINDS.slice(1)) assert.equal(left(kind).length, 501, kind);
 
   assert.deepEqual(await call(backend), { deleted: true });
-  assert.deepEqual(left("hiddenChats"), []);
-  assert.deepEqual(left("hiddenGroupChats"), []);
-  assert.equal(Object.keys(backend.state.hidden).length, 2);
+  for (const kind of MARKER_KINDS) assert.deepEqual(left(kind), [], kind);
+  assert.deepEqual(Object.keys(backend.state.hidden), FRIEND_MARKERS);
   assert.equal(backend.state.authUserExists, false);
 });
 
@@ -1344,7 +1357,7 @@ test("a failure at any call, then a retry, ends as a deletion without failure", 
   assert.ok(!Object.keys(clean.state.messages).some((path) => path.startsWith(chatOf(UID, GONE))));
   assert.ok(!Object.values(clean.state.messages).some((message) => message.senderId === UID));
   assert.deepEqual(clean.state.messages[`${chatOf(UID, FRIEND)}/messages/unsent`], { senderId: "", text: "", createdAt: 1 });
-  assert.equal(Object.keys(clean.state.hidden).length, 2);
+  assert.deepEqual(Object.keys(clean.state.hidden), FRIEND_MARKERS);
 });
 
 test("a message deleted while the messages step runs doesn't fail the deletion", async () => {
