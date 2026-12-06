@@ -1,9 +1,12 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, #364; one-to-one rows and the
 // partly failed note, #432; an unsent latest message, #436; in a group chat, #440).
+// Contributors: Claude (Opus 5.5, Anthropic) (unread rows, #458).
 package com.polysocial.ui.chat
 
 import android.app.Application
+import android.content.Context
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -15,7 +18,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.polysocial.R
 import com.polysocial.model.event.EventCategory
 import com.polysocial.resources.C
 import com.polysocial.ui.theme.PolySocialTheme
@@ -70,6 +75,43 @@ class ChatsScreenTest {
   /** The row is one button, so its texts are merged into it, as TalkBack reads them. */
   private fun assertInRow(groupId: String, text: String) {
     composeTestRule.onNodeWithTag(ChatsTags.row("party", groupId)).assert(hasText(text))
+  }
+
+  @Test
+  fun unreadRows_sayUnreadToAccessibilityServices_andReadRowsDont() {
+    val unreadPair =
+        OneToOneChatRow(
+            "lea~me",
+            ChatListFriend.Named("Léa Martin"),
+            LatestMessage(Sender.Unknown, "On my way, 5 min", ChatTime.Today(LocalTime.of(20, 6))),
+            unread = true,
+        )
+    show(
+        ChatsUiState.Chats(
+            listOf(
+                unreadPair,
+                row("g1").copy(unread = true),
+                row("g2"),
+                unreadPair.copy(pairId = "me~tom", unread = false),
+            ),
+            isOffline = false,
+        )
+    )
+
+    val unread =
+        SemanticsMatcher.expectValue(
+            SemanticsProperties.StateDescription,
+            ApplicationProvider.getApplicationContext<Context>().getString(R.string.chats_unread),
+        )
+    val read = SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription)
+    composeTestRule.onNodeWithTag(ChatsTags.oneToOneRow("lea~me")).assert(unread)
+    composeTestRule.onNodeWithTag(ChatsTags.row("party", "g1")).assert(unread)
+    composeTestRule.onNodeWithTag(ChatsTags.row("party", "g2")).assert(read)
+    composeTestRule.onNodeWithTag(ChatsTags.oneToOneRow("me~tom")).assert(read)
+    // The unread rows keep their texts and still open their chats.
+    assertInRow("g1", "Léa: I'm at the entrance")
+    composeTestRule.onNodeWithTag(ChatsTags.oneToOneRow("lea~me")).performClick()
+    assertEquals(listOf("lea~me"), openedPairs)
   }
 
   @Test

@@ -63,6 +63,7 @@ class ChatsRouteTest {
         ChatsViewModel(
             ChatsRepository(groups, messages),
             oneToOne,
+            messages,
             friends,
             events,
             FakePublicProfileRepository(
