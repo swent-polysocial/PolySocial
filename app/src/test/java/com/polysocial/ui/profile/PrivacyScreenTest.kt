@@ -21,6 +21,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the notice's new date and check-in, #473);
 // Konstantinos
 // Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (the notice's new date, for the read markers, #458).
 package com.polysocial.ui.profile
 
 import android.content.Context
@@ -354,7 +355,7 @@ class PrivacyScreenTest {
     rule.onNodeWithTag(C.Tag.privacy_chats).performScrollTo().assertIsDisplayed()
     rule.onNodeWithText(text(R.string.privacy_chats_body)).assertIsDisplayed()
     rule.onNodeWithTag(C.Tag.privacy_full_notice).performScrollTo().performClick()
-    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 3 December 2026")
+    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 6 December 2026")
   }
 
   @Test
@@ -560,7 +561,7 @@ class PrivacyScreenTest {
                 "there.",
             "Deleting your account doesn't erase a group message's text; only unsending does.",
         )
-    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 3 December 2026")
+    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 6 December 2026")
   }
 
   @Test
