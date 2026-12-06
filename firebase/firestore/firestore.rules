@@ -30,7 +30,7 @@ rules_version = '2';
 // Contributors: Claude (Opus 5.5, Anthropic) (unsending a one-to-one message, #435).
 // Contributors: Claude (Opus 5.5, Anthropic) (unsending a group chat message, #439).
 // Contributors: Claude (Opus 5.5, Anthropic) (the album's photo documents, written test-first, #423); Konstantinos Perdikeas (directed, reviewed and owns it).
-// Contributors: Claude (Opus 5.5, Anthropic) (the chat marker checks shared over their field and the group checks, for #458).
+// Contributors: Claude (Opus 5.5, Anthropic) (the read markers and the group marker checks they share with delete for me, #458).
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -1256,6 +1256,48 @@ service cloud.firestore {
           && request.resource.data.hiddenUpTo >= resource.data.hiddenUpTo;
       // Only once its owner is out of the group after this write (isGroupMarkerDelete), so no
       // client un-hides a chat it is still in.
+      allow delete: if isGroupMarkerDelete(uid, chatId);
+    }
+
+    // Read state in a one-to-one chat (#458): the student's own private marker on one of their
+    // chats, under the chat's pair ID, holding exactly readUpTo, the createdAt of the latest
+    // message the chat screen showed them. The Chats tab shows the chat as unread while its latest
+    // message is another student's and newer, or the chat has no marker. Like a delete-for-me
+    // marker (hiddenChats above): only its owner reads or writes it, for a chat that exists
+    // (read-only ones included), only forward, no client deletes it (deleteAccount does), and no
+    // collection-group query. The app writes it without a transaction, so offline it is queued and
+    // checked when it reaches the server; one that arrives behind a newer time is refused, which
+    // changes nothing.
+    match /users/{uid}/readChats/{pairId} {
+      function isValidMarker() {
+        return isMarkerOwner(uid)
+            && isPairIdOf(pairId, uid)
+            && exists(/databases/$(database)/documents/chats/$(pairId))
+            && isMarkerData('readUpTo');
+      }
+
+      allow get, list: if isMarkerOwner(uid);
+      allow create: if isValidMarker();
+      // Only forward: an earlier time would show messages already read as unread again. The same
+      // time again passes (a retry, or the chat opened on a second device).
+      allow update: if isValidMarker()
+          && request.resource.data.readUpTo >= resource.data.readUpTo;
+    }
+
+    // Read state in a group chat (#458): as readChats, under the ID {eventId}~{groupId} in a
+    // collection of its own, so its IDs never meet the one-to-one markers', and only while the
+    // group lists its owner. Leaving the group deletes it, as it deletes hiddenGroupChats.
+    match /users/{uid}/readGroupChats/{chatId} {
+      function isValidMarker() {
+        return isMarkerOwner(uid)
+            && isInGroupOfChat(chatId, uid)
+            && isMarkerData('readUpTo');
+      }
+
+      allow get, list: if isMarkerOwner(uid);
+      allow create: if isValidMarker();
+      allow update: if isValidMarker()
+          && request.resource.data.readUpTo >= resource.data.readUpTo;
       allow delete: if isGroupMarkerDelete(uid, chatId);
     }
 

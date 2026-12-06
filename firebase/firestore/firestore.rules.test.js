@@ -16,7 +16,7 @@ const { after, before, beforeEach, test } = require("node:test");
 // Contributors: OpenAI Codex (deleted-token membership creation/join regression, #241).
 // Contributors: Claude Opus 5.5 (friend requests involving an association, written test-first from the #416 review); Konstantinos Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (fixed client times in the friendship tests, #522).
-// Contributors: Claude (Opus 5.5, Anthropic) (the marker helpers shared over their field, for #458).
+// Contributors: Claude (Opus 5.5, Anthropic) (read marker tests, and the marker helpers shared over their field, #458).
 // Contributors: Claude (Opus 5.5, Anthropic) (the album's photo document tests, written test-first, #423); Konstantinos Perdikeas (directed, reviewed and owns it).
 const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
@@ -4306,9 +4306,10 @@ test("only an active member can recreate their own marker for a surviving group"
 /**
  * Leaves [groupId] as [uid], the way leaveGroup does: removed, or the group deleted if last. With
  * [deletingMarker], the ID of [uid]'s group chat marker, the transaction also deletes that marker
- * without reading it, as Architecture Diagram 3.8 has the leave do (#441).
+ * without reading it, as Architecture Diagram 3.8 has the leave do (#441); with
+ * [deletingReadMarker], their read marker under that ID too (#458, Architecture Diagram 3.13).
  */
-function leaveAs(db, uid, eventId, groupId, { deletingMarker } = {}) {
+function leaveAs(db, uid, eventId, groupId, { deletingMarker, deletingReadMarker } = {}) {
   const group = doc(db, `events/${eventId}/groups/${groupId}`);
   return runTransaction(db, async (transaction) => {
     const members = (await transaction.get(group)).data().memberUids;
@@ -4319,6 +4320,9 @@ function leaveAs(db, uid, eventId, groupId, { deletingMarker } = {}) {
     transaction.delete(doc(db, `events/${eventId}/groupMembers/${uid}`));
     if (deletingMarker !== undefined) {
       transaction.delete(doc(db, groupMarkerPath(uid, deletingMarker)));
+    }
+    if (deletingReadMarker !== undefined) {
+      transaction.delete(doc(db, readGroupMarkerPath(uid, deletingReadMarker)));
     }
   });
 }
@@ -7348,6 +7352,322 @@ for (const [name, uid, db, seed] of NOT_ACTIVE_STUDENTS) {
     await seedGroup("e1", "g1", ["u2"]);
     await assertFails(deleteDoc(doc(db(), path)));
     assert.equal(await storedUpToMillisAt(path), SEEN_MILLIS);
+  });
+}
+
+// ---- users/{uid}/readChats/{pairId} and readGroupChats/{eventId}~{groupId} (#458) ----
+// Read state: the student's own marker on a chat, holding exactly readUpTo, the createdAt of the
+// latest message the chat screen showed them. Like a delete-for-me marker: only its owner, a
+// student not under a deletion marker, reads and writes it, for an existing chat of theirs or a
+// group that lists them, and only forward; no client deletes a one-to-one one, and leaving the
+// group deletes a group one. The app writes it with a plain set, queued offline, never in a
+// transaction. These are docs/Architecture-Diagram.md section 3.13's cases. Whether the Chats tab
+// shows a chat as unread is model/chat's pure function, unit-tested there.
+
+function readMarkerPath(uid, pairId) {
+  return `users/${uid}/readChats/${pairId}`;
+}
+
+function readGroupMarkerPath(uid, chatId) {
+  return `users/${uid}/readGroupChats/${chatId}`;
+}
+
+/** The student's read markers of one kind, as the Chats tab's listener reads them. */
+function myReadMarkers(db, uid, collectionId = "readChats") {
+  return collection(db, `users/${uid}/${collectionId}`);
+}
+
+/** Marks the chat whose marker is at [path] read up to the Timestamp [readUpTo], as the app does. */
+function markReadAt(db, path, readUpTo) {
+  return setDoc(doc(db, path), { readUpTo });
+}
+
+// -- marking a chat read --
+
+test("a student marks a one-to-one chat read up to its latest message; the other student sees no change", async () => {
+  await seedFriends("u1", "u2");
+  await seedChat("u1~u2");
+  await seedChatMessage("u1~u2", "m1", "u2", SEEN_MILLIS);
+  const mine = studentDb("u1");
+  const path = readMarkerPath("u1", "u1~u2");
+  await assertSucceeds(markReadAt(mine, path, await latestCreatedAt(mine, "u1~u2")));
+  assert.deepEqual(Object.keys(await storedAt(path)), ["readUpTo"]);
+  assert.equal(await storedUpToMillisAt(path, "readUpTo"), SEEN_MILLIS);
+  const own = await assertSucceeds(getDoc(doc(mine, path)));
+  assert.equal(own.get("readUpTo").toMillis(), SEEN_MILLIS);
+  assert.deepEqual(idsOf(await assertSucceeds(getDocs(myReadMarkers(mine, "u1")))), ["u1~u2"]);
+  // The other student has no read marker, and the delete-for-me markers are untouched.
+  const other = studentDb("u2");
+  assert.equal((await assertSucceeds(getDocs(myReadMarkers(other, "u2")))).size, 0);
+  assert.equal((await assertSucceeds(getDocs(myMarkers(mine, "u1")))).size, 0);
+  // A new message is stored at a later server time, so it is newer than readUpTo: unread.
+  await assertSucceeds(sendToFriendAs(other, "u1~u2", newMessage("u2"), "m2"));
+  assert.ok((await latestCreatedAt(mine, "u1~u2")).toMillis() > SEEN_MILLIS);
+});
+
+test("a read-only chat and one whose other account was deleted can be marked read", async () => {
+  // u1~u2: unfriended. u1~u3: a new request still pending. u1~u4: u4's account deleted.
+  await seedChat("u1~u2");
+  await seedChatMessage("u1~u2", "m1", "u2", SEEN_MILLIS);
+  await seedFriends("u3", "u1", "pending");
+  await seedChat("u1~u3");
+  await seedChatMessage("u1~u3", "m1", "u3", SEEN_MILLIS);
+  await seedDeletedAccount("u4");
+  await seedChat("u1~u4", ["u1"]);
+  await seedChatMessage("u1~u4", "m1", "", SEEN_MILLIS);
+  const db = studentDb("u1");
+  for (const pairId of ["u1~u2", "u1~u3", "u1~u4"]) {
+    await assertSucceeds(markReadAt(db, readMarkerPath("u1", pairId), await latestCreatedAt(db, pairId)));
+  }
+  expectIds(idsOf(await assertSucceeds(getDocs(myReadMarkers(db, "u1")))), ["u1~u2", "u1~u3", "u1~u4"]);
+});
+
+test("a read marker holds exactly readUpTo, a timestamp no later than the server's time", async () => {
+  await seedChat("u1~u2");
+  await expectExactlyUpTo("u1", readMarkerPath("u1", "u1~u2"), "readUpTo");
+});
+
+test("a read marker only moves forward: an earlier time, even 1970, is refused; the same time again passes", async () => {
+  await seedChat("u1~u2");
+  await expectOnlyForward("u1", readMarkerPath("u1", "u1~u2"), "readUpTo");
+});
+
+test("a marker queued offline that reaches the server behind a newer one is refused and changes nothing", async () => {
+  await seedChat("u1~u2");
+  const path = readMarkerPath("u1", "u1~u2");
+  // The student's other device read further while this one was offline.
+  await assertSucceeds(markReadAt(studentDb("u1"), path, Timestamp.fromMillis(LATER_MILLIS)));
+  await assertFails(markReadAt(studentDb("u1"), path, Timestamp.fromMillis(SEEN_MILLIS)));
+  assert.equal(await storedUpToMillisAt(path, "readUpTo"), LATER_MILLIS);
+});
+
+test("a read marker names an existing chat of its owner, under its exact pair ID", async () => {
+  await seedChat("u1~u2");
+  await seedChat("u2~u3");
+  for (const id of ["u2~u1", "u1~u2~", "u1"]) await seedChat(id, ["u1", "u2"]);
+  await seedGroup("e1", "g1", ["u1", "u2"]);
+  const db = studentDb("u1");
+  for (const [name, pairId] of [
+    ["a chat that doesn't exist", "u1~u3"],
+    ["another pair's chat", "u2~u3"],
+    ["the two UIDs unsorted", "u2~u1"],
+    ["a trailing ~", "u1~u2~"],
+    ["one UID", "u1"],
+    ["a group the owner is in", "e1~g1"],
+  ]) {
+    await assertFails(setDoc(doc(db, readMarkerPath("u1", pairId)), upTo(SEEN_MILLIS, "readUpTo"))).catch((error) => {
+      throw new Error(`A read marker for ${name} (${pairId}) was allowed: ${error.message}`);
+    });
+    await expectMissing(readMarkerPath("u1", pairId));
+  }
+  await assertSucceeds(setDoc(doc(db, readMarkerPath("u1", "u1~u2")), upTo(SEEN_MILLIS, "readUpTo")));
+});
+
+test("nobody reads or writes another student's read marker, not even the chat's other student, and nobody deletes one", async () => {
+  await seedFriends("u1", "u2");
+  await seedChat("u1~u2");
+  const path = readMarkerPath("u1", "u1~u2");
+  for (const uid of ["u2", "u3"]) {
+    await assertFails(setDoc(doc(studentDb(uid), path), upTo(SEEN_MILLIS, "readUpTo")));
+  }
+  await expectMissing(path);
+  for (const stored of [false, true]) {
+    if (stored) await seedMarkerAt(path, SEEN_MILLIS, "readUpTo");
+    for (const uid of ["u2", "u3"]) {
+      const db = studentDb(uid);
+      await assertFails(getDoc(doc(db, path)));
+      await assertFails(getDocs(myReadMarkers(db, "u1")));
+      await assertFails(getDocs(query(myReadMarkers(db, "u1"), where(documentId(), "==", "u1~u2"))));
+    }
+  }
+  for (const uid of ["u2", "u3"]) {
+    const marker = doc(studentDb(uid), path);
+    await assertFails(setDoc(marker, upTo(LATER_MILLIS, "readUpTo")));
+    await assertFails(updateDoc(marker, upTo(LATER_MILLIS, "readUpTo")));
+    await assertFails(deleteDoc(marker));
+  }
+  await assertFails(deleteDoc(doc(studentDb("u1"), path)));
+  assert.equal(await storedUpToMillisAt(path, "readUpTo"), SEEN_MILLIS);
+});
+
+// -- group chats --
+
+test("a member marks their group's chat read up to its latest message; the others see no change", async () => {
+  await seedGroup("e1", "g1", ["u1", "u2"]);
+  await seedMessage("e1", "g1", "m1", "u2", SEEN_MILLIS);
+  const mine = studentDb("u1");
+  const path = readGroupMarkerPath("u1", "e1~g1");
+  await assertSucceeds(markReadAt(mine, path, await latestGroupCreatedAt(mine, "e1", "g1")));
+  assert.deepEqual(Object.keys(await storedAt(path)), ["readUpTo"]);
+  assert.equal(await storedUpToMillisAt(path, "readUpTo"), SEEN_MILLIS);
+  assert.deepEqual(
+    idsOf(await assertSucceeds(getDocs(myReadMarkers(mine, "u1", "readGroupChats")))),
+    ["e1~g1"],
+  );
+  assert.equal((await assertSucceeds(getDocs(myReadMarkers(studentDb("u2"), "u2", "readGroupChats")))).size, 0);
+  await expectMembers("e1", "g1", ["u1", "u2"]);
+});
+
+test("a group read marker holds exactly readUpTo and only moves forward", async () => {
+  await seedGroup("e1", "g1", ["u1", "u2"]);
+  await expectExactlyUpTo("u1", readGroupMarkerPath("u1", "e1~g1"), "readUpTo");
+  await seedGroup("e1", "g2", ["u1", "u2"]);
+  await expectOnlyForward("u1", readGroupMarkerPath("u1", "e1~g2"), "readUpTo");
+});
+
+test("a group read marker names a group its owner is in, under exactly {eventId}~{groupId}", async () => {
+  await seedGroup("e1", "g1", ["u1", "u2"]);
+  await seedGroup("e1", "g2", ["u2"]);
+  await seedGroup("private", "g1", ["u2"]);
+  await seedChat("u1~u2");
+  const db = studentDb("u1");
+  for (const [name, chatId] of [
+    ["another group of the event", "e1~g2"],
+    ["a missing group", "e1~g3"],
+    ["the same group ID under another event", "private~g1"],
+    ["a trailing ~", "e1~g1~"],
+    ["three parts", "e1~g1~x"],
+    ["one part", "e1"],
+    ["an empty event ID", "~g1"],
+    ["the parts swapped", "g1~e1"],
+    ["the pair ID of the owner's chat", "u1~u2"],
+  ]) {
+    await assertFails(setDoc(doc(db, readGroupMarkerPath("u1", chatId)), upTo(SEEN_MILLIS, "readUpTo"))).catch((error) => {
+      throw new Error(`A group read marker for ${name} (${chatId}) was allowed: ${error.message}`);
+    });
+    await expectMissing(readGroupMarkerPath("u1", chatId));
+  }
+  await assertSucceeds(setDoc(doc(db, readGroupMarkerPath("u1", "e1~g1")), upTo(SEEN_MILLIS, "readUpTo")));
+});
+
+test("leaving deletes the leaver's read marker with their delete-for-me marker; rejoining starts without one", async () => {
+  await seedGroup("e1", "g1", ["u1", "u2"]);
+  await seedMessage("e1", "g1", "m1", "u2", SEEN_MILLIS);
+  const db = studentDb("u1");
+  const path = readGroupMarkerPath("u1", "e1~g1");
+  await assertSucceeds(markReadAt(db, path, Timestamp.fromMillis(SEEN_MILLIS)));
+  await assertSucceeds(hideAt(db, groupMarkerPath("u1", "e1~g1"), Timestamp.fromMillis(SEEN_MILLIS)));
+  await assertSucceeds(
+    leaveAs(db, "u1", "e1", "g1", { deletingMarker: "e1~g1", deletingReadMarker: "e1~g1" }),
+  );
+  await expectMembers("e1", "g1", ["u2"]);
+  await expectMissing(path);
+  await expectMissing(groupMarkerPath("u1", "e1~g1"));
+  // Out of the group, no read marker can be written.
+  await assertFails(markReadAt(db, path, Timestamp.fromMillis(SEEN_MILLIS)));
+  await assertSucceeds(joinAs(db, "u1", "e1", "g1"));
+  assert.equal((await assertSucceeds(getDocs(myReadMarkers(db, "u1", "readGroupChats")))).size, 0);
+  // Without a marker: deleting a missing one passes, so the leave doesn't need to read it.
+  await assertSucceeds(leaveAs(db, "u1", "e1", "g1", { deletingReadMarker: "e1~g1" }));
+  await expectMissing(path);
+});
+
+test("the last member's leave deletes the group and their read marker, also under a deletion marker", async () => {
+  await seedGroup("e1", "g1", ["u1"]);
+  await seedGroup("e1", "g2", ["u3", "u2"]);
+  await seedMarkerAt(readGroupMarkerPath("u1", "e1~g1"), SEEN_MILLIS, "readUpTo");
+  await seedMarkerAt(readGroupMarkerPath("u3", "e1~g2"), SEEN_MILLIS, "readUpTo");
+  await assertSucceeds(leaveAs(studentDb("u1"), "u1", "e1", "g1", { deletingReadMarker: "e1~g1" }));
+  await expectMissing("events/e1/groups/g1");
+  await expectMissing(readGroupMarkerPath("u1", "e1~g1"));
+  await seedDeletedAccount("u3");
+  await assertSucceeds(leaveAs(studentDb("u3"), "u3", "e1", "g2", { deletingReadMarker: "e1~g2" }));
+  await expectMembers("e1", "g2", ["u2"]);
+  await expectMissing(readGroupMarkerPath("u3", "e1~g2"));
+});
+
+test("a group read marker isn't deleted while its owner is in the group, nor by anyone else, nor under a malformed ID", async () => {
+  await seedGroup("e1", "g1", ["u1", "u2"]);
+  await seedGroup("e1", "g2", ["u2"]);
+  const path = readGroupMarkerPath("u1", "e1~g1");
+  await assertFails(deleteDoc(doc(studentDb("u1"), path)));
+  await seedMarkerAt(path, SEEN_MILLIS, "readUpTo");
+  await assertFails(deleteDoc(doc(studentDb("u1"), path)));
+  for (const uid of ["u2", "u3"]) {
+    const db = studentDb(uid);
+    await assertFails(getDoc(doc(db, path)));
+    await assertFails(getDocs(myReadMarkers(db, "u1", "readGroupChats")));
+    await assertFails(setDoc(doc(db, path), upTo(LATER_MILLIS, "readUpTo")));
+  }
+  await seedGroup("e1", "g1", ["u2"]);
+  for (const uid of ["u2", "u3"]) await assertFails(deleteDoc(doc(studentDb(uid), path)));
+  assert.equal(await storedUpToMillisAt(path, "readUpTo"), SEEN_MILLIS);
+  // e1~g2~ reads as e1~g2, a group the owner isn't in: refused all the same.
+  await seedMarkerAt(readGroupMarkerPath("u1", "e1~g2~"), SEEN_MILLIS, "readUpTo");
+  await assertFails(deleteDoc(doc(studentDb("u1"), readGroupMarkerPath("u1", "e1~g2~"))));
+  // Once out of the group, its owner deletes it.
+  await assertSucceeds(deleteDoc(doc(studentDb("u1"), path)));
+  await expectMissing(path);
+});
+
+// -- for every kind --
+
+test("nobody queries read markers across students (collection group), nor reaches anything under one", async () => {
+  await seedChat("u1~u2");
+  await seedGroup("e1", "g1", ["u1", "u2"]);
+  await seedMarkerAt(readMarkerPath("u1", "u1~u2"), SEEN_MILLIS, "readUpTo");
+  await seedMarkerAt(readGroupMarkerPath("u1", "e1~g1"), SEEN_MILLIS, "readUpTo");
+  const db = studentDb("u1");
+  for (const collectionId of ["readChats", "readGroupChats"]) {
+    await assertFails(getDocs(collectionGroup(db, collectionId)));
+    await assertFails(getDocs(query(collectionGroup(db, collectionId), limit(1))));
+  }
+  for (const path of [readMarkerPath("u1", "u1~u2"), readGroupMarkerPath("u1", "e1~g1")]) {
+    const under = `${path}/other`;
+    await seedMarkerAt(`${under}/x`, SEEN_MILLIS, "readUpTo");
+    await assertFails(getDoc(doc(db, `${under}/x`)));
+    await assertFails(setDoc(doc(db, `${under}/y`), upTo(SEEN_MILLIS, "readUpTo")));
+    await assertFails(getDocs(collection(db, under)));
+  }
+});
+
+test("under a deletion marker, a student reads, creates and moves none of their read markers", async () => {
+  await seedFriends("u1", "u2");
+  await seedChat("u1~u2");
+  await seedChat("u1~u3");
+  await seedGroup("e1", "g1", ["u1", "u2"]);
+  await seedMarkerAt(readMarkerPath("u1", "u1~u2"), SEEN_MILLIS, "readUpTo");
+  await seedMarkerAt(readGroupMarkerPath("u1", "e1~g1"), SEEN_MILLIS, "readUpTo");
+  await seedDeletedAccount("u1");
+  const db = studentDb("u1");
+  for (const [collectionId, path, missing] of [
+    ["readChats", readMarkerPath("u1", "u1~u2"), readMarkerPath("u1", "u1~u3")],
+    ["readGroupChats", readGroupMarkerPath("u1", "e1~g1"), null],
+  ]) {
+    await assertFails(getDoc(doc(db, path)));
+    await assertFails(getDocs(myReadMarkers(db, "u1", collectionId)));
+    await assertFails(updateDoc(doc(db, path), upTo(LATER_MILLIS, "readUpTo")));
+    assert.equal(await storedUpToMillisAt(path, "readUpTo"), SEEN_MILLIS);
+    if (missing !== null) {
+      await assertFails(setDoc(doc(db, missing), upTo(SEEN_MILLIS, "readUpTo")));
+      await expectMissing(missing);
+    }
+  }
+  // The other student still marks the chat read for themselves.
+  await assertSucceeds(markReadAt(studentDb("u2"), readMarkerPath("u2", "u1~u2"), Timestamp.fromMillis(SEEN_MILLIS)));
+});
+
+// Each of them named in a chat and listed in a group stored without the rules: no read marker of
+// either kind, not even of its own chat or group.
+for (const [name, uid, db, seed] of NOT_ACTIVE_STUDENTS) {
+  test(`${name} reads and writes no read marker, not even of its own chat or group`, async () => {
+    await seed();
+    const pairId = pairOf(uid, "u2");
+    await seedFriends(uid, "u2");
+    await seedChat(pairId);
+    await seedGroup("e1", "g1", [uid, "u2"]);
+    for (const [collectionId, path] of [
+      ["readChats", readMarkerPath(uid, pairId)],
+      ["readGroupChats", readGroupMarkerPath(uid, "e1~g1")],
+    ]) {
+      await assertFails(setDoc(doc(db(), path), upTo(SEEN_MILLIS, "readUpTo")));
+      await expectMissing(path);
+      await seedMarkerAt(path, SEEN_MILLIS, "readUpTo");
+      await assertFails(getDoc(doc(db(), path)));
+      await assertFails(getDocs(myReadMarkers(db(), uid, collectionId)));
+      await assertFails(updateDoc(doc(db(), path), upTo(LATER_MILLIS, "readUpTo")));
+      assert.equal(await storedUpToMillisAt(path, "readUpTo"), SEEN_MILLIS);
+    }
   });
 }
 
