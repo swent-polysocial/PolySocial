@@ -1,6 +1,6 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the one-to-one chat's state, from #430's frames,
 // #431; the shared history read, the name read again on Retry and its first name, from #520's
-// review; unsending the student's own messages, #436).
+// review; unsending the student's own messages, #436; closing Unsend once read-only, #589).
 package com.polysocial.ui.chat
 
 import androidx.lifecycle.SavedStateHandle
@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 
@@ -65,7 +66,10 @@ internal enum class ChatAccess {
   NOT_FRIENDS,
 
   /** The other account was deleted: read-only. */
-  ACCOUNT_DELETED,
+  ACCOUNT_DELETED;
+
+  val readOnly: Boolean
+    get() = this == NOT_FRIENDS || this == ACCOUNT_DELETED
 }
 
 internal data class OneToOneChatState(
@@ -77,7 +81,7 @@ internal data class OneToOneChatState(
     val unsend: ChatUnsend? = null,
 ) {
   val readOnly: Boolean
-    get() = access == ChatAccess.NOT_FRIENDS || access == ChatAccess.ACCOUNT_DELETED
+    get() = access.readOnly
 
   val canWrite: Boolean
     get() = access == ChatAccess.OPEN && history is ChatHistory.Ready
@@ -96,7 +100,8 @@ internal data class OneToOneChatState(
  *
  * While the student can write, they can unsend one of their own stored messages that isn't unsent
  * yet, after confirming ([ChatUnsends], #436); a failure keeps it, with Try again. The placeholder
- * then comes from the message listener, for both students.
+ * then comes from the message listener, for both students. Once the chat turns read-only, the
+ * confirmation or the failure notice closes (#589).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -155,6 +160,18 @@ constructor(
           .onStart { emit(ChatAccess.CHECKING) }
           .distinctUntilChanged()
 
+  /**
+   * Whether the student can write, the other account's deletion first. Turning read-only closes
+   * Unsend's confirmation or failure notice (#589), as leaving closes it in the group chat; the
+   * transient [ChatAccess.CHECKING] doesn't, and an unsend under way still ends as it would.
+   */
+  private val access: Flow<ChatAccess> =
+      combine(deleted, friendship) { deleted, friendship ->
+            if (deleted) ChatAccess.ACCOUNT_DELETED else friendship
+          }
+          .distinctUntilChanged()
+          .onEach { if (it.readOnly) unsends.close() }
+
   /** The friend's name, read again on [retry], as the group chat reads its members again. */
   private val name: Flow<ChatFriend> = reads.flatMapLatest { readName() }
 
@@ -174,16 +191,16 @@ constructor(
 
   internal val state =
       combine(
-              combine(name, deleted, friendship, ::Triple),
+              combine(name, access, ::Pair),
               history,
               drafts.draft,
               network.observeOnline(),
               unsends.unsend,
-          ) { (name, deleted, friendship), history, draft, online, unsend ->
+          ) { (name, access), history, draft, online, unsend ->
             OneToOneChatState(
-                friend = if (deleted) ChatFriend.Deleted else name,
+                friend = if (access == ChatAccess.ACCOUNT_DELETED) ChatFriend.Deleted else name,
                 history = history,
-                access = if (deleted) ChatAccess.ACCOUNT_DELETED else friendship,
+                access = access,
                 draft = draft,
                 offline = !online,
                 unsend = unsend,

@@ -1,5 +1,5 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, #431; the name read again on
-// Retry, from #520's review; unsending, #436).
+// Retry, from #520's review; unsending, #436; closing Unsend once read-only, #589).
 package com.polysocial.ui.chat
 
 import androidx.lifecycle.SavedStateHandle
@@ -54,10 +54,10 @@ class OneToOneChatViewModelTest {
   private val network = FakeNetworkMonitor()
   private val clock = Clock.fixed(NOW, ZoneId.of("Europe/Zurich"))
 
-  private fun viewModel(pairId: String = PAIR) =
+  private fun viewModel(pairId: String = PAIR, repository: OneToOneChatRepository = chats) =
       OneToOneChatViewModel(
           SavedStateHandle(mapOf(OneToOneChatViewModel.PAIR_ID_ARG to pairId)),
-          chats,
+          repository,
           friends,
           profiles,
           auth,
@@ -66,8 +66,11 @@ class OneToOneChatViewModelTest {
       )
 
   /** A view model whose state is collected, as the screen does, and settled. */
-  private fun TestScope.started(pairId: String = PAIR): OneToOneChatViewModel {
-    val viewModel = viewModel(pairId)
+  private fun TestScope.started(
+      pairId: String = PAIR,
+      repository: OneToOneChatRepository = chats,
+  ): OneToOneChatViewModel {
+    val viewModel = viewModel(pairId, repository)
     backgroundScope.launch { viewModel.state.collect {} }
     runCurrent()
     return viewModel
@@ -291,12 +294,14 @@ class OneToOneChatViewModelTest {
   // ---- Unsending ----
 
   /** A friends' chat with the student's message [MINE] and the friend's [THEIRS], started. */
-  private fun TestScope.chatWithMessages(): OneToOneChatViewModel {
+  private fun TestScope.chatWithMessages(
+      repository: OneToOneChatRepository = chats
+  ): OneToOneChatViewModel {
     befriend()
     chats.seedChat(PAIR)
     chats.seedMessage(PAIR, THEIRS, FRIEND, "Meet at 20:00?", NOW)
     chats.seedMessage(PAIR, MINE, ME, "Perfect, see you there!", NOW.plusSeconds(60))
-    return started()
+    return started(repository = repository)
   }
 
   private fun OneToOneChatViewModel.message(id: String) = history().messages.single { it.id == id }
@@ -434,6 +439,116 @@ class OneToOneChatViewModelTest {
       }
 
   @Test
+  fun removingTheFriend_whileConfirming_closesTheConfirmation_withoutUnsending() =
+      runTest(main.dispatcher) {
+        val viewModel = chatWithMessages()
+        viewModel.askUnsend(viewModel.message(MINE))
+        runCurrent()
+        assertEquals(ChatUnsend(MINE, ChatUnsend.Stage.CONFIRMING), viewModel.state.value.unsend)
+
+        friends.deleteFriendship(PAIR)
+        runCurrent()
+
+        assertTrue(viewModel.state.value.readOnly)
+        assertNull(viewModel.state.value.unsend)
+        assertEquals("Perfect, see you there!", viewModel.message(MINE).text)
+      }
+
+  @Test
+  fun removingTheFriend_closesTheOfflineNotice_andTheRepositoryIsntCalledAgain() =
+      runTest(main.dispatcher) {
+        val counting = CountingChats(chats)
+        val viewModel = chatWithMessages(counting)
+        chats.online = false
+        viewModel.askUnsend(viewModel.message(MINE))
+        viewModel.unsend()
+        runCurrent()
+        assertEquals(ChatUnsend(MINE, ChatUnsend.Stage.OFFLINE), viewModel.state.value.unsend)
+
+        friends.deleteFriendship(PAIR)
+        chats.online = true
+        runCurrent()
+        assertNull(viewModel.state.value.unsend)
+        viewModel.unsend()
+        runCurrent()
+
+        assertEquals(1, counting.unsendCalls)
+        assertEquals("Perfect, see you there!", viewModel.message(MINE).text)
+      }
+
+  @Test
+  fun theOtherAccountDeleted_closesTheFailedNotice_andTheRepositoryIsntCalledAgain() =
+      runTest(main.dispatcher) {
+        val counting = CountingChats(chats)
+        val viewModel = chatWithMessages(counting)
+        chats.unsendFailure = UnsendMessageResult.UnexpectedError
+        viewModel.askUnsend(viewModel.message(MINE))
+        viewModel.unsend()
+        runCurrent()
+        assertEquals(ChatUnsend(MINE, ChatUnsend.Stage.FAILED), viewModel.state.value.unsend)
+
+        // What deleteAccount leaves: the chat listing only the student.
+        chats.seedChat(PAIR, uids = listOf(ME))
+        chats.unsendFailure = null
+        runCurrent()
+        assertEquals(ChatAccess.ACCOUNT_DELETED, viewModel.state.value.access)
+        assertNull(viewModel.state.value.unsend)
+        viewModel.unsend()
+        runCurrent()
+
+        assertEquals(1, counting.unsendCalls)
+        assertEquals("Perfect, see you there!", viewModel.message(MINE).text)
+      }
+
+  @Test
+  fun aTransientState_keepsTheConfirmation_untilTheServerSaysNotFriends() =
+      runTest(main.dispatcher) {
+        val viewModel = chatWithMessages()
+        val confirming = ChatUnsend(MINE, ChatUnsend.Stage.CONFIRMING)
+        viewModel.askUnsend(viewModel.message(MINE))
+
+        // The history reloading, then failing.
+        chats.readFailure = FakeMessageRepository.ReadFailure.NETWORK
+        viewModel.retry()
+        runCurrent()
+        assertEquals(ChatHistory.Failed, viewModel.state.value.history)
+        assertEquals(confirming, viewModel.state.value.unsend)
+
+        // A cached "not friends", waiting for the server.
+        friends.readFromCache = true
+        friends.deleteFriendship(PAIR)
+        runCurrent()
+        assertEquals(ChatAccess.CHECKING, viewModel.state.value.access)
+        assertEquals(confirming, viewModel.state.value.unsend)
+
+        friends.readFromCache = false
+        runCurrent()
+
+        assertEquals(ChatAccess.NOT_FRIENDS, viewModel.state.value.access)
+        assertNull(viewModel.state.value.unsend)
+      }
+
+  @Test
+  fun becomingFriendsAgain_givesUnsendBack_withoutTheOldConfirmation() =
+      runTest(main.dispatcher) {
+        val viewModel = chatWithMessages()
+        viewModel.askUnsend(viewModel.message(MINE))
+        friends.deleteFriendship(PAIR)
+        runCurrent()
+
+        befriend()
+        runCurrent()
+        assertEquals(ChatAccess.OPEN, viewModel.state.value.access)
+        assertNull(viewModel.state.value.unsend)
+
+        viewModel.askUnsend(viewModel.message(MINE))
+        viewModel.unsend()
+        runCurrent()
+
+        assertTrue(viewModel.message(MINE).isUnsent)
+      }
+
+  @Test
   fun theFriendUnsendingTheirMessage_showsLive() =
       runTest(main.dispatcher) {
         val viewModel = chatWithMessages()
@@ -557,4 +672,16 @@ class OneToOneChatViewModelTest {
 /** [chats], except that the message listener never answers. */
 private class SilentChats(chats: FakeOneToOneChatRepository) : OneToOneChatRepository by chats {
   override fun observeMessages(pairId: String): Flow<MessagesResult> = flow { awaitCancellation() }
+}
+
+/** [chats], counting the calls to unsend. */
+private class CountingChats(private val chats: FakeOneToOneChatRepository) :
+    OneToOneChatRepository by chats {
+  var unsendCalls = 0
+    private set
+
+  override suspend fun unsendMessage(pairId: String, messageId: String): UnsendMessageResult {
+    unsendCalls++
+    return chats.unsendMessage(pairId, messageId)
+  }
 }
