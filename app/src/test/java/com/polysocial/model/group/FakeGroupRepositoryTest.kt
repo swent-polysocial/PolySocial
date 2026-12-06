@@ -1,6 +1,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, #232, and more after review).
 // Contributors: Claude (Fable 5.2, Anthropic) (tests of the student's groups across events, #363).
 // Contributors: Claude (Opus 5.5, Anthropic) (a test of memberUidsOf, after review, #363).
+// Contributors: Claude (Opus 5.5, Anthropic) (the leave deletes the read marker too, #458).
 package com.polysocial.model.group
 
 import com.polysocial.model.chat.FakeHiddenChatStore
@@ -191,6 +192,27 @@ class FakeGroupRepositoryTest {
     // Only the leaver's marker on the group left: the others' and their other markers stay.
     assertEquals(HIDDEN_UP_TO, markers.hiddenUpToOf("other", chat))
     assertEquals(HIDDEN_UP_TO, markers.hiddenUpToOf("student", "$EVENT~another-group"))
+  }
+
+  @Test
+  fun leaveGroup_deletesTheLeaversReadMarker_withTheHiddenOne() = runTest {
+    val hidden = FakeHiddenChatStore().also { repository.hiddenGroupChats = it }
+    val read = FakeHiddenChatStore().also { repository.readGroupChats = it }
+    val group = repository.seedGroup(EVENT, listOf("student", "other"))
+    val chat = "$EVENT~${group.id}"
+    for (uid in listOf("student", "other")) {
+      hidden.store(uid, chat, HIDDEN_UP_TO)
+      read.store(uid, chat, HIDDEN_UP_TO)
+    }
+    read.store("student", "$EVENT~another-group", HIDDEN_UP_TO)
+
+    assertEquals(GroupWriteResult.Success(group.id), repository.leaveGroup(EVENT, group.id))
+
+    assertNull(hidden.hiddenUpToOf("student", chat))
+    assertNull(read.hiddenUpToOf("student", chat))
+    // The other member's and the leaver's other read markers stay.
+    assertEquals(HIDDEN_UP_TO, read.hiddenUpToOf("other", chat))
+    assertEquals(HIDDEN_UP_TO, read.hiddenUpToOf("student", "$EVENT~another-group"))
   }
 
   @Test

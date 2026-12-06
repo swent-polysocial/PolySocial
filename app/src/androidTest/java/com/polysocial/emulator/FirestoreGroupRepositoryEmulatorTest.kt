@@ -3,6 +3,7 @@
 // more after review).
 // Contributors: Claude (Fable 5.2, Anthropic) (the student's groups across events, #363; their
 // live changes and groups collections outside events, from a test audit).
+// Contributors: Claude (Opus 5.5, Anthropic) (the leave deletes the read marker too, #458).
 package com.polysocial.emulator
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -19,8 +20,11 @@ import com.polysocial.model.chat.HiddenChatsResult
 import com.polysocial.model.chat.HideChatResult
 import com.polysocial.model.chat.LatestMessageResult
 import com.polysocial.model.chat.MESSAGES_COLLECTION
+import com.polysocial.model.chat.MarkChatReadResult
 import com.polysocial.model.chat.Message
+import com.polysocial.model.chat.READ_GROUP_CHATS_COLLECTION
 import com.polysocial.model.chat.isChatHidden
+import com.polysocial.model.chat.isChatUnread
 import com.polysocial.model.event.EVENTS_COLLECTION
 import com.polysocial.model.event.Event
 import com.polysocial.model.group.FirestoreGroupRepository
@@ -36,6 +40,7 @@ import com.polysocial.model.user.USERS_COLLECTION
 import java.time.Instant
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -182,6 +187,9 @@ class FirestoreGroupRepositoryEmulatorTest {
 
   private suspend fun chatMarkerStored(uid: String, chatId: String) =
       emulator.existsAsAdmin("$USERS_COLLECTION/$uid/$HIDDEN_GROUP_CHATS_COLLECTION", chatId)
+
+  private suspend fun readMarkerStored(uid: String, chatId: String) =
+      emulator.existsAsAdmin("$USERS_COLLECTION/$uid/$READ_GROUP_CHATS_COLLECTION", chatId)
 
   @Test
   fun createGroup_storesTheStudentAsItsOnlyMember_withTheirMarker() = runBlocking {
@@ -384,12 +392,19 @@ class FirestoreGroupRepositoryEmulatorTest {
     val hidden = hiddenGroupChats()
     assertEquals(mapOf("public~group" to latest.createdAt), hidden)
     assertTrue(isChatHidden(hidden["public~group"], latest, friendship = null))
+    // Opened before leaving: its read marker (#458) reaches the server, then goes with the leave.
+    assertEquals(
+        MarkChatReadResult.Marked,
+        messages.markGroupChatRead("public", "group", latest.createdAt),
+    )
+    timed { while (!readMarkerStored(uid, "public~group")) delay(POLL_MS) }
 
     assertEquals(
         GroupWriteResult.Success("group"),
         timed { repository.leaveGroup("public", "group") },
     )
     assertFalse(chatMarkerStored(uid, "public~group"))
+    assertFalse(readMarkerStored(uid, "public~group"))
     assertEquals(
         GroupWriteResult.Success("group"),
         timed { repository.joinGroup("public", "group") },
@@ -400,6 +415,8 @@ class FirestoreGroupRepositoryEmulatorTest {
     assertEquals(emptyMap<String, Instant>(), rejoined)
     assertEquals(latest, latestMessage("public", "group"))
     assertFalse(isChatHidden(rejoined["public~group"], latest, friendship = null))
+    // And unread: the read marker is gone too.
+    assertTrue(isChatUnread(null, latest, uid))
   }
 
   @Test
@@ -678,6 +695,7 @@ class FirestoreGroupRepositoryEmulatorTest {
     const val FIRST_UID = "fictional-student-1"
     const val SECOND_UID = "fictional-student-2"
     const val THIRD_UID = "fictional-student-3"
+    const val POLL_MS = 200L
     const val TIMEOUT_MS = 15_000L
 
     /** A group chat message's time, before the emulator's clock, as a marker's must be. */

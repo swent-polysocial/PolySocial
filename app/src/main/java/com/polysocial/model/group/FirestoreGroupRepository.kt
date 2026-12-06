@@ -2,6 +2,7 @@
 // revised it after review).
 // Contributors: Claude (Fable 5.2, Anthropic) (the collection-group read of the student's groups,
 // #363); Claude (Opus 5.5, Anthropic) (corrected its KDoc after review).
+// Contributors: Claude (Opus 5.5, Anthropic) (the leave deletes the read marker too, #458).
 package com.polysocial.model.group
 
 import com.google.firebase.firestore.CollectionReference
@@ -16,6 +17,7 @@ import com.google.firebase.firestore.Transaction
 import com.polysocial.model.auth.AuthRepository
 import com.polysocial.model.chat.hiddenGroupChatId
 import com.polysocial.model.chat.hiddenGroupChats
+import com.polysocial.model.chat.readGroupChats
 import com.polysocial.model.event.EVENTS_COLLECTION
 import com.polysocial.model.event.isReadableEventId
 import com.polysocial.model.network.NetworkMonitor
@@ -205,10 +207,10 @@ class FirestoreGroupRepository(
    * their group even once they can no longer read the event, so they can still leave it; anyone
    * else's read is then denied, which is [GroupWriteResult.NotFound].
    *
-   * The same transaction deletes the student's group chat marker (#441) under [hiddenGroupChatId],
-   * without reading it: its rules accept the delete once the student is out of the group after the
-   * write, whether or not it exists. With no marker ID, the delete is skipped, as the contract
-   * says.
+   * The same transaction deletes the student's group chat markers under [hiddenGroupChatId], delete
+   * for me (#441) and read (#458), without reading them: their rules accept the delete once the
+   * student is out of the group after the write, whether or not they exist. With no marker ID, both
+   * deletes are skipped, as the contract says.
    */
   override suspend fun leaveGroup(eventId: String, groupId: String): GroupWriteResult =
       write(eventId, groupId) { transaction, uid, firstReadDone ->
@@ -228,6 +230,7 @@ class FirestoreGroupRepository(
             if (hasMarker) transaction.delete(marker)
             hiddenGroupChatId(eventId, groupId)?.let {
               transaction.delete(db.hiddenGroupChats(uid).document(it))
+              transaction.delete(db.readGroupChats(uid).document(it))
             }
             GroupWriteResult.Success(groupId)
           }
