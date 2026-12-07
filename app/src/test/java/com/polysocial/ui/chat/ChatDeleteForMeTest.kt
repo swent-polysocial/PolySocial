@@ -159,4 +159,25 @@ class ChatDeleteForMeTest {
     tag(ChatsTags.DELETE_FOR_ME_NOTICE).assertDoesNotExist()
     assertEquals(emptyList<String>(), calls)
   }
+
+  @Test
+  fun aGroupChatsConfirmation_saysTheGroupIsntTold_andDeleteForMeConfirmsIt() {
+    show(
+        ChatDeleteForMe(
+            DeleteForMeChat.Group("party", "g1"),
+            Instant.parse("2030-01-02T11:00:00Z"),
+            ChatDeleteForMe.Stage.CONFIRMING,
+        )
+    )
+
+    compose.onNodeWithText("Delete this chat for you?").assertIsDisplayed()
+    compose
+        .onNodeWithText("The group isn’t told. The chat comes back with a new message.")
+        .assertIsDisplayed()
+    compose.onNodeWithText("friends again", substring = true).assertDoesNotExist()
+    tag(ChatsTags.DELETE_FOR_ME_CONFIRM).assertTextEquals("Delete for me").performClick()
+
+    tag(ChatsTags.DELETE_FOR_ME_CONFIRM).assertDoesNotExist()
+    assertEquals(listOf("delete"), calls)
+  }
 }

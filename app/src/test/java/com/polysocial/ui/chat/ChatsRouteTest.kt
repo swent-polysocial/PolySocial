@@ -17,6 +17,7 @@ import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.chat.ChatsRepository
 import com.polysocial.model.chat.FakeMessageRepository
 import com.polysocial.model.chat.FakeOneToOneChatRepository
+import com.polysocial.model.chat.HideChatResult
 import com.polysocial.model.event.EventCategory
 import com.polysocial.model.event.FakeEventRepository
 import com.polysocial.model.event.validEvent
@@ -125,12 +126,20 @@ class ChatsRouteTest {
     oneToOne.seedMessage(leaChat, "p1", "lea", "See you there", NOON)
   }
 
-  private fun deleteLeasChatFromItsRow() {
-    composeTestRule.onNodeWithTag(ChatsTags.oneToOneRow(leaChat)).performTouchInput { longClick() }
-    composeTestRule.onNodeWithTag(ChatsTags.DELETE_FOR_ME).performClick()
-    composeTestRule.onNodeWithText("Delete this chat for you?").assertExists()
+  private fun deleteLeasChatFromItsRow() = deleteFromItsRow(ChatsTags.oneToOneRow(leaChat))
+
+  /** Deletes the chat of the row tagged [rowTag] for the student, through its menu and sheet. */
+  private fun deleteFromItsRow(rowTag: String) {
+    openDeleteForMe(rowTag)
     composeTestRule.onNodeWithTag(ChatsTags.DELETE_FOR_ME_CONFIRM).performClick()
     composeTestRule.waitForIdle()
+  }
+
+  /** Opens Delete for me's confirmation for the row tagged [rowTag]. */
+  private fun openDeleteForMe(rowTag: String) {
+    composeTestRule.onNodeWithTag(rowTag).performTouchInput { longClick() }
+    composeTestRule.onNodeWithTag(ChatsTags.DELETE_FOR_ME).performClick()
+    composeTestRule.onNodeWithText("Delete this chat for you?").assertExists()
   }
 
   @Test
@@ -162,6 +171,70 @@ class ChatsRouteTest {
 
     composeTestRule.onNodeWithTag(ChatsTags.DELETE_FOR_ME_NOTICE).assertDoesNotExist()
     composeTestRule.onNodeWithTag(ChatsTags.oneToOneRow(leaChat)).assertDoesNotExist()
+  }
+
+  // ---- Delete for me in group chats (#442) ----
+
+  /** The party group, Léa's and the student's, with her message at noon. */
+  private fun seedParty() =
+      groups.seedGroup("party", listOf("lea", "me")).also {
+        messages.seedMessage("party", it.id, "m1", "lea", "See you there", NOON)
+      }
+
+  @Test
+  fun aGroupRow_isDeletedForMe_afterTheGroupsConfirmation_andCancelWritesNothing() {
+    val party = seedParty()
+    show()
+    val row = ChatsTags.row("party", party.id)
+
+    openDeleteForMe(row)
+    composeTestRule
+        .onNodeWithText("The group isn’t told. The chat comes back with a new message.")
+        .assertExists()
+    composeTestRule.onNodeWithTag(ChatsTags.DELETE_FOR_ME_CANCEL).performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag(row).assertExists()
+    assertEquals(null, messages.hiddenGroupChatUpToOf("party", party.id))
+
+    deleteFromItsRow(row)
+
+    composeTestRule.onNodeWithTag(row).assertDoesNotExist()
+    assertEquals(NOON, messages.hiddenGroupChatUpToOf("party", party.id))
+  }
+
+  @Test
+  fun offline_aGroupRowStays_withTheNotice_andTryAgainDeletesIt() {
+    val party = seedParty()
+    messages.online = false
+    show()
+    val row = ChatsTags.row("party", party.id)
+
+    deleteFromItsRow(row)
+
+    composeTestRule.onNodeWithText("You’re offline. Couldn’t delete the chat.").assertExists()
+    composeTestRule.onNodeWithTag(row).assert(hasText("Balélec warm-up"))
+
+    messages.online = true
+    composeTestRule.onNodeWithTag(ChatsTags.DELETE_FOR_ME_TRY_AGAIN).performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(ChatsTags.DELETE_FOR_ME_NOTICE).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(row).assertDoesNotExist()
+  }
+
+  @Test
+  fun aGroupRowThatCantBeDeleted_staysWithTheNotice() {
+    val party = seedParty()
+    messages.hideFailure = HideChatResult.UnexpectedError
+    show()
+    val row = ChatsTags.row("party", party.id)
+
+    deleteFromItsRow(row)
+
+    composeTestRule.onNodeWithTag(ChatsTags.DELETE_FOR_ME_NOTICE).assertExists()
+    composeTestRule.onNodeWithText("Couldn’t delete the chat").assertExists()
+    composeTestRule.onNodeWithTag(row).assert(hasText("Léa: See you there"))
+    assertEquals(null, messages.hiddenGroupChatUpToOf("party", party.id))
   }
 
   private companion object {

@@ -201,6 +201,8 @@ sealed interface Sender {
  * message. The markers are part of the group chats' read: the first list waits for them, and if
  * they fail or don't answer in time, the group chats fail as a whole, as when the groups can't be
  * read. Leaving a group deletes its marker, so a group rejoined is listed again at once.
+ * [askDeleteGroupChatForMe] asks to delete a group chat, then [deleteForMe] and [closeDeleteForMe]
+ * run it as for a one-to-one chat.
  *
  * Unread chats (#458, Architecture Diagram 3.13): each row is unread while [isChatUnread] says so,
  * from the student's read markers ([OneToOneChatRepository.observeReadChats],
@@ -227,7 +229,10 @@ constructor(
 
   private val _deleteForMe = MutableStateFlow<ChatDeleteForMe?>(null)
 
-  /** The one-to-one chat being deleted for the student and where it stands, or null (#438). */
+  /**
+   * The chat, one-to-one (#438) or group (#442), being deleted for the student and where it stands,
+   * or null.
+   */
   val deleteForMeState: StateFlow<ChatDeleteForMe?> = _deleteForMe.asStateFlow()
 
   /** Everything one reading of the chats started: cancelled by [retry]. */
@@ -246,6 +251,10 @@ constructor(
 
   /** The one-to-one chats the last list showed, by pair ID: the rows Delete for me can act on. */
   private var listedChats: Map<String, OneToOneChatPreview> = emptyMap()
+
+  /** The group chats the last list showed, by event and group ID, for Delete for me (#442). */
+  private var listedGroupChats: Map<Pair<String, String>, ChatPreview> = emptyMap()
+
   private var eventsById: Map<String, ChatEvent> = emptyMap()
   private var profilesById: Map<String, PublicProfile> = emptyMap()
 
@@ -301,6 +310,26 @@ constructor(
         )
   }
 
+  /**
+   * Asks to confirm deleting the listed chat of the group [groupId] of the event [eventId] for the
+   * student (#442), as [askDeleteForMe] does for a one-to-one chat. The time to hide it up to is
+   * taken now, from the row as it shows: its latest message's, or the group's creation time while
+   * it has none, so its first message brings it back. Ignored for a chat that isn't listed, while a
+   * deletion runs, and for a group with no message whose creation time isn't stored (nothing to
+   * hide it up to; the app's groups always have one).
+   */
+  fun askDeleteGroupChatForMe(eventId: String, groupId: String) {
+    if (_deleteForMe.value?.stage == ChatDeleteForMe.Stage.DELETING) return
+    val preview = listedGroupChats[eventId to groupId] ?: return
+    val upTo = preview.latestMessage?.createdAt ?: preview.group.createdAt ?: return
+    _deleteForMe.value =
+        ChatDeleteForMe(
+            DeleteForMeChat.Group(eventId, groupId),
+            upTo = upTo,
+            stage = ChatDeleteForMe.Stage.CONFIRMING,
+        )
+  }
+
   /** Closes Delete for me's confirmation or failure notice, keeping the chat. Not while it runs. */
   fun closeDeleteForMe() {
     _deleteForMe.update { if (it?.stage == ChatDeleteForMe.Stage.DELETING) it else null }
@@ -308,9 +337,10 @@ constructor(
 
   /**
    * Deletes the confirmed chat for the student, or tries a failed deletion again with the same time
-   * ([OneToOneChatRepository.hideChat]). Once it is hidden, the markers' listener takes the row off
-   * the list; offline or any other failure keeps the row, with a notice and Try again. A change of
-   * account since the confirmation closes it instead.
+   * ([OneToOneChatRepository.hideChat], or [MessageRepository.hideGroupChat] for a group chat).
+   * Once it is hidden, the markers' listener takes the row off the list; offline or any other
+   * failure keeps the row, with a notice and Try again. A change of account since the confirmation
+   * closes it instead.
    */
   fun deleteForMe() {
     val asked = _deleteForMe.value ?: return
@@ -326,6 +356,8 @@ constructor(
           try {
             when (val chat = asked.chat) {
               is DeleteForMeChat.OneToOne -> oneToOneChats.hideChat(chat.pairId, asked.upTo)
+              is DeleteForMeChat.Group ->
+                  messages.hideGroupChat(chat.eventId, chat.groupId, asked.upTo)
             }
           } catch (cancelled: CancellationException) {
             _deleteForMe.compareAndSet(pending, asked)
@@ -585,6 +617,7 @@ constructor(
     val groupChats = (groups as? Read.Done)?.value
     val friendChats = (oneToOne as? Read.Done)?.value
     listedChats = friendChats?.previews.orEmpty().associateBy { it.chat.id }
+    listedGroupChats = groupChats?.chats.orEmpty().associateBy { it.group.eventId to it.group.id }
     val now = clock.instant()
     val rows =
         (groupChats?.chats.orEmpty().map {

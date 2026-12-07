@@ -10,8 +10,8 @@ import com.polysocial.ui.common.NoticeSnackbar
 import java.time.Instant
 
 /**
- * Delete for me on the Chats tab (#438): the [chat] the student asked to delete for themselves, and
- * where it stands.
+ * Delete for me on the Chats tab (#438, #442): the [chat] the student asked to delete for
+ * themselves, and where it stands.
  *
  * @property upTo the time to hide the chat up to, taken from the row when the student asked.
  */
@@ -50,13 +50,16 @@ sealed interface DeleteForMeChat {
       val firstName: String?,
       val accountDeleted: Boolean,
   ) : DeleteForMeChat
+
+  /** The chat of the group [groupId] of the event [eventId] (#442). */
+  data class Group(val eventId: String, val groupId: String) : DeleteForMeChat
 }
 
 /**
- * Delete for me's confirmation and failure (#438, Figma section 25, "Delete for me · confirm" and
- * "· failed"), from [deleteForMe] alone: the sheet while confirming, whose button calls [onDelete]
- * and whose Cancel calls [onClose]; the notice after a failure, whose Try again calls [onDelete];
- * nothing otherwise. [modifier] places the notice.
+ * Delete for me's confirmation and failure (#438, #442, Figma section 25, "Delete for me ·
+ * confirm", "· group row" and "· failed"), from [deleteForMe] alone: the sheet while confirming,
+ * whose button calls [onDelete] and whose Cancel calls [onClose]; the notice after a failure, whose
+ * Try again calls [onDelete]; nothing otherwise. [modifier] places the notice.
  */
 @Composable
 internal fun DeleteForMe(
@@ -91,6 +94,7 @@ internal fun DeleteForMe(
 /**
  * The confirmation (Figma "Delete for me · confirm"): "Léa isn't told…" names the friend; a friend
  * whose name couldn't be read is "the other student", and a deleted account's chat can't come back.
+ * A group chat's says the group isn't told (Figma "Delete for me · group row").
  */
 @Composable
 private fun DeleteForMeSheet(
@@ -104,6 +108,7 @@ private fun DeleteForMeSheet(
       body =
           when (val chat = deleteForMe.chat) {
             is DeleteForMeChat.OneToOne -> oneToOneBody(chat)
+            is DeleteForMeChat.Group -> stringResource(R.string.chats_delete_for_me_body_group)
           },
       confirm = stringResource(R.string.chats_delete_for_me),
       keep = R.string.chats_delete_for_me_cancel,

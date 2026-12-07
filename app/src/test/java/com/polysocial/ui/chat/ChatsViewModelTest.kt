@@ -50,6 +50,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -1495,6 +1496,169 @@ class ChatsViewModelTest {
 
     assertEquals(listOf("group-2"), viewModel.listedGroups())
     assertEquals(listOf(leaChat), viewModel.listedPairs())
+  }
+
+  @Test
+  fun deleteGroupChatForMe_asksFirst_thenHidesItUpToItsLatestMessage_andItsRowLeaves() {
+    val party = partyAtNoon()
+    leaChatAtNoon()
+    val viewModel = viewModel()
+    runPending()
+
+    viewModel.askDeleteGroupChatForMe("party", party.id)
+
+    assertEquals(
+        ChatDeleteForMe(
+            DeleteForMeChat.Group("party", party.id),
+            upTo = NOON,
+            stage = ChatDeleteForMe.Stage.CONFIRMING,
+        ),
+        viewModel.deleteForMeState.value,
+    )
+    assertNull(messages.hiddenGroupChatUpToOf("party", party.id))
+
+    viewModel.deleteForMe()
+    runPending()
+
+    assertEquals(NOON, messages.hiddenGroupChatUpToOf("party", party.id))
+    assertNull(viewModel.deleteForMeState.value)
+    assertEquals(emptyList<String>(), viewModel.listedGroups())
+    assertEquals(listOf(leaChat), viewModel.listedPairs())
+  }
+
+  @Test
+  fun anEmptyGroupsChat_isDeletedUpToTheGroupsCreation_andItsFirstMessageBringsItBack() {
+    val climb = groups.seedGroup("climb", listOf(ME))
+    val viewModel = viewModel()
+    runPending()
+
+    viewModel.askDeleteGroupChatForMe("climb", climb.id)
+    assertEquals(climb.createdAt, viewModel.deleteForMeState.value?.upTo)
+    viewModel.deleteForMe()
+    runPending()
+
+    assertEquals(climb.createdAt, messages.hiddenGroupChatUpToOf("climb", climb.id))
+    assertEquals(ChatsUiState.Chats(emptyList(), isOffline = false), viewModel.state.value)
+
+    messages.seedMessage("climb", climb.id, "m1", ME, "Who's in?", NOON)
+    runPending()
+    assertEquals(listOf(climb.id), viewModel.listedGroups())
+  }
+
+  @Test
+  fun closingAGroupChatsConfirmation_keepsIt_andWritesNothing() {
+    val party = partyAtNoon()
+    val viewModel = viewModel()
+    runPending()
+
+    viewModel.askDeleteGroupChatForMe("party", party.id)
+    viewModel.closeDeleteForMe()
+    viewModel.deleteForMe()
+    runPending()
+
+    assertNull(viewModel.deleteForMeState.value)
+    assertNull(messages.hiddenGroupChatUpToOf("party", party.id))
+    assertEquals(listOf(party.id), viewModel.listedGroups())
+  }
+
+  @Test
+  fun offline_keepsTheGroupRow_withItsNotice_andTryAgainDeletesIt() {
+    val party = partyAtNoon()
+    messages.online = false
+    val viewModel = viewModel()
+    runPending()
+
+    viewModel.askDeleteGroupChatForMe("party", party.id)
+    viewModel.deleteForMe()
+    runPending()
+
+    assertEquals(ChatDeleteForMe.Stage.OFFLINE, viewModel.deleteForMeState.value?.stage)
+    assertEquals(listOf(party.id), viewModel.listedGroups())
+    assertNull(messages.hiddenGroupChatUpToOf("party", party.id))
+
+    messages.online = true
+    viewModel.deleteForMe()
+    runPending()
+
+    assertNull(viewModel.deleteForMeState.value)
+    assertEquals(NOON, messages.hiddenGroupChatUpToOf("party", party.id))
+    assertEquals(emptyList<String>(), viewModel.listedGroups())
+  }
+
+  @Test
+  fun aGroupHideFailure_keepsTheRow_andTryAgain_keepsTheTimeTheRowShowed() {
+    val party = partyAtNoon()
+    messages.hideFailure = HideChatResult.UnexpectedError
+    val viewModel = viewModel()
+    runPending()
+
+    viewModel.askDeleteGroupChatForMe("party", party.id)
+    viewModel.deleteForMe()
+    runPending()
+    assertEquals(ChatDeleteForMe.Stage.FAILED, viewModel.deleteForMeState.value?.stage)
+    assertEquals(listOf(party.id), viewModel.listedGroups())
+
+    // A message the student hasn't seen in the row yet when they confirmed stays listed.
+    messages.seedMessage("party", party.id, "m2", "lea", "Wait!", NOON.plusSeconds(60))
+    messages.hideFailure = null
+    viewModel.deleteForMe()
+    runPending()
+
+    assertNull(viewModel.deleteForMeState.value)
+    assertEquals(NOON, messages.hiddenGroupChatUpToOf("party", party.id))
+    assertEquals("Wait!", viewModel.rows().single().latest?.text)
+  }
+
+  @Test
+  fun aGroupChatThatIsntListed_orWhileADeletionRuns_cantBeAsked() {
+    val party = partyAtNoon()
+    val climb = groups.seedGroup("climb", listOf(ME))
+    groups.seedGroup("party", listOf("tom")) // not the student's
+    messages.seedHiddenGroupChat("climb", climb.id, NOON)
+    leaChatAtNoon()
+    val answer = CompletableDeferred<HideChatResult>()
+    val slow =
+        object : OneToOneChatRepository by oneToOne {
+          override suspend fun hideChat(pairId: String, upTo: Instant): HideChatResult =
+              answer.await()
+        }
+    val viewModel = viewModel(oneToOneRepository = slow)
+    runPending()
+
+    viewModel.askDeleteGroupChatForMe("climb", climb.id) // deleted for the student already
+    viewModel.askDeleteGroupChatForMe("party", "group-3") // Tom's group
+    viewModel.askDeleteGroupChatForMe("climb", party.id) // another event's group ID
+    assertNull(viewModel.deleteForMeState.value)
+
+    viewModel.deleteForMe(leaChat)
+    viewModel.askDeleteGroupChatForMe("party", party.id)
+    assertEquals(
+        DeleteForMeChat.OneToOne(leaChat, firstName = "Léa", accountDeleted = false),
+        viewModel.deleteForMeState.value?.chat,
+    )
+    answer.complete(HideChatResult.Hidden)
+    runPending()
+  }
+
+  @Test
+  fun aGroupWithNeitherAMessageNorAStoredCreationTime_cantBeAsked() {
+    val climb = groups.seedGroup("climb", listOf(ME))
+    val untimed =
+        object : GroupRepository by groups {
+          override fun observeMyGroups(): Flow<MyGroupsResult> =
+              groups.observeMyGroups().map { result ->
+                if (result is MyGroupsResult.Success)
+                    result.copy(groups = result.groups.map { it.copy(createdAt = null) })
+                else result
+              }
+        }
+    val viewModel = viewModel(groupRepository = untimed)
+    runPending()
+    assertEquals(listOf(climb.id), viewModel.listedGroups())
+
+    viewModel.askDeleteGroupChatForMe("climb", climb.id)
+
+    assertNull(viewModel.deleteForMeState.value)
   }
 
   @Test
