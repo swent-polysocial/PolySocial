@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared Kotlin test fixtures, #502).
 // Contributors: OpenAI Codex (6.2 Sol, high; friendship list and removal regression tests, #360).
 package com.polysocial.ui.friend
 
@@ -9,7 +10,7 @@ import com.polysocial.model.friend.Friendship
 import com.polysocial.model.friend.FriendshipActionResult
 import com.polysocial.model.friend.FriendshipStatus
 import com.polysocial.model.friend.FriendshipsResult
-import com.polysocial.model.friend.friendshipId
+import com.polysocial.model.friend.testFriendship
 import com.polysocial.model.network.FakeNetworkMonitor
 import com.polysocial.model.user.FakePublicProfileRepository
 import com.polysocial.model.user.PublicProfile
@@ -457,12 +458,11 @@ class FriendsViewModelTest {
   }
 
   private fun friendship(peer: String, sender: String, status: FriendshipStatus) =
-      Friendship(
-          id = checkNotNull(friendshipId("me", peer)),
-          uids = listOf("me", peer).sorted(),
-          requestedBy = sender,
-          status = status,
-          createdAt = Instant.EPOCH,
+      testFriendship(
+          "me",
+          peer,
+          sender,
+          status,
           acceptedAt = Instant.EPOCH.takeIf { status == FriendshipStatus.ACCEPTED },
       )
 }

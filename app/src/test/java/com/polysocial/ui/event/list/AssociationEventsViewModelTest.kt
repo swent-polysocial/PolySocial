@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared Kotlin test fixtures, #502).
 // Contributors: Claude (wrote these tests, #132; keeping the split current, #132 review).
 package com.polysocial.ui.event.list
 
@@ -7,10 +8,8 @@ import com.polysocial.model.event.validEvent
 import com.polysocial.model.event.withCreator
 import com.polysocial.model.network.NetworkMonitor
 import com.polysocial.utils.MainDispatcherRule
-import java.time.Clock
+import com.polysocial.utils.MutableTestClock
 import java.time.Duration
-import java.time.Instant
-import java.time.ZoneId
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -25,16 +24,7 @@ class AssociationEventsViewModelTest {
 
   private val repository = FakeEventRepository(currentUid = "association")
   /** A clock the tests move forward, starting at [TEST_NOW]. */
-  private val clock =
-      object : Clock() {
-        var instant: Instant = TEST_NOW
-
-        override fun instant() = instant
-
-        override fun getZone(): ZoneId = ZoneId.of("Europe/Zurich")
-
-        override fun withZone(zone: ZoneId) = throw UnsupportedOperationException()
-      }
+  private val clock = MutableTestClock(TEST_NOW)
   private var online = true
   private val network =
       object : NetworkMonitor {
@@ -146,7 +136,7 @@ class AssociationEventsViewModelTest {
     val viewModel = createViewModel()
     val later = TEST_NOW.plus(Duration.ofHours(2))
 
-    clock.instant = later
+    clock.now = later
     viewModel.refresh()
 
     assertEquals(
@@ -181,7 +171,7 @@ class AssociationEventsViewModelTest {
         runCurrent()
 
         // The event ends at TEST_NOW + 1 h; nothing new comes from Firestore.
-        clock.instant = TEST_NOW.plus(Duration.ofMinutes(60)).plusSeconds(30)
+        clock.now = TEST_NOW.plus(Duration.ofMinutes(60)).plusSeconds(30)
         advanceTimeBy(AssociationEventsViewModel.REFRESH_INTERVAL.inWholeMilliseconds - 1)
         runCurrent()
         assertEquals(

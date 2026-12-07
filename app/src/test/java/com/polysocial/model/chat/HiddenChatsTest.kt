@@ -1,8 +1,9 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared Kotlin test fixtures, #502).
 // Contributors: Claude
 package com.polysocial.model.chat
 
-import com.polysocial.model.friend.Friendship
 import com.polysocial.model.friend.FriendshipStatus
+import com.polysocial.model.friend.testFriendship
 import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -182,6 +183,6 @@ class HiddenChatsTest {
         status: FriendshipStatus = FriendshipStatus.ACCEPTED,
         acceptedAt: Instant?,
         createdAt: Instant = at(0),
-    ) = Friendship("alice~bob", listOf(ALICE, BOB), ALICE, status, createdAt, acceptedAt)
+    ) = testFriendship(ALICE, BOB, ALICE, status, createdAt, acceptedAt)
   }
 }

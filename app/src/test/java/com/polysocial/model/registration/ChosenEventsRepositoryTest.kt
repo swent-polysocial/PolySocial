@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared Kotlin test fixtures, #502).
 // Contributors: Claude Opus 5.5 (medium) (wrote these tests, #203).
 // Contributors: Claude (Opus 5.5, Anthropic) tested private events in the chosen events
 // (duplicates,
@@ -9,8 +10,11 @@ import com.polysocial.model.event.EventRepository
 import com.polysocial.model.event.EventResult
 import com.polysocial.model.event.FakeEventRepository
 import com.polysocial.model.event.PrivateEventsResult
-import com.polysocial.model.event.TEST_NOW
-import com.polysocial.model.event.validEvent
+import com.polysocial.utils.chosenEvent as event
+import com.polysocial.utils.chosenEventInTwoMonths as inTwoMonths
+import com.polysocial.utils.chosenEventLastWeek as lastWeek
+import com.polysocial.utils.chosenEventTomorrow as tomorrow
+import com.polysocial.utils.readableChosenEvent
 import java.time.Duration
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
@@ -37,16 +41,8 @@ class ChosenEventsRepositoryTest {
   private val events = CountingEventRepository(FakeEventRepository(currentUid = STUDENT))
   private val repository = ChosenEventsRepository(registrations, events)
 
-  private fun event(id: String, startsIn: Duration) =
-      validEvent(title = "Event $id", startTime = TEST_NOW.plus(startsIn)).copy(id = id)
-
-  private val tomorrow = event("tomorrow", Duration.ofDays(1))
-  private val inTwoMonths = event("inTwoMonths", Duration.ofDays(60))
-  private val lastWeek = event("lastWeek", Duration.ofDays(-7))
-
-  /** A private event [STUDENT] may read (they organize it, are a member or were approved). */
   private fun readable(id: String, startsIn: Duration, reader: String = STUDENT) =
-      event(id, startsIn).copy(isPrivate = true, allowedUids = listOf("organizer", reader))
+      readableChosenEvent(id, startsIn, reader)
 
   /** Seeds [chosen] as stored events the student registered for. */
   private fun choose(vararg chosen: Event) {

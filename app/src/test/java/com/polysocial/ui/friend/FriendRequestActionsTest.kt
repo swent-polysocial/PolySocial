@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared Kotlin test fixtures, #502).
 // Contributors: OpenAI Codex (6.2 Sol, high; friend request action and race tests, #361).
 package com.polysocial.ui.friend
 
@@ -8,7 +9,7 @@ import com.polysocial.model.friend.FriendRepository
 import com.polysocial.model.friend.Friendship
 import com.polysocial.model.friend.FriendshipActionResult
 import com.polysocial.model.friend.FriendshipStatus
-import com.polysocial.model.friend.friendshipId
+import com.polysocial.model.friend.testFriendship
 import com.polysocial.model.network.FakeNetworkMonitor
 import com.polysocial.model.user.FakePublicProfileRepository
 import com.polysocial.utils.MainDispatcherRule
@@ -259,13 +260,5 @@ class FriendRequestActionsTest {
     assertEquals(setOf(sent, incoming), vm.rows().map { it.friendship }.toSet())
   }
 
-  private fun request(peer: String, sender: String) =
-      Friendship(
-          checkNotNull(friendshipId("me", peer)),
-          listOf("me", peer).sorted(),
-          sender,
-          FriendshipStatus.PENDING,
-          Instant.EPOCH,
-          null,
-      )
+  private fun request(peer: String, sender: String) = testFriendship("me", peer, sender)
 }
