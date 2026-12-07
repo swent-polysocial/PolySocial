@@ -56,20 +56,21 @@ The barrier to campus life is social rather than informational: PolySocial answe
 | Feature | Status |
 |---|---|
 | Sign up, log in and password recovery with a verified EPFL email; sign in with Google (EPFL accounts only) | Done |
-| Profile with section, year and interests | Done |
+| Profile with section, year, interests, a username and a bio; public or private profile | Done |
 | Events list with search and filters (category, date, distance), grouped by day | Done |
-| Event detail; organizers edit or cancel their own events | Done |
-| Interactive map of upcoming public events, with distance when location is allowed | Done |
-| Create public or private events, with a map location picker and place search | Done |
-| "I'm going" and **My events**, available offline | Done |
-| **Find a group:** join or start a small group for an event, ranked by shared interests, section and year | Done (group screen in progress) |
+| Event detail with a small map and public-transport directions; organizers edit or cancel their events and add student co-organizers | Done |
+| Interactive map of upcoming public events, with the same filters and distance when location is allowed | Done |
+| Create public or private events, with a map location picker, place search, a capacity and the sections it's open to | Done |
+| "I'm going" and **My events**, available offline, with a reminder 1 h before | Done |
+| **Find a group:** join or start a small group for an event, ranked by shared interests, friends, section and year | Done |
+| Group chat and one-to-one chats with friends; unsend a message, delete a one-to-one chat for me | Done |
+| Friends: add by QR code, by username or from a profile | Done |
+| Check-in at the venue (one-off GPS read or entrance QR code) | Done |
 | Association accounts: sign up with any email, set up the association, verified by hand by a PolySocial admin; verified associations manage their own events | Done |
 | Account deletion from Profile → Privacy & data | Done |
-| Group chat | In progress |
-| Event reminders | In progress |
-| Friends (by QR code), public or private profiles | Planned |
-| Check-in at the venue (one-off GPS read or entrance QR code) | Planned |
-| Shared event album, unlocked by check-in | Planned |
+| Unread chats on the Chats tab | In progress |
+| Shared event album, unlocked by check-in (photo storage built, no screen yet) | In progress |
+| Optional profile photo | In progress |
 | Association members and roles | Planned |
 | Report and block, in-app notifications | Planned |
 
