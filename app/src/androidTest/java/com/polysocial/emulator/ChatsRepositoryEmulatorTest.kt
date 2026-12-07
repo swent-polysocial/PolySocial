@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared emulator fixtures and seeding, #502).
 // Contributors: Claude (Fable 5.2, Anthropic) (the chat list against the rules, #363; the open
 // list's live changes, an account change and a deleted account, from a test audit).
 // Contributors: Claude (Opus 5.5, Anthropic) (a denied chat left out until the server still lists
@@ -7,7 +8,6 @@ package com.polysocial.emulator
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.polysocial.model.chat.ChatsRepository
 import com.polysocial.model.chat.FirestoreMessageRepository
-import com.polysocial.model.chat.MESSAGES_COLLECTION
 import com.polysocial.model.chat.MyChatsResult
 import com.polysocial.model.chat.SendMessageResult
 import com.polysocial.model.event.EVENTS_COLLECTION
@@ -60,24 +60,10 @@ class ChatsRepositoryEmulatorTest {
       groupId: String,
       members: List<String>,
       createdAt: Instant,
-  ) =
-      emulator.createAsAdmin(
-          groupsOf(eventId),
-          groupId,
-          mapOf(
-              "capacity" to GROUP_CAPACITY.toLong(),
-              "memberUids" to members,
-              "createdBy" to members.first(),
-              "createdAt" to createdAt,
-          ),
-      )
+  ) = emulator.seedGroup(eventId, groupId, members, GROUP_CAPACITY.toLong(), createdAt)
 
   private suspend fun seedMessage(eventId: String, groupId: String, text: String, at: Instant) =
-      emulator.createAsAdmin(
-          "${groupsOf(eventId)}/$groupId/$MESSAGES_COLLECTION",
-          "message-${at.epochSecond}",
-          mapOf("senderId" to OTHER_UID, "text" to text, "createdAt" to at),
-      )
+      emulator.seedMessage(eventId, groupId, "message-${at.epochSecond}", OTHER_UID, text, at)
 
   /** The chats once the groups and every latest message have answered from the server. */
   private suspend fun chats(): MyChatsResult =

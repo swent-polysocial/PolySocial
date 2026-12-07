@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared emulator fixtures and seeding, #502).
 // Contributors: OpenAI Codex (explicit original profile in edit tests, #449).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; #446 emulator regression under
 // Lucas Pinto Ricardo’s supervision and approval).
@@ -311,13 +312,6 @@ class FirestoreUserProfileRepositoryEmulatorTest {
     val CREATED_AT: Instant = Instant.ofEpochSecond(1_790_000_000)
     val VERIFIED = mapOf("isAssociationVerified" to true)
 
-    fun student(uid: String) =
-        UserProfile(
-            uid = uid,
-            email = STUDENT_EMAIL,
-            displayName = "Test Student",
-            section = "IN",
-            year = "BA3",
-        )
+    fun student(uid: String) = emulatorStudentProfile(uid, STUDENT_EMAIL, "Test Student")
   }
 }

@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared emulator fixtures and seeding, #502).
 // Contributors: OpenAI Codex (association signup contract, #125).
 // Contributors: Claude (event repository read and createEvent tests against the Firestore
 // emulator, #118). OpenAI Codex (adapted the event-test auth fixture to the verification
@@ -16,12 +17,10 @@ package com.polysocial.emulator
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.firestore.Source
 import com.polysocial.model.event.ATTENDEE_COUNT_FIELD
-import com.polysocial.model.event.Coordinates
 import com.polysocial.model.event.CreateEventResult
 import com.polysocial.model.event.DeleteEventResult
 import com.polysocial.model.event.EVENTS_COLLECTION
 import com.polysocial.model.event.Event
-import com.polysocial.model.event.EventCategory
 import com.polysocial.model.event.EventResult
 import com.polysocial.model.event.FirestoreEventRepository
 import com.polysocial.model.event.OrganizerChanges
@@ -33,7 +32,6 @@ import com.polysocial.model.event.UpdateEventResult
 import com.polysocial.model.event.eventFromFirestore
 import com.polysocial.model.event.toFirestoreMap
 import com.polysocial.model.event.withCreator
-import com.polysocial.model.registration.ATTENDEES_COLLECTION
 import com.polysocial.model.user.FirestorePublicProfileRepository
 import com.polysocial.model.user.FirestoreUserProfileRepository
 import com.polysocial.model.user.USERS_COLLECTION
@@ -84,8 +82,7 @@ class FirestoreEventRepositoryEmulatorTest {
 
   private suspend fun signInStudent(): String = emulator.signInVerifiedUser(STUDENT_EMAIL).uid
 
-  private suspend fun seed(id: String, event: Event) =
-      emulator.createAsAdmin(EVENTS_COLLECTION, id, event.toFirestoreMap())
+  private suspend fun seed(id: String, event: Event) = emulator.seedEvent(id, event)
 
   /** The first result read from the server (not the cache), failing after [TIMEOUT_MS]. */
   private suspend fun firstServerResult(): PublicEventsResult =
@@ -547,11 +544,7 @@ class FirestoreEventRepositoryEmulatorTest {
   }
 
   private suspend fun seedRegistration(eventId: String, uid: String) =
-      emulator.createAsAdmin(
-          "$EVENTS_COLLECTION/$eventId/$ATTENDEES_COLLECTION",
-          uid,
-          mapOf("uid" to uid, "registeredAt" to NOW),
-      )
+      emulator.seedRegistration(eventId, uid, NOW)
 
   @Test
   fun updateEvent_addingRegisteredStudents_isAcceptedAndMakesThemOrganizersAndReaders() =
@@ -648,16 +641,11 @@ class FirestoreEventRepositoryEmulatorTest {
   /** Signs in [ASSOCIATION_EMAIL] with a profile a PolySocial admin has verified. */
   private suspend fun signInVerifiedAssociation(): String {
     val uid = emulator.signInVerifiedUser(ASSOCIATION_EMAIL).uid
-    emulator.createAsAdmin(
-        USERS_COLLECTION,
+    emulator.seedAssociationAccount(
         uid,
-        mapOf(
-            "uid" to uid,
-            "email" to ASSOCIATION_EMAIL,
-            "displayName" to "Test Association",
-            "accountType" to "association",
-            "isAssociationVerified" to true,
-        ),
+        verified = true,
+        email = ASSOCIATION_EMAIL,
+        displayName = "Test Association",
     )
     return uid
   }
@@ -806,18 +794,7 @@ class FirestoreEventRepositoryEmulatorTest {
             "allowedSections",
         )
 
-    fun publicEvent(startsIn: Duration) =
-        Event(
-            title = "Test event",
-            description = "A fictional event.",
-            category = EventCategory.STUDY,
-            location = Coordinates(46.5191, 6.5668),
-            startTime = NOW.plus(startsIn),
-            isPrivate = false,
-            createdBy = ORGANIZER_UID,
-            organizerIds = listOf(ORGANIZER_UID),
-            allowedUids = listOf(ORGANIZER_UID),
-        )
+    fun publicEvent(startsIn: Duration) = emulatorPublicEvent(ORGANIZER_UID, NOW.plus(startsIn))
 
     fun privateEvent(readerUid: String, startsIn: Duration) =
         publicEvent(startsIn).copy(isPrivate = true, allowedUids = listOf(ORGANIZER_UID, readerUid))
