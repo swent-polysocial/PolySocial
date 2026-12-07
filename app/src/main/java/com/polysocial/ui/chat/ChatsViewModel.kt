@@ -359,12 +359,7 @@ constructor(
       }
       launch {
         oneToOneChats.observeHiddenChats().collect { result ->
-          when (result) {
-            HiddenChatsResult.Loading -> return@collect
-            is HiddenChatsResult.Success -> markers = Read.Done(result)
-            HiddenChatsResult.NetworkError,
-            HiddenChatsResult.UnexpectedError -> markers = Read.Failed
-          }
+          markers = result.toRead() ?: return@collect
           show()
         }
       }
@@ -633,6 +628,15 @@ constructor(
 
     data object Failed : Read<Nothing>
   }
+
+  /** Where a read of delete-for-me markers stands after [this], or null while it is loading. */
+  private fun HiddenChatsResult.toRead(): Read<HiddenChatsResult.Success>? =
+      when (this) {
+        HiddenChatsResult.Loading -> null
+        is HiddenChatsResult.Success -> Read.Done(this)
+        HiddenChatsResult.NetworkError,
+        HiddenChatsResult.UnexpectedError -> Read.Failed
+      }
 
   companion object {
     /** How long the first list may take before the error state, as on the other tabs. */
