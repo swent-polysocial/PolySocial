@@ -5,13 +5,19 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (combined with #449's bio after rebase, #451).
 package com.polysocial.ui.profile
 
+import android.net.Uri
+import androidx.lifecycle.ViewModelStore
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.user.AccountType
 import com.polysocial.model.user.EnsurePublicProfileResult
+import com.polysocial.model.user.FakeCameraPhotoFile
+import com.polysocial.model.user.FakeProfilePhotoPreparer
+import com.polysocial.model.user.FakeProfilePhotoRepository
 import com.polysocial.model.user.FakeUserProfileRepository
 import com.polysocial.model.user.FakeUsernameRepository
 import com.polysocial.model.user.MAX_PROFILE_BIO_LENGTH
+import com.polysocial.model.user.PrepareProfilePhotoResult
 import com.polysocial.model.user.ProfileResult
 import com.polysocial.model.user.SetUsernameResult
 import com.polysocial.model.user.UpdateProfileResult
@@ -19,8 +25,10 @@ import com.polysocial.model.user.UserProfile
 import com.polysocial.model.user.UserProfileRepository
 import com.polysocial.model.user.UsernameError
 import com.polysocial.utils.MainDispatcherRule
+import io.mockk.mockk
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -50,9 +58,13 @@ class EditProfileViewModelTest {
   private val profiles = FakeUserProfileRepository(ProfileResult.Found(profile))
 
   private val names = FakeUsernameRepository(profile.uid)
+  private val photos = FakeProfilePhotoRepository(profile.uid)
+  private val preparer = FakeProfilePhotoPreparer()
+  private val taken = mockk<Uri>()
+  private val camera = FakeCameraPhotoFile(taken)
 
   private fun viewModel(repository: UserProfileRepository = profiles) =
-      EditProfileViewModel(auth, repository, names).also { settle() }
+      EditProfileViewModel(auth, repository, names, photos, preparer, camera).also { settle() }
 
   private fun settle() = mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle()
 
@@ -495,5 +507,111 @@ class EditProfileViewModelTest {
 
     assertTrue(profiles.updatedProfiles.isEmpty())
     assertEquals(EditProfileState.Failure.UNEXPECTED, vm.form().failure)
+  }
+
+  // -- A photo that arrives before the profile has loaded (#453) --
+
+  private val picked = mockk<Uri>()
+  private val jpeg = byteArrayOf(1, 2, 3)
+
+  /**
+   * Android closed the app while the camera app or the photo picker was open: the screen opened
+   * again reads the profile, and the photo arrives before that read answers (and before its
+   * timeout, which [settle] would reach).
+   */
+  private fun restartedWhileLoading(): Pair<EditProfileViewModel, CompletableDeferred<Unit>> {
+    val read = CompletableDeferred<Unit>()
+    profiles.gate = read
+    val vm = EditProfileViewModel(auth, profiles, names, photos, preparer, camera)
+    runCurrent()
+    return vm to read
+  }
+
+  private fun runCurrent() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
+
+  private fun clear(vm: EditProfileViewModel) =
+      ViewModelStore().apply {
+        put("edit_profile", vm)
+        clear()
+      }
+
+  @Test
+  fun aPhotoTakenBeforeTheFormLoads_isSavedOnceItHas() {
+    val (vm, read) = restartedWhileLoading()
+    preparer.results[taken] = PrepareProfilePhotoResult.Prepared(jpeg)
+
+    vm.photoTaken(taken, saved = true)
+    runCurrent()
+    assertEquals(EditProfileState.Loading, vm.uiState.value)
+    assertEquals(0, camera.deletes)
+    read.complete(Unit)
+    settle()
+
+    assertEquals(listOf(taken), preparer.prepared)
+    assertArrayEquals(jpeg, photos.photos[profile.uid])
+    assertEquals(1, camera.deletes)
+  }
+
+  @Test
+  fun aPhotoPickedBeforeTheFormLoads_isSavedOnceItHas() {
+    val (vm, read) = restartedWhileLoading()
+    preparer.results[picked] = PrepareProfilePhotoResult.Prepared(jpeg)
+
+    vm.photoPicked(picked)
+    read.complete(Unit)
+    settle()
+
+    assertEquals(listOf(picked), preparer.prepared)
+    assertArrayEquals(jpeg, photos.photos[profile.uid])
+  }
+
+  @Test
+  fun aPhotoPickedAfterOneWasTaken_replacesIt_andTheCameraFileIsDeleted() {
+    val (vm, read) = restartedWhileLoading()
+    preparer.results[picked] = PrepareProfilePhotoResult.Prepared(jpeg)
+
+    vm.photoTaken(taken, saved = true)
+    vm.photoPicked(picked)
+    assertEquals(1, camera.deletes)
+    read.complete(Unit)
+    settle()
+
+    assertEquals(listOf(picked), preparer.prepared)
+    assertArrayEquals(jpeg, photos.photos[profile.uid])
+  }
+
+  @Test
+  fun aPhotoWaitingForAProfileThatCouldNotLoad_isSavedAfterRetry() {
+    profiles.getProfileResult = ProfileResult.NotFound
+    val vm = viewModel()
+    preparer.results[picked] = PrepareProfilePhotoResult.Prepared(jpeg)
+
+    vm.photoPicked(picked)
+    settle()
+    assertEquals(EditProfileState.CouldNotLoad, vm.uiState.value)
+    assertTrue(preparer.prepared.isEmpty())
+    profiles.getProfileResult = ProfileResult.Found(profile)
+    vm.retry()
+    settle()
+
+    assertEquals(listOf(picked), preparer.prepared)
+    assertArrayEquals(jpeg, photos.photos[profile.uid])
+  }
+
+  @Test
+  fun aTakenPhotoStillWaiting_isDeletedWhenTheScreenCloses_andAPickedOneLeavesTheCameraFile() {
+    profiles.getProfileResult = ProfileResult.NotFound
+    val waiting = viewModel()
+    waiting.photoTaken(taken, saved = true)
+    assertEquals(0, camera.deletes)
+
+    clear(waiting)
+    assertEquals(1, camera.deletes)
+
+    val picking = viewModel()
+    picking.photoPicked(picked)
+    clear(picking)
+    assertEquals(1, camera.deletes)
+    assertTrue(preparer.prepared.isEmpty())
   }
 }

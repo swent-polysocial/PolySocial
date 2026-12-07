@@ -5,15 +5,22 @@
 // path writes, #451 review).
 package com.polysocial.ui.profile
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.polysocial.model.auth.AuthRepository
 import com.polysocial.model.user.AccountType
+import com.polysocial.model.user.CameraPhotoFile
 import com.polysocial.model.user.EnsurePublicProfileResult
 import com.polysocial.model.user.INTERESTS
 import com.polysocial.model.user.MAX_PROFILE_BIO_LENGTH
+import com.polysocial.model.user.PrepareProfilePhotoResult
+import com.polysocial.model.user.ProfilePhotoPreparer
+import com.polysocial.model.user.ProfilePhotoRepository
 import com.polysocial.model.user.ProfileResult
+import com.polysocial.model.user.RemoveProfilePhotoResult
 import com.polysocial.model.user.SECTIONS
+import com.polysocial.model.user.SetProfilePhotoResult
 import com.polysocial.model.user.SetUsernameResult
 import com.polysocial.model.user.UpdateProfileResult
 import com.polysocial.model.user.UserProfile
@@ -23,9 +30,12 @@ import com.polysocial.model.user.UsernameRepository
 import com.polysocial.model.user.YEARS
 import com.polysocial.model.user.normalizeUsername
 import com.polysocial.model.user.usernameError
+import com.polysocial.ui.common.ShownPhoto
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -51,9 +61,11 @@ sealed interface EditProfileState {
       val saving: Boolean = false,
       val failure: Failure? = null,
       val saved: Boolean = false,
+      val photo: EditPhotoState = EditPhotoState(hasPhoto = original.photoUpdatedAt != null),
   ) : EditProfileState {
+    /** While the form or the photo (#453) saves, nothing else can change, and Back waits. */
     val locked
-      get() = saving || saved
+      get() = saving || saved || photo.busy != null
 
     val valid
       get() = section in SECTIONS && year in YEARS && usernameProblem == null
@@ -98,6 +110,15 @@ sealed interface EditProfileState {
  * writes the private and public copies together. Each visit is scoped to its navigation entry; a
  * different account can never save the previous account's form. Missing or failed reads offer Retry
  * and Back, and a failed write retains the form for an explicit retry.
+ *
+ * The optional photo (#453) is saved on its own, as soon as it is picked or taken, and removed at
+ * once: [photoPicked] and [photoTaken] prepare it ([ProfilePhotoPreparer]) and upload it through
+ * [ProfilePhotoRepository], which refuses offline without queuing. A failed upload or removal keeps
+ * what Try again ([retryPhoto]) needs, the prepared photo included, so nothing is picked or
+ * prepared twice. The camera's own file ([CameraPhotoFile]) is deleted once it is prepared. A photo
+ * that arrives before the profile has loaded waits for it, the latest one only: Android may close
+ * the app while the camera app or the picker is open, and the screen it opens again gets the photo
+ * while it reads the profile.
  */
 @HiltViewModel
 class EditProfileViewModel
@@ -106,10 +127,27 @@ constructor(
     private val auth: AuthRepository,
     private val profiles: UserProfileRepository,
     private val usernames: UsernameRepository,
+    private val photos: ProfilePhotoRepository,
+    private val preparer: ProfilePhotoPreparer,
+    private val camera: CameraPhotoFile,
 ) : ViewModel() {
   private val uid = auth.currentUser()?.uid
   private val state = MutableStateFlow<EditProfileState>(EditProfileState.Loading)
   val uiState = state.asStateFlow()
+
+  // Kept apart from the form, which a save writes back whole, so a read answering meanwhile stays.
+  private val shownPhoto = MutableStateFlow<ShownPhoto?>(null)
+
+  /** The photo the avatar shows (#453), or null for the initials. */
+  val photo = shownPhoto.asStateFlow()
+  private var photoRead: Job? = null
+
+  /**
+   * A photo picked or taken while the form wasn't loaded, used once it is; [taken] by the camera.
+   */
+  private class PendingPhoto(val uri: Uri, val taken: Boolean)
+
+  private var pending: PendingPhoto? = null
 
   init {
     load()
@@ -251,7 +289,185 @@ constructor(
           )
               EditProfileState.Editing(profile)
           else EditProfileState.CouldNotLoad
+      if (state.value !is EditProfileState.Editing) return@launch
+      profile?.let(::readPhoto)
+      pending?.let {
+        pending = null
+        usePhoto(it.uri, it.taken)
+      }
     }
+  }
+
+  /**
+   * Shows [profile]'s current photo once read; until then, or if it can't be read, the initials. A
+   * photo saved or removed meanwhile cancels the read.
+   */
+  private fun readPhoto(profile: UserProfile) {
+    val updatedAt = profile.photoUpdatedAt ?: return
+    photoRead = viewModelScope.launch {
+      val read = photos.readPhoto(profile.uid, updatedAt).toShownPhoto()
+      ensureActive()
+      shownPhoto.value = read
+    }
+  }
+
+  /** A photo picked in the gallery, or null when the picker closed without one. */
+  fun photoPicked(uri: Uri?) {
+    if (uri != null) usePhoto(uri, taken = false)
+  }
+
+  /**
+   * Where the camera app saves a new photo: a [CameraPhotoFile] URI, or null when the form can't
+   * change or there is no file to give (then the row says the camera couldn't open).
+   */
+  fun cameraTarget(): Uri? {
+    if (photoForm() == null) return null
+    return camera.create() ?: null.also { photoProblem(EditPhotoState.Problem.CAMERA_UNAVAILABLE) }
+  }
+
+  /** The camera app closed: [saved] when it saved a photo to [uri], from [cameraTarget]. */
+  fun photoTaken(uri: Uri, saved: Boolean) {
+    if (saved) usePhoto(uri, taken = true) else camera.delete()
+  }
+
+  /** The student refused the camera permission: Open settings is the way to allow it. */
+  fun cameraDenied() = photoProblem(EditPhotoState.Problem.CAMERA_DENIED)
+
+  /** The camera permission is granted now, for example in Settings: its problem is gone. */
+  fun cameraAllowed() = updatePhoto {
+    if (it.problem == EditPhotoState.Problem.CAMERA_DENIED) it.copy(problem = null) else it
+  }
+
+  /** No camera app could open: its file is deleted, and the gallery is the way out. */
+  fun cameraUnavailable() {
+    camera.delete()
+    photoProblem(EditPhotoState.Problem.CAMERA_UNAVAILABLE)
+  }
+
+  /** No app could open the gallery: taking a photo is the way out. */
+  fun galleryUnavailable() = photoProblem(EditPhotoState.Problem.GALLERY_UNAVAILABLE)
+
+  /** Removes the profile's photo, at once; offline or failed, Try again removes it again. */
+  fun removePhoto() {
+    val form = photoForm() ?: return
+    if (form.photo.hasPhoto)
+        runPhoto(EditPhotoState.Busy.REMOVING, EditPhotoState.Retry.Remove) { remove() }
+  }
+
+  /** Tries the failed upload or removal again, with the same prepared photo. */
+  fun retryPhoto() {
+    val form = photoForm() ?: return
+    when (val retry = form.photo.retry) {
+      is EditPhotoState.Retry.Upload ->
+          runPhoto(EditPhotoState.Busy.SAVING, retry) { upload(retry.jpeg) }
+      EditPhotoState.Retry.Remove -> runPhoto(EditPhotoState.Busy.REMOVING, retry) { remove() }
+      null -> Unit
+    }
+  }
+
+  /**
+   * Prepares the photo at [uri], then uploads it; a [taken] photo's file is deleted after. Before
+   * the form has loaded (or after it couldn't), the photo waits for it instead, replacing any photo
+   * already waiting; while the form saves, it is dropped.
+   */
+  private fun usePhoto(uri: Uri, taken: Boolean) {
+    val form = state.value
+    if (form !is EditProfileState.Editing) {
+      // The camera's file is the same for every photo taken, so only a picked photo replaces it.
+      if (pending?.taken == true && !taken) camera.delete()
+      pending = PendingPhoto(uri, taken)
+      return
+    }
+    if (form.locked) {
+      if (taken) camera.delete()
+      return
+    }
+    runPhoto(EditPhotoState.Busy.SAVING, retry = null) {
+      val prepared =
+          try {
+            preparer.prepare(uri)
+          } finally {
+            if (taken) camera.delete()
+          }
+      if (prepared is PrepareProfilePhotoResult.Prepared) upload(prepared.jpeg)
+      else withProblem(EditPhotoState.Problem.INVALID_IMAGE)
+    }
+  }
+
+  private suspend fun upload(jpeg: ByteArray): (EditPhotoState) -> EditPhotoState {
+    val retry = EditPhotoState.Retry.Upload(jpeg)
+    if (!sameAccount()) return withProblem(EditPhotoState.Problem.FAILED, retry)
+    return when (photos.setPhoto(jpeg)) {
+      SetProfilePhotoResult.Saved -> settled(ShownPhoto(jpeg))
+      SetProfilePhotoResult.Invalid -> withProblem(EditPhotoState.Problem.INVALID_IMAGE)
+      SetProfilePhotoResult.NetworkError -> withProblem(EditPhotoState.Problem.OFFLINE, retry)
+      SetProfilePhotoResult.UnexpectedError -> withProblem(EditPhotoState.Problem.FAILED, retry)
+    }
+  }
+
+  private suspend fun remove(): (EditPhotoState) -> EditPhotoState {
+    val retry = EditPhotoState.Retry.Remove
+    if (!sameAccount()) return withProblem(EditPhotoState.Problem.FAILED, retry)
+    return when (photos.removePhoto()) {
+      RemoveProfilePhotoResult.Removed -> settled(null)
+      RemoveProfilePhotoResult.NetworkError -> withProblem(EditPhotoState.Problem.OFFLINE, retry)
+      RemoveProfilePhotoResult.UnexpectedError -> withProblem(EditPhotoState.Problem.FAILED, retry)
+    }
+  }
+
+  /**
+   * Shows [photo], just saved (null: just removed), instead of the one being read, and clears any
+   * earlier problem.
+   */
+  private fun settled(photo: ShownPhoto?): (EditPhotoState) -> EditPhotoState {
+    photoRead?.cancel()
+    shownPhoto.value = photo
+    return { EditPhotoState(hasPhoto = photo != null) }
+  }
+
+  /** Shows [problem], with Try again doing [retry] when there is one. */
+  private fun withProblem(problem: EditPhotoState.Problem, retry: EditPhotoState.Retry? = null) =
+      { photo: EditPhotoState ->
+        photo.copy(problem = problem, retry = retry)
+      }
+
+  /**
+   * Shows [busy] while [work] runs, then applies what it returns to the photo's state, not busy any
+   * more. An unexpected exception is [EditPhotoState.Problem.FAILED], with [retry] when there is
+   * one; a cancelled one leaves the photo as it was.
+   */
+  private fun runPhoto(
+      busy: EditPhotoState.Busy,
+      retry: EditPhotoState.Retry?,
+      work: suspend () -> (EditPhotoState) -> EditPhotoState,
+  ) {
+    updatePhoto { it.copy(busy = busy, problem = null, retry = null) }
+    viewModelScope.launch {
+      val change =
+          try {
+            work()
+          } catch (cancelled: CancellationException) {
+            updatePhoto { it.copy(busy = null) }
+            throw cancelled
+          } catch (_: Exception) {
+            withProblem(EditPhotoState.Problem.FAILED, retry)
+          }
+      updatePhoto { change(it).copy(busy = null) }
+    }
+  }
+
+  /** A photo taken but never used, as when Back left a profile that couldn't load: deleted. */
+  override fun onCleared() {
+    if (pending?.taken == true) camera.delete()
+  }
+
+  /** The form, when its photo may change: loaded and not saving anything. */
+  private fun photoForm() = (state.value as? EditProfileState.Editing)?.takeIf { !it.locked }
+
+  private fun photoProblem(problem: EditPhotoState.Problem) = updatePhoto(withProblem(problem))
+
+  private fun updatePhoto(change: (EditPhotoState) -> EditPhotoState) = state.update {
+    if (it is EditProfileState.Editing) it.copy(photo = change(it.photo)) else it
   }
 
   private fun edit(change: (EditProfileState.Editing) -> EditProfileState.Editing) = state.update {
