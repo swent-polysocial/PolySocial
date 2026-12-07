@@ -8,6 +8,8 @@
 // Contributors: OpenAI Codex (scoped the chat fake to this Hilt test, #238).
 // Contributors: Claude (Opus 5.5, Anthropic) typed through typeText and replaceText, which close
 // the keyboard before the next tap, and checked the activity kept from before Back, #427.
+// Contributors: Claude (Opus 5.5, Anthropic) (bound the album's fake, #426); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.auth
 
 import android.graphics.Bitmap
@@ -37,6 +39,9 @@ import com.polysocial.model.firebase.*
 import com.polysocial.model.network.FakeNetworkMonitor
 import com.polysocial.model.network.NetworkModule
 import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.photo.FakePhotoRepository
+import com.polysocial.model.photo.PhotoModule
+import com.polysocial.model.photo.PhotoRepository
 import com.polysocial.model.user.*
 import com.polysocial.replaceText
 import com.polysocial.resources.C
@@ -62,6 +67,7 @@ import org.junit.runner.RunWith
     EventModule::class,
     FirebaseModule::class,
     CheckInModule::class,
+    PhotoModule::class,
     MessageModule::class,
     OneToOneChatModule::class,
     NetworkModule::class,
@@ -76,6 +82,7 @@ class AssociationOnboardingDeviceTest {
   private val writes = mutableListOf<String>()
   private var clears = 0
   @BindValue @JvmField val checkIns: CheckInRepository = FakeCheckInRepository()
+  @BindValue @JvmField val photos: PhotoRepository = FakePhotoRepository()
 
   @BindValue @JvmField val messages: MessageRepository = FakeMessageRepository()
   @BindValue @JvmField val oneToOneChats: OneToOneChatRepository = FakeOneToOneChatRepository()

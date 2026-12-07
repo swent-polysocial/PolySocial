@@ -5,6 +5,8 @@
 // Contributors: OpenAI Codex (scoped the chat fake to this Hilt test, #238).
 // Contributors: Claude Opus 5.5 (test WorkManager initialization, needed once ProfileViewModel
 // depends on ReminderScheduler for real DI, #123's second PR review).
+// Contributors: Claude (Opus 5.5, Anthropic) (bound the album's fake, #426); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.auth
 
 import androidx.compose.ui.test.*
@@ -29,6 +31,9 @@ import com.polysocial.model.checkin.CheckInRepository
 import com.polysocial.model.checkin.FakeCheckInRepository
 import com.polysocial.model.event.*
 import com.polysocial.model.firebase.*
+import com.polysocial.model.photo.FakePhotoRepository
+import com.polysocial.model.photo.PhotoModule
+import com.polysocial.model.photo.PhotoRepository
 import com.polysocial.model.user.*
 import com.polysocial.resources.C
 import com.polysocial.ui.association.*
@@ -52,6 +57,7 @@ import org.robolectric.annotation.Config
     EventModule::class,
     FirebaseModule::class,
     CheckInModule::class,
+    PhotoModule::class,
     MessageModule::class,
     OneToOneChatModule::class,
 )
@@ -66,6 +72,7 @@ class AssociationOnboardingInjectionTest {
   private val writes = mutableListOf<String>()
   private var clears = 0
   @BindValue @JvmField val checkIns: CheckInRepository = FakeCheckInRepository()
+  @BindValue @JvmField val photos: PhotoRepository = FakePhotoRepository()
 
   @BindValue @JvmField val messages: MessageRepository = FakeMessageRepository()
   @BindValue @JvmField val oneToOneChats: OneToOneChatRepository = FakeOneToOneChatRepository()
