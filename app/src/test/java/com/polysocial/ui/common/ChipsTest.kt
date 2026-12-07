@@ -1,3 +1,5 @@
+// Contributors: Konstantinos Perdikeas (proposed and tested the custom fill regression, #302).
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; adapted the custom fill regression, #302).
 // Contributors: Claude (the shared chip surface and interest labels, written test-first, after
 // review, #230).
 package com.polysocial.ui.common
@@ -68,6 +70,33 @@ class ChipsTest {
       // The left edge's middle: Ink for a selected chip, the 1 dp Border outline otherwise.
       val edge = image[1, middle]
       assertTrue("$tag's edge is wrong", edge.isCloseTo(if (tag == "on") Ink else Border))
+    }
+  }
+
+  @Test
+  @Config(qualifiers = "xhdpi")
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun aCustomOffFillAppliesOnlyWhenTheChipIsOff() {
+    val offFill = Color(0xFF3366CC)
+    rule.setContent {
+      Row(Modifier.padding(4.dp)) {
+        for (selected in listOf(true, false)) {
+          Box(
+              Modifier.padding(4.dp)
+                  .size(80.dp, 40.dp)
+                  .choiceChipSurface(selected, RoundedCornerShape(20.dp), offFill)
+                  .testTag(if (selected) "on" else "off")
+          )
+        }
+      }
+    }
+
+    for ((tag, fill) in listOf("on" to Ink, "off" to offFill)) {
+      val image = rule.onNodeWithTag(tag).captureToImage().toPixelMap()
+      assertTrue(
+          "$tag isn't filled with its colour",
+          image[image.width / 2, image.height / 2].isCloseTo(fill),
+      )
     }
   }
 
