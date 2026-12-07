@@ -84,6 +84,8 @@ test("a deleted photo without a valid upload ID deletes nothing and warns, witho
     { uploaderId: "u1", uploadId: "" },
     { uploaderId: "u1", uploadId: OLD_UPLOAD.slice(1) },
     { uploaderId: "u1", uploadId: `../${OLD_UPLOAD.slice(3)}` },
+    { uploaderId: "u1", uploadId: `${OLD_UPLOAD}x` },
+    { uploaderId: "u1", uploadId: [OLD_UPLOAD] },
   ]) {
     const stored = albumFiles("e1", "u1_0", NEW_UPLOAD);
     const calls = [];
