@@ -13,8 +13,9 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Assert.assertTrue
 
-// Images drawn on the device for the photo preparers' tests, the album's (#424) and the profile
-// photo's (#453): no real photo.
+// Images drawn for the photo tests, no real photo: on the device for the photo preparers' tests,
+// the album's (#424) and the profile photo's (#453), and in the JVM tests of the profile photo's
+// screens (#453), which need Robolectric's native graphics (`@GraphicsMode(NATIVE)`).
 
 /**
  * Files written to [context]'s cache as the photo picker would give them; [deleteAll] removes them
