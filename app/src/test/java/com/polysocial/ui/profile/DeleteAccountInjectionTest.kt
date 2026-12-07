@@ -86,11 +86,14 @@ import com.polysocial.model.registration.FakeRegistrationRepository
 import com.polysocial.model.registration.RegistrationModule
 import com.polysocial.model.registration.RegistrationRepository
 import com.polysocial.model.user.FakeProfileFriendsRepository
+import com.polysocial.model.user.FakeProfilePhotoRepository
 import com.polysocial.model.user.FakePublicProfileRepository
 import com.polysocial.model.user.FakeUserProfileRepository
 import com.polysocial.model.user.FakeUsernameRepository
 import com.polysocial.model.user.ProfileFriendsModule
 import com.polysocial.model.user.ProfileFriendsRepository
+import com.polysocial.model.user.ProfilePhotoModule
+import com.polysocial.model.user.ProfilePhotoRepository
 import com.polysocial.model.user.ProfileResult
 import com.polysocial.model.user.PublicProfileModule
 import com.polysocial.model.user.PublicProfileRepository
@@ -128,6 +131,7 @@ import org.robolectric.annotation.Config
     AuthModule::class,
     CheckInModule::class,
     PhotoModule::class,
+    ProfilePhotoModule::class,
     EventModule::class,
     FirebaseModule::class,
     MessageModule::class,
@@ -171,6 +175,7 @@ class DeleteAccountInjectionTest {
   @BindValue @JvmField val usernames: UsernameRepository = FakeUsernameRepository()
   @BindValue @JvmField val checkIns: CheckInRepository = FakeCheckInRepository()
   @BindValue @JvmField val photos: PhotoRepository = FakePhotoRepository()
+  @BindValue @JvmField val profilePhotos: ProfilePhotoRepository = FakeProfilePhotoRepository()
   @BindValue @JvmField val associations: AssociationRepository = FakeAssociationRepository()
   @BindValue @JvmField val network: NetworkMonitor = snapshotNetworkMonitor { true }
   @BindValue

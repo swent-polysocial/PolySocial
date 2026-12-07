@@ -4,8 +4,10 @@ package com.polysocial.ui.profile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.polysocial.model.auth.AuthRepository
+import com.polysocial.model.user.ProfilePhotoRepository
 import com.polysocial.model.user.PublicProfileRepository
 import com.polysocial.model.user.getPublicProfileWithCache
+import com.polysocial.ui.common.ShownPhoto
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
@@ -22,16 +24,24 @@ import kotlinx.coroutines.launch
  * saying the account can't be found (#291).
  *
  * The screen calls [refresh] each time it comes back to the foreground, so a profile just saved in
- * Edit profile shows at once; the content on screen stays until the new read answers.
+ * Edit profile shows at once; the content on screen stays until the new read answers. [photo] is
+ * the profile's photo (#453), read once its version is known.
  */
 @HiltViewModel
 class MyProfileViewModel
 @Inject
-constructor(private val auth: AuthRepository, private val profiles: PublicProfileRepository) :
-    ViewModel() {
+constructor(
+    private val auth: AuthRepository,
+    private val profiles: PublicProfileRepository,
+    photos: ProfilePhotoRepository,
+) : ViewModel() {
   private val state = MutableStateFlow<StudentProfileUiState>(StudentProfileUiState.Loading)
   val uiState: StateFlow<StudentProfileUiState> = state.asStateFlow()
   private var read: Job? = null
+  private val photoLoader = ProfilePhotoLoader(photos, viewModelScope)
+
+  /** The profile's photo, or null for the initials. */
+  val photo: StateFlow<ShownPhoto?> = photoLoader.photo
 
   /** Reads the profile again; a profile already shown stays until the answer arrives. */
   fun refresh() {
@@ -43,6 +53,7 @@ constructor(private val auth: AuthRepository, private val profiles: PublicProfil
     read?.cancel()
     read = viewModelScope.launch {
       state.value = profiles.getPublicProfileWithCache(uid, PROFILE_READ_TIMEOUT_MILLIS).toUiState()
+      (state.value as? StudentProfileUiState.Found)?.let { photoLoader.show(it.profile) }
     }
   }
 

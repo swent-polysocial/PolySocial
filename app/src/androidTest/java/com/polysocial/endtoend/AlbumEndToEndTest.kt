@@ -88,11 +88,14 @@ import com.polysocial.model.reminder.ReminderModule
 import com.polysocial.model.reminder.ReminderScheduler
 import com.polysocial.model.time.ClockModule
 import com.polysocial.model.user.FakeProfileFriendsRepository
+import com.polysocial.model.user.FakeProfilePhotoRepository
 import com.polysocial.model.user.FakePublicProfileRepository
 import com.polysocial.model.user.FakeUserProfileRepository
 import com.polysocial.model.user.FakeUsernameRepository
 import com.polysocial.model.user.ProfileFriendsModule
 import com.polysocial.model.user.ProfileFriendsRepository
+import com.polysocial.model.user.ProfilePhotoModule
+import com.polysocial.model.user.ProfilePhotoRepository
 import com.polysocial.model.user.ProfileResult
 import com.polysocial.model.user.PublicProfile
 import com.polysocial.model.user.PublicProfileModule
@@ -147,6 +150,7 @@ import org.junit.runner.RunWith
     UserProfileModule::class,
     PublicProfileModule::class,
     ProfileFriendsModule::class,
+    ProfilePhotoModule::class,
     UsernameModule::class,
     RegistrationModule::class,
     FriendModule::class,
@@ -192,6 +196,7 @@ class AlbumEndToEndTest {
   val publicProfiles: PublicProfileRepository =
       FakePublicProfileRepository(mutableMapOf(UID to PublicProfile(UID, NAME, "IN", "BA3")))
   @BindValue @JvmField val profileFriends: ProfileFriendsRepository = FakeProfileFriendsRepository()
+  @BindValue @JvmField val profilePhotos: ProfilePhotoRepository = FakeProfilePhotoRepository()
   @BindValue @JvmField val associations: AssociationRepository = FakeAssociationRepository()
   @BindValue @JvmField val clock: Clock = Clock.fixed(NOW, ZURICH)
   @BindValue @JvmField val verificationClock = VerificationClock { NOW.toEpochMilli() }

@@ -22,6 +22,7 @@ import com.polysocial.model.friend.SendFriendRequestResult
 import com.polysocial.model.friend.testFriendship
 import com.polysocial.model.network.FakeNetworkMonitor
 import com.polysocial.model.user.FakeProfileFriendsRepository
+import com.polysocial.model.user.FakeProfilePhotoRepository
 import com.polysocial.model.user.FakePublicProfileRepository
 import com.polysocial.model.user.ProfileFriendsResult
 import com.polysocial.model.user.ProfileVisibility
@@ -43,6 +44,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -62,6 +64,7 @@ class StudentProfileViewModelTest {
 
   private val network = FakeNetworkMonitor()
   private val friendLists = FakeProfileFriendsRepository()
+  private val photos = FakeProfilePhotoRepository("alice")
 
   private fun viewModel(
       uid: String? = "lea",
@@ -77,6 +80,7 @@ class StudentProfileViewModelTest {
           friendRepository,
           friendLists,
           network,
+          photos,
       )
 
   @Test
@@ -605,4 +609,30 @@ class StudentProfileViewModelTest {
 
   private fun pending(requestedBy: String) =
       testFriendship("alice", "lea", requestedBy, createdAt = Instant.parse("2026-11-25T17:00:00Z"))
+
+  @Test
+  fun theStudentsPhoto_isReadAtTheVersionTheirProfileNames() =
+      runTest(main.dispatcher) {
+        val at = Instant.parse("2026-12-07T09:00:00Z")
+        profiles.profiles["lea"] = lea.copy(photoUpdatedAt = at)
+        photos.photos["lea"] = byteArrayOf(3)
+
+        val vm = viewModel()
+        assertNull(vm.photo.value)
+        runCurrent()
+
+        assertArrayEquals(byteArrayOf(3), vm.photo.value?.jpeg)
+        assertEquals(listOf("lea" to at), photos.reads)
+      }
+
+  @Test
+  fun aStudentWithoutAPhoto_showsTheInitials_withoutReadingOne() =
+      runTest(main.dispatcher) {
+        val vm = viewModel()
+        runCurrent()
+
+        assertEquals(StudentProfileUiState.Found(lea), vm.uiState.value)
+        assertNull(vm.photo.value)
+        assertEquals(emptyList<Pair<String, Instant>>(), photos.reads)
+      }
 }

@@ -29,6 +29,7 @@ import com.polysocial.model.user.PublicProfile
 import com.polysocial.resources.C
 import com.polysocial.ui.common.ErrorState
 import com.polysocial.ui.common.LoadingState
+import com.polysocial.ui.common.ShownPhoto
 import com.polysocial.ui.common.StudentProfileCard
 import com.polysocial.ui.common.SubpageHeader
 import com.polysocial.ui.friend.FriendCard
@@ -41,6 +42,7 @@ fun StudentProfileRoute(onBack: () -> Unit, viewModel: StudentProfileViewModel =
   val state by viewModel.uiState.collectAsStateWithLifecycle()
   val friendCard by viewModel.friendCard.collectAsStateWithLifecycle()
   val friends by viewModel.profileFriends.collectAsStateWithLifecycle()
+  val photo by viewModel.photo.collectAsStateWithLifecycle()
   StudentProfileScreen(
       state,
       onBack,
@@ -49,6 +51,7 @@ fun StudentProfileRoute(onBack: () -> Unit, viewModel: StudentProfileViewModel =
       viewModel::onFriendButton,
       friends,
       viewModel::retryProfileFriends,
+      photo,
   )
 }
 
@@ -57,7 +60,8 @@ fun StudentProfileRoute(onBack: () -> Unit, viewModel: StudentProfileViewModel =
  * [StudentProfileCard], or the app's shared loading and couldn't-load states. A student who isn't
  * on PolySocial any more gets no Retry, since reading again can't bring them back. Under another
  * student's profile, [friendCard]'s note and button (#478, Figma #493), as on the scanned card;
- * [onFriendButton] is its tap.
+ * [onFriendButton] is its tap. [photo] is the student's profile photo (#453), or null for the
+ * initials.
  */
 @Composable
 fun StudentProfileScreen(
@@ -68,6 +72,7 @@ fun StudentProfileScreen(
     onFriendButton: () -> Unit = {},
     friends: ProfileFriendsUiState? = null,
     onFriendsRetry: () -> Unit = {},
+    photo: ShownPhoto? = null,
 ) {
   Column(Modifier.fillMaxSize().background(Bg).testTag(C.Tag.student_profile_screen)) {
     SubpageHeader(R.string.student_profile_title, C.Tag.student_profile_back, onBack)
@@ -75,6 +80,7 @@ fun StudentProfileScreen(
       StudentProfileBody(
           state,
           onRetry,
+          photo = photo,
           content = { profile ->
             friends?.let { ProfileFriendsSection(it, profile.displayName, onFriendsRetry) }
           },
@@ -86,14 +92,15 @@ fun StudentProfileScreen(
 
 /**
  * What a profile screen shows for [state]: the shared loading and couldn't-load states and the
- * [StudentProfileCard], with [action] under it when there is one (#478). [notFound] is what a
- * missing public profile shows: by default the "Can't find this student" state, which My profile
- * (#495) replaces, since it is the student's own.
+ * [StudentProfileCard], with [action] under it when there is one (#478) and [photo] in its avatar
+ * (#453). [notFound] is what a missing public profile shows: by default the "Can't find this
+ * student" state, which My profile (#495) replaces, since it is the student's own.
  */
 @Composable
 internal fun StudentProfileBody(
     state: StudentProfileUiState,
     onRetry: () -> Unit,
+    photo: ShownPhoto? = null,
     action: (@Composable () -> Unit)? = null,
     content: @Composable (PublicProfile) -> Unit = {},
     notFound: @Composable () -> Unit = {
@@ -120,7 +127,7 @@ internal fun StudentProfileBody(
                   .verticalScroll(rememberScrollState())
                   .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 24.dp)
           ) {
-            StudentProfileCard(state.profile)
+            StudentProfileCard(state.profile, photo = photo)
             content(state.profile)
           }
           action?.invoke()

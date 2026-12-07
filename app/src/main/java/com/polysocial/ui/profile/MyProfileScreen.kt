@@ -21,6 +21,7 @@ import com.polysocial.R
 import com.polysocial.resources.C
 import com.polysocial.ui.common.ErrorState
 import com.polysocial.ui.common.PrimaryButton
+import com.polysocial.ui.common.ShownPhoto
 import com.polysocial.ui.common.SubpageHeader
 import com.polysocial.ui.theme.Bg
 
@@ -32,18 +33,20 @@ fun MyProfileRoute(
     viewModel: MyProfileViewModel = hiltViewModel(),
 ) {
   val state by viewModel.uiState.collectAsStateWithLifecycle()
+  val photo by viewModel.photo.collectAsStateWithLifecycle()
   // Reads on opening and again when Edit profile returns, so a saved change shows at once.
   LifecycleResumeEffect(viewModel) {
     viewModel.refresh()
     onPauseOrDispose {}
   }
-  MyProfileScreen(state, onBack, onEdit, viewModel::retry)
+  MyProfileScreen(state, onBack, onEdit, viewModel::retry, photo)
 }
 
 /**
  * The student's profile as others see it: the shared [StudentProfileBody] under the group's Back
  * header, with an Edit profile button once there is something to show or to create. A missing
- * public profile says so in the student's own words, not that the account can't be found.
+ * public profile says so in the student's own words, not that the account can't be found. [photo]
+ * is the profile photo (#453), or null for the initials.
  */
 @Composable
 fun MyProfileScreen(
@@ -51,6 +54,7 @@ fun MyProfileScreen(
     onBack: () -> Unit,
     onEdit: () -> Unit,
     onRetry: () -> Unit,
+    photo: ShownPhoto? = null,
 ) {
   Column(Modifier.fillMaxSize().background(Bg).testTag(C.Tag.my_profile_screen)) {
     SubpageHeader(R.string.my_profile_title, C.Tag.my_profile_back, onBack)
@@ -58,6 +62,7 @@ fun MyProfileScreen(
       StudentProfileBody(
           state,
           onRetry,
+          photo = photo,
           notFound = {
             ErrorState(
                 title = stringResource(R.string.my_profile_not_ready_title),
