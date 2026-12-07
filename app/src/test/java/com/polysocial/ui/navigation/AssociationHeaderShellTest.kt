@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; reused the session cache test double, #502).
 // Contributors: Claude (Opus 5.5, Anthropic) wrote these tests of the verified association's header
 // on its Events and Map tabs, with fake repositories, #322.
 // Contributors: Claude Opus 5.5 (passed the new reminder scheduler fake, #123's second PR review).
@@ -20,8 +21,7 @@ import com.polysocial.model.association.AssociationType
 import com.polysocial.model.association.FakeAssociationRepository
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
-import com.polysocial.model.firebase.CacheClearResult
-import com.polysocial.model.firebase.SessionCache
+import com.polysocial.model.firebase.FakeSessionCache
 import com.polysocial.model.reminder.FakeReminderScheduler
 import com.polysocial.model.user.AccountType
 import com.polysocial.resources.C
@@ -48,9 +48,7 @@ class AssociationHeaderShellTest {
   private val identities =
       ProfileViewModel(
           FakeAuthRepository(AuthUser("club", "club@example.org", true)),
-          object : SessionCache {
-            override suspend fun clear() = CacheClearResult.Cleared
-          },
+          FakeSessionCache(),
           associations,
           FakeReminderScheduler(java.time.Clock.systemUTC()),
       )

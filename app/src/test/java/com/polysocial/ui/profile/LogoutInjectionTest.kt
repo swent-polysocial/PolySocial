@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; reused the session cache test double, #502).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; #450 under Lucas Pinto Ricardo's supervision and
 // approval).
 // Contributors: Claude Opus 5.5 (a fake FriendRepository for the scanner's ViewModel, #359);
@@ -145,13 +146,10 @@ class LogoutInjectionTest {
       )
   @BindValue
   @JvmField
-  val cache: SessionCache =
-      object : SessionCache {
-        override suspend fun clear(): CacheClearResult {
-          clears++
-          return cleanup
-        }
-      }
+  val cache: SessionCache = FakeSessionCache {
+    clears++
+    cleanup
+  }
   @get:Rule(order = 0) val hilt = HiltAndroidRule(this)
   @get:Rule(order = 1) val compose = createAndroidComposeRule<MainActivity>()
 

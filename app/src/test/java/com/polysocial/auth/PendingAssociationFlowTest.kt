@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; reused the session cache test double, #502).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; onboarding saved state in tests, #303).
 // Contributors: OpenAI Codex (retained the shared logout fixture on rebase, #140).
 // Contributors: OpenAI Codex (distinguish verified association routing after stack rebase, #140).
@@ -39,8 +40,8 @@ import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.auth.LogInResult
 import com.polysocial.model.auth.VerificationClock
 import com.polysocial.model.firebase.CacheClearResult
+import com.polysocial.model.firebase.FakeSessionCache
 import com.polysocial.model.firebase.FakeSessionGuard
-import com.polysocial.model.firebase.SessionCache
 import com.polysocial.model.network.FakeNetworkMonitor
 import com.polysocial.model.reminder.FakeReminderScheduler
 import com.polysocial.model.user.AccountType
@@ -98,13 +99,10 @@ class PendingAssociationFlowTest {
       )
   /** Who was signed in at each cache clear: a clear after the sign-out would record null. */
   private val clearedWhileSignedInAs = mutableListOf<AuthUser?>()
-  private val cache =
-      object : SessionCache {
-        override suspend fun clear(): CacheClearResult {
-          clearedWhileSignedInAs += auth.currentUser()
-          return CacheClearResult.Cleared
-        }
-      }
+  private val cache = FakeSessionCache {
+    clearedWhileSignedInAs += auth.currentUser()
+    CacheClearResult.Cleared
+  }
 
   private fun profile(type: AccountType, verified: Boolean = false) =
       ProfileResult.Found(

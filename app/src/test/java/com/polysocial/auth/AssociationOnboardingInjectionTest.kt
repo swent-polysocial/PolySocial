@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; reused the session cache test double, #502).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; isolated check-in test injection for #469 under
 // Lucas Pinto Ricardo’s supervision and approval).
 // Contributors: OpenAI Codex (default association onboarding, session cleanup and session-guard
@@ -102,13 +103,10 @@ class AssociationOnboardingInjectionTest {
       }
   @BindValue
   @JvmField
-  val cache: SessionCache =
-      object : SessionCache {
-        override suspend fun clear(): CacheClearResult {
-          clears++
-          return CacheClearResult.Cleared
-        }
-      }
+  val cache: SessionCache = FakeSessionCache {
+    clears++
+    CacheClearResult.Cleared
+  }
   @BindValue
   @JvmField
   val profiles: UserProfileRepository =

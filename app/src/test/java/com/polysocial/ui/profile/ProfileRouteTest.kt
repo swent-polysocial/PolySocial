@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; reused the session cache test double, #502).
 // Contributors: OpenAI Codex (logout dismissal, callback replacement, restoration and full-row
 // interaction tests, #109).
 // Contributors: Claude Opus 5.5 (passed the new reminder scheduler fake, #123's second PR review).
@@ -36,12 +37,10 @@ class ProfileRouteTest {
   private val vm =
       ProfileViewModel(
           auth,
-          object : SessionCache {
-            override suspend fun clear(): CacheClearResult {
-              clears++
-              gate.await()
-              return CacheClearResult.Cleared
-            }
+          FakeSessionCache {
+            clears++
+            gate.await()
+            CacheClearResult.Cleared
           },
           FakeAssociationRepository(),
           FakeReminderScheduler(java.time.Clock.systemUTC()),
@@ -82,11 +81,9 @@ class ProfileRouteTest {
         val retained = remember {
           ProfileViewModel(
               auth,
-              object : SessionCache {
-                override suspend fun clear(): CacheClearResult {
-                  clears++
-                  return CacheClearResult.Cleared
-                }
+              FakeSessionCache {
+                clears++
+                CacheClearResult.Cleared
               },
               FakeAssociationRepository(),
               FakeReminderScheduler(java.time.Clock.systemUTC()),
@@ -120,11 +117,9 @@ class ProfileRouteTest {
     val next =
         ProfileViewModel(
             nextAuth,
-            object : SessionCache {
-              override suspend fun clear(): CacheClearResult {
-                nextClears++
-                return CacheClearResult.Cleared
-              }
+            FakeSessionCache {
+              nextClears++
+              CacheClearResult.Cleared
             },
             FakeAssociationRepository(),
             FakeReminderScheduler(java.time.Clock.systemUTC()),
