@@ -34,11 +34,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -67,6 +68,8 @@ import com.polysocial.ui.theme.Surface
 import com.polysocial.ui.theme.exact
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Test tags of the album screen. */
 object AlbumTags {
@@ -156,7 +159,7 @@ private fun PhotoGrid(state: AlbumUiState.Loaded) {
     itemsIndexed(state.tiles, key = { _, tile -> tile.photo.id + "/" + tile.photo.uploadId }) {
         index,
         tile ->
-      PhotoTile(tile, index, count)
+      PhotoTile(tile, index, count, state.offline)
     }
   }
 }
@@ -279,19 +282,45 @@ private fun AlbumOfflineBanner() {
   )
 }
 
-/** One photo (Figma "Album / Photo tile"): its thumbnail, or a state while there is none. */
+/**
+ * One photo (Figma "Album / Photo tile"): its thumbnail, or a state while there is none. A
+ * thumbnail that couldn't be read is "Not saved on this device" [offline], and the placeholder
+ * online, like one that doesn't decode.
+ */
 @Composable
-private fun PhotoTile(tile: AlbumTile, index: Int, count: Int) {
+private fun PhotoTile(tile: AlbumTile, index: Int, count: Int, offline: Boolean) {
   val description = stringResource(R.string.album_photo, index + 1, count)
   when (val thumbnail = tile.thumbnail) {
-    is AlbumThumbnail.Shown -> {
-      val image =
-          remember(thumbnail) {
-            BitmapFactory.decodeByteArray(thumbnail.bytes, 0, thumbnail.bytes.size)?.asImageBitmap()
-          }
-      if (image == null) {
-        PlaceholderTile(index, description)
-      } else {
+    is AlbumThumbnail.Shown -> ShownTile(tile, thumbnail, index, description)
+    AlbumThumbnail.Loading -> LoadingTile(description)
+    AlbumThumbnail.Missing ->
+        if (offline) NotSavedTile(description) else PlaceholderTile(index, description)
+  }
+}
+
+/** The thumbnail, decoded off the main thread: a loading tile meanwhile, the placeholder if bad. */
+@Composable
+private fun ShownTile(
+    tile: AlbumTile,
+    thumbnail: AlbumThumbnail.Shown,
+    index: Int,
+    description: String,
+) {
+  val decoded by
+      produceState<Decoded?>(null, thumbnail) {
+        value =
+            withContext(Dispatchers.Default) {
+              Decoded(
+                  BitmapFactory.decodeByteArray(thumbnail.bytes, 0, thumbnail.bytes.size)
+                      ?.asImageBitmap()
+              )
+            }
+      }
+  val image = decoded?.image
+  when {
+    decoded == null -> LoadingTile(description)
+    image == null -> PlaceholderTile(index, description)
+    else ->
         Image(
             image,
             contentDescription = description,
@@ -299,15 +328,18 @@ private fun PhotoTile(tile: AlbumTile, index: Int, count: Int) {
             modifier =
                 Modifier.aspectRatio(1f).clip(TILE_SHAPE).testTag(AlbumTags.photo(tile.photo.id)),
         )
-      }
-    }
-    AlbumThumbnail.Loading ->
-        Tile(
-            Surface,
-            Modifier.semantics { contentDescription = description }.testTag(AlbumTags.LOADING_TILE),
-        )
-    AlbumThumbnail.Missing -> NotSavedTile(description)
   }
+}
+
+/** A decoded thumbnail, [image] null when its bytes aren't an image. */
+private class Decoded(val image: ImageBitmap?)
+
+@Composable
+private fun LoadingTile(description: String) {
+  Tile(
+      Surface,
+      Modifier.semantics { contentDescription = description }.testTag(AlbumTags.LOADING_TILE),
+  )
 }
 
 /** A thumbnail that couldn't be read online: Figma's photo placeholder, in one of its colors. */

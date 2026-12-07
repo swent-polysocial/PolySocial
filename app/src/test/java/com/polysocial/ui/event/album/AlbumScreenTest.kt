@@ -4,9 +4,11 @@ package com.polysocial.ui.event.album
 
 import android.content.Context
 import android.graphics.Bitmap
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -49,6 +51,11 @@ class AlbumScreenTest {
 
   private fun absent(tag: String) = rule.onAllNodesWithTag(tag).assertCountEquals(0)
 
+  /** Waits for [count] nodes tagged [tag]: thumbnails are decoded off the main thread. */
+  @OptIn(ExperimentalTestApi::class)
+  private fun awaitTag(tag: String, count: Int = 1) =
+      rule.waitUntilNodeCount(hasTestTag(tag), count, timeoutMillis = 5_000)
+
   private fun tile(id: String, thumbnail: AlbumThumbnail) =
       AlbumTile(
           Photo("event", id, "someone", "upload", PhotoStatus.READY, Instant.EPOCH, Instant.MAX),
@@ -82,6 +89,7 @@ class AlbumScreenTest {
         )
     )
 
+    awaitTag(AlbumTags.photo("a_0"))
     rule.onNodeWithTag(AlbumTags.TITLE).assertTextEquals("Balélec warm-up")
     rule.onNodeWithTag(AlbumTags.META).assertTextEquals("2 photos · Fri 2 Oct")
     rule.onNodeWithTag(AlbumTags.photo("a_0")).assertIsDisplayed()
@@ -115,7 +123,7 @@ class AlbumScreenTest {
   }
 
   @Test
-  fun aThumbnailThatCantBeDecoded_orDownloaded_showsThePlaceholder_andOfflineNotSaved() {
+  fun online_aThumbnailThatCantBeDecodedOrDownloaded_showsThePlaceholder_notNotSaved() {
     show(
         loaded(
             listOf(
@@ -125,8 +133,9 @@ class AlbumScreenTest {
             offline = false,
         )
     )
-    rule.onAllNodesWithTag(AlbumTags.PLACEHOLDER_TILE).assertCountEquals(1)
-    rule.onNodeWithTag(AlbumTags.NOT_SAVED_TILE).assertIsDisplayed()
+
+    awaitTag(AlbumTags.PLACEHOLDER_TILE, count = 2)
+    absent(AlbumTags.NOT_SAVED_TILE)
     absent(AlbumTags.photo("a_0"))
   }
 
@@ -139,8 +148,10 @@ class AlbumScreenTest {
         )
     )
 
+    awaitTag(AlbumTags.photo("a_0"))
     rule.onNodeWithText(string(R.string.album_offline)).assertIsDisplayed()
     rule.onNodeWithTag(AlbumTags.NOT_SAVED_TILE).assertIsDisplayed()
+    absent(AlbumTags.PLACEHOLDER_TILE)
     rule.onNodeWithText("Not saved on\nthis device").assertIsDisplayed()
     rule.onNodeWithTag(AlbumTags.photo("a_0")).assertIsDisplayed()
   }
