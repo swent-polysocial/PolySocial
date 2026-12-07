@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; included shared Kotlin tests in ktfmt, #479).
 // Contributors: OpenAI Codex (Mapbox dependencies and local public-token resource, #50).
 // Contributors: OpenAI Codex (Credential Manager integration for #106).
 // Contributors: Claude (Hilt, KSP and Hilt testing setup, JaCoCo on Hilt-rewritten classes, #70;
@@ -13,6 +14,8 @@
 // #424); Konstantinos Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude Opus 5.5 (ZXing core for drawing the friend QR code, #339); Konstantinos
 // Perdikeas (directed, reviewed and owns it).
+import com.ncorti.ktfmt.gradle.tasks.KtfmtCheckTask
+import com.ncorti.ktfmt.gradle.tasks.KtfmtFormatTask
 import java.util.Properties
 
 plugins {
@@ -25,6 +28,13 @@ plugins {
   alias(libs.plugins.hilt)
   id("jacoco")
 }
+
+// Both test variants compile these fakes. Format them once through the unit-test tasks.
+val sharedTestSources = layout.projectDirectory.dir("src/sharedTest/java")
+
+tasks.named<KtfmtCheckTask>("ktfmtCheckTest") { source(sharedTestSources) }
+
+tasks.named<KtfmtFormatTask>("ktfmtFormatTest") { source(sharedTestSources) }
 
 val mapboxProperties =
     Properties().apply {
