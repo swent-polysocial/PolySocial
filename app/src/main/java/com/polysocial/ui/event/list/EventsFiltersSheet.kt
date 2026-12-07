@@ -1,10 +1,10 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; reused the chip surface for the day tile, #302).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared outlined actions, #475).
 // Contributors: Claude (the Events tab's Filters sheet from the Figma "Events · filters" and
 // "Events · filters, pick a date" and "Events · filters, location off" frames, #115).
 package com.polysocial.ui.event.list
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,7 +39,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -52,6 +52,7 @@ import com.polysocial.R
 import com.polysocial.model.event.DEFAULT_UPCOMING_WINDOW_DAYS
 import com.polysocial.model.event.EventCategory
 import com.polysocial.ui.common.OutlinedActionButton
+import com.polysocial.ui.common.choiceChipSurface
 import com.polysocial.ui.event.style
 import com.polysocial.ui.theme.Bg
 import com.polysocial.ui.theme.Border
@@ -228,13 +229,10 @@ private fun DayStrip(picked: LocalDate?, today: LocalDate, onPick: (LocalDate) -
 @Composable
 private fun DayTile(day: LocalDate, selected: Boolean, onClick: () -> Unit) {
   val shape = RoundedCornerShape(14.dp)
-  val colors =
-      if (selected) Modifier.background(Ink, shape) else Modifier.border(1.dp, Border, shape)
   Column(
       modifier =
           Modifier.size(width = 48.dp, height = 60.dp)
-              .clip(shape)
-              .then(colors)
+              .choiceChipSurface(selected, shape, Color.Transparent)
               .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
               .testTag(EventsTags.day(day)),
       verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
