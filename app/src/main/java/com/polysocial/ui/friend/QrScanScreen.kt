@@ -107,7 +107,7 @@ fun rememberCameraAccess(): CameraAccess {
   }
 }
 
-private fun Context.hasCameraPermission() =
+internal fun Context.hasCameraPermission() =
     ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
         PackageManager.PERMISSION_GRANTED
 
