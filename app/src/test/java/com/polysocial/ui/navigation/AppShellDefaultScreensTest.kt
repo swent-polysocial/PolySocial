@@ -12,6 +12,8 @@
 // Contributors: OpenAI Codex (verified the real Hilt-backed event detail and roster, #234).
 // Contributors: Claude Opus 5.5 (test WorkManager initialization, needed once
 // EventDetailViewModel depends on ReminderScheduler for real DI, #123's second PR review).
+// Contributors: Claude (Opus 5.5, Anthropic) (the album's route with Hilt, #426);
+// Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.navigation
 
 import android.Manifest.permission.ACCESS_COARSE_LOCATION
@@ -88,6 +90,11 @@ import com.polysocial.model.map.MapModule
 import com.polysocial.model.network.FakeNetworkMonitor
 import com.polysocial.model.network.NetworkModule
 import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.photo.FakePhotoRepository
+import com.polysocial.model.photo.Photo
+import com.polysocial.model.photo.PhotoModule
+import com.polysocial.model.photo.PhotoRepository
+import com.polysocial.model.photo.PhotoStatus
 import com.polysocial.model.registration.FakeRegistrationRepository
 import com.polysocial.model.registration.RegistrationModule
 import com.polysocial.model.registration.RegistrationRepository
@@ -101,6 +108,7 @@ import com.polysocial.model.user.PublicProfile
 import com.polysocial.model.user.PublicProfileModule
 import com.polysocial.model.user.PublicProfileRepository
 import com.polysocial.resources.C
+import com.polysocial.ui.event.album.AlbumTags
 import com.polysocial.ui.event.checkin.CheckInTags
 import com.polysocial.ui.event.create.FORM_NOW
 import com.polysocial.ui.event.create.ZURICH
@@ -152,6 +160,7 @@ import org.robolectric.annotation.Config
     RegistrationModule::class,
     CheckInModule::class,
     FriendModule::class,
+    PhotoModule::class,
 )
 @Config(application = HiltTestApplication::class)
 @RunWith(AndroidJUnit4::class)
@@ -200,6 +209,8 @@ class AppShellDefaultScreensTest {
   @BindValue @JvmField val registrations: RegistrationRepository = fakeRegistrations
   private val fakeCheckIns = FakeCheckInRepository()
   @BindValue @JvmField val checkIns: CheckInRepository = fakeCheckIns
+  private val fakePhotos = FakePhotoRepository(currentUid = "test-student", now = FORM_NOW)
+  @BindValue @JvmField val photos: PhotoRepository = fakePhotos
 
   @BindValue
   @JvmField
@@ -364,6 +375,48 @@ class AppShellDefaultScreensTest {
     node(YourGroupTags.BACK).performClick()
     node(EventDetailTags.YOUR_GROUP).performScrollTo().assertIsDisplayed()
     assertGone(YourGroupTags.SCREEN)
+  }
+
+  @OptIn(ExperimentalTestApi::class)
+  @Test
+  fun theRealAlbum_opensBelowTheEvent_withoutTheBars_andBackReturnsToTheEvent() {
+    val eventId = "album-event"
+    val student = "test-student"
+    showMap()
+    composeTestRule.runOnIdle {
+      auth.user = AuthUser(student, "fictional@epfl.ch", true)
+      val event = completeForm().toEvent(ZURICH)!!.withCreator("organizer", false)
+      events.seed(event.copy(id = eventId))
+      fakeCheckIns.seedCheckIn(eventId, student, FORM_NOW)
+      fakePhotos.seedPhoto(
+          Photo(
+              eventId,
+              "peer_0",
+              "peer",
+              "upload",
+              PhotoStatus.READY,
+              FORM_NOW,
+              FORM_NOW.plusSeconds(86_400),
+          )
+      )
+      navController.navigate(Tab.MAP.eventDetailRoute(eventId))
+      navController.navigate(Tab.MAP.albumRoute(eventId))
+    }
+
+    composeTestRule.waitUntilAtLeastOneExists(hasTestTag(AlbumTags.GRID), 10_000)
+    node(AlbumTags.TITLE).assertTextEquals(completeForm().title)
+    node(AlbumTags.WERE_THERE).assertIsDisplayed()
+    node(AlbumTags.META)
+        .assertTextContains(
+            composeTestRule.activity.resources.getQuantityString(R.plurals.album_meta_count, 1, 1),
+            substring = true,
+        )
+    assertGone(C.Tag.bottom_nav)
+
+    node(AlbumTags.BACK).performClick()
+    composeTestRule.waitUntilAtLeastOneExists(hasTestTag(EventDetailTags.SCREEN), 10_000)
+    assertGone(AlbumTags.SCREEN)
+    assertEquals(Tab.MAP.eventDetailRoute, navController.currentDestination?.route)
   }
 
   @OptIn(ExperimentalTestApi::class)
