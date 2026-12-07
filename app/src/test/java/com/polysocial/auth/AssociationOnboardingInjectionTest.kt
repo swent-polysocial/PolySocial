@@ -1,4 +1,4 @@
-// Contributors: OpenAI Codex (GPT-6.2 Sol, high; reused the session cache test double, #502).
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; consolidated shared Kotlin test helpers, #502).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; isolated check-in test injection for #469 under
 // Lucas Pinto Ricardo’s supervision and approval).
 // Contributors: OpenAI Codex (default association onboarding, session cleanup and session-guard
@@ -12,11 +12,7 @@ package com.polysocial.auth
 
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.work.Configuration
-import androidx.work.testing.SynchronousExecutor
-import androidx.work.testing.WorkManagerTestInitHelper
 import com.google.firebase.firestore.FirebaseFirestore
 import com.polysocial.MainActivity
 import com.polysocial.model.association.*
@@ -41,6 +37,7 @@ import com.polysocial.ui.association.*
 import com.polysocial.ui.auth.*
 import com.polysocial.ui.profile.ProfileSetupTestTags
 import com.polysocial.ui.profile.ProfileTags
+import com.polysocial.utils.initializeSynchronousWorkManager
 import dagger.hilt.android.testing.*
 import io.mockk.mockk
 import org.junit.Assert.*
@@ -142,10 +139,7 @@ class AssociationOnboardingInjectionTest {
    */
   @Before
   fun initializeTestWorkManager() {
-    WorkManagerTestInitHelper.initializeTestWorkManager(
-        ApplicationProvider.getApplicationContext(),
-        Configuration.Builder().setExecutor(SynchronousExecutor()).build(),
-    )
+    initializeSynchronousWorkManager()
   }
 
   @Test

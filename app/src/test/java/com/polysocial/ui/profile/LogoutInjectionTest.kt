@@ -1,4 +1,4 @@
-// Contributors: OpenAI Codex (GPT-6.2 Sol, high; reused the session cache test double, #502).
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; consolidated shared Kotlin test helpers, #502).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; #450 under Lucas Pinto Ricardo's supervision and
 // approval).
 // Contributors: Claude Opus 5.5 (a fake FriendRepository for the scanner's ViewModel, #359);
@@ -25,11 +25,7 @@ package com.polysocial.ui.profile
 
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.work.Configuration
-import androidx.work.testing.SynchronousExecutor
-import androidx.work.testing.WorkManagerTestInitHelper
 import com.polysocial.MainActivity
 import com.polysocial.auth.MemoryVerificationStore
 import com.polysocial.model.account.AccountDeletionModule
@@ -76,6 +72,7 @@ import com.polysocial.model.user.UsernameModule
 import com.polysocial.model.user.UsernameRepository
 import com.polysocial.resources.C
 import com.polysocial.ui.auth.WelcomeTags
+import com.polysocial.utils.initializeSynchronousWorkManager
 import dagger.hilt.android.testing.*
 import org.junit.Assert.*
 import org.junit.Before
@@ -160,10 +157,7 @@ class LogoutInjectionTest {
    */
   @Before
   fun initializeTestWorkManager() {
-    WorkManagerTestInitHelper.initializeTestWorkManager(
-        ApplicationProvider.getApplicationContext(),
-        Configuration.Builder().setExecutor(SynchronousExecutor()).build(),
-    )
+    initializeSynchronousWorkManager()
   }
 
   @Test

@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared Kotlin test setup, #502).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; current verification tests, #386).
 // Contributors: Claude Fable 5.2 (wrote these tests of a student organizer's name on the event
 // detail screen, #281).
@@ -43,6 +44,7 @@ import com.polysocial.ui.event.associationEvent
 import com.polysocial.ui.event.studentEvent
 import com.polysocial.ui.theme.PolySocialTheme
 import com.polysocial.utils.MainDispatcherRule
+import com.polysocial.utils.settleCompose
 import java.time.Clock
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
@@ -279,13 +281,8 @@ class EventDetailOrganizerNameScreenTest {
   }
 
   /** Runs the ViewModel's coroutines, which wait on the test's main dispatcher. */
-  private fun settle() {
-    repeat(2) {
-      composeTestRule.waitForIdle()
-      mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle()
-    }
-    composeTestRule.waitForIdle()
-  }
+  private fun settle() =
+      settleCompose(composeTestRule) { mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle() }
 
   private fun registrations() =
       FakeRegistrationRepository(currentUid = VIEWER).apply { readableEventIds += EVENT_ID }

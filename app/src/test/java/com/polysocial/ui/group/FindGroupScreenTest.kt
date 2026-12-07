@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared Kotlin test setup, #502).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude (Opus 5.5, Anthropic) wrote these tests of the Find a group screen, #233,
 // and the refusal, place, starting and initials cases after review; the friend reason, #497.
@@ -37,6 +38,7 @@ import com.polysocial.model.user.PublicProfile
 import com.polysocial.ui.event.detail.EventDetailViewModel
 import com.polysocial.ui.theme.PolySocialTheme
 import com.polysocial.utils.MainDispatcherRule
+import com.polysocial.utils.settleCompose
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
@@ -99,13 +101,7 @@ class FindGroupScreenTest {
     settle()
   }
 
-  private fun settle() {
-    repeat(2) {
-      rule.waitForIdle()
-      main.dispatcher.scheduler.advanceUntilIdle()
-    }
-    rule.waitForIdle()
-  }
+  private fun settle() = settleCompose(rule) { main.dispatcher.scheduler.advanceUntilIdle() }
 
   private fun inCard(groupId: String, text: String) =
       rule.onNode(hasText(text) and hasAnyAncestor(hasTestTag(FindGroupTags.card(groupId))))

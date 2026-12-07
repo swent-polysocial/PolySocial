@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared Kotlin test setup, #502).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; current verification fixtures, #386).
 // Contributors: Claude (wrote these tests of the event detail screen, #112; Retry, #194; Edit and
@@ -50,6 +51,7 @@ import com.polysocial.model.user.FakePublicProfileRepository
 import com.polysocial.resources.C
 import com.polysocial.ui.theme.PolySocialTheme
 import com.polysocial.utils.MainDispatcherRule
+import com.polysocial.utils.settleCompose
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -122,13 +124,8 @@ class EventDetailScreenTest {
    * Lets the screen subscribe to the ViewModel and the ViewModel read the repository, alternating
    * Compose's idling with the test Main dispatcher until both are done.
    */
-  private fun settle() {
-    repeat(2) {
-      composeTestRule.waitForIdle()
-      mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle()
-    }
-    composeTestRule.waitForIdle()
-  }
+  private fun settle() =
+      settleCompose(composeTestRule) { mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle() }
 
   private fun assertAbsent(tag: String) =
       composeTestRule.onAllNodesWithTag(tag).assertCountEquals(0)

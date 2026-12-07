@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared Kotlin test setup, #502).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared student UI primitives, #475).
 // Contributors: OpenAI Codex (roster, confirmation and connectivity tests, #234; chat route wiring,
 // #238).
@@ -35,6 +36,7 @@ import com.polysocial.model.user.PublicProfile
 import com.polysocial.ui.event.detail.EventDetailViewModel
 import com.polysocial.ui.theme.PolySocialTheme
 import com.polysocial.utils.MainDispatcherRule
+import com.polysocial.utils.settleCompose
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
@@ -357,13 +359,7 @@ class YourGroupScreenTest {
   private fun text(resource: Int, useUnmergedTree: Boolean = false) =
       compose.onNodeWithText(context.getString(resource), useUnmergedTree = useUnmergedTree)
 
-  private fun settle() {
-    repeat(2) {
-      compose.waitForIdle()
-      main.dispatcher.scheduler.runCurrent()
-    }
-    compose.waitForIdle()
-  }
+  private fun settle() = settleCompose(compose) { main.dispatcher.scheduler.runCurrent() }
 
   private companion object {
     const val ME = "me"

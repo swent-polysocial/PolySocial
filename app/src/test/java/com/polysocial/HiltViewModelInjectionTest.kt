@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared Kotlin test setup, #502).
 // Contributors: OpenAI Codex (isolated SDK setup for session-aware activity startup).
 // Contributors: Claude Opus 5.5 (wrote these tests). Contributors: OpenAI Codex (mocked Firebase
 // session before activity startup for #31; ); Claude (the event detail ViewModel, #112).
@@ -14,14 +15,11 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
-import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.work.Configuration
-import androidx.work.testing.SynchronousExecutor
-import androidx.work.testing.WorkManagerTestInitHelper
 import com.polysocial.ui.event.detail.EventDetailUiState
 import com.polysocial.ui.event.detail.EventDetailViewModel
 import com.polysocial.utils.FirebaseStartupRule
+import com.polysocial.utils.initializeSynchronousWorkManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -64,10 +62,7 @@ class HiltViewModelInjectionTest {
    */
   @Before
   fun initializeTestWorkManager() {
-    WorkManagerTestInitHelper.initializeTestWorkManager(
-        ApplicationProvider.getApplicationContext(),
-        Configuration.Builder().setExecutor(SynchronousExecutor()).build(),
-    )
+    initializeSynchronousWorkManager()
   }
 
   @Test
