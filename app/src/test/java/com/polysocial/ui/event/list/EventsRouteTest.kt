@@ -38,6 +38,7 @@ import com.polysocial.model.location.LocationResult
 import com.polysocial.model.network.snapshotNetworkMonitor
 import com.polysocial.ui.theme.PolySocialTheme
 import com.polysocial.utils.MainDispatcherRule
+import com.polysocial.utils.interrupt
 import com.polysocial.utils.recordingPermissionNames
 import com.polysocial.utils.respondCoarse
 import java.time.Clock
@@ -274,7 +275,7 @@ class EventsRouteTest {
   fun interruptedRequest_canBeRetriedWithoutRecordingARefusal() {
     show()
     composeTestRule.onNodeWithTag(EventsTags.TURN_ON_LOCATION).performClick()
-    composeTestRule.runOnIdle { registry.respond(emptyMap()) }
+    composeTestRule.runOnIdle { registry.interrupt() }
     settle()
     composeTestRule.onNodeWithTag(EventsTags.TURN_ON_LOCATION).performClick()
     assertEquals(2, registry.launches.size)

@@ -6,9 +6,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 
-/** Records camera inputs and callbacks. [failsOnStart] can simulate a camera that fails to open. */
+/**
+ * Records camera inputs and callbacks. [onStart] runs at every camera start and returns true to
+ * simulate a failure to open.
+ */
 internal class RecordingQrScanner(
-    private val failsOnStart: (() -> Boolean)? = null,
+    private val onStart: (() -> Boolean)? = null,
 ) : QrScanner {
   var scanning: Boolean? = null
     private set
@@ -34,8 +37,8 @@ internal class RecordingQrScanner(
     this.torchOn = torchOn
     this.onCode = onCode
     this.onError = onError
-    if (failsOnStart != null) {
-      LaunchedEffect(Unit) { if (failsOnStart()) onError() }
+    if (onStart != null) {
+      LaunchedEffect(Unit) { if (onStart()) onError() }
     }
     Box(modifier)
   }

@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; reused the Compose settling helper, #502).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests of "Event full" on the event detail
 // screen, #407; while the attendance loads, after review).
@@ -30,6 +31,7 @@ import com.polysocial.model.reminder.FakeReminderScheduler
 import com.polysocial.model.user.FakePublicProfileRepository
 import com.polysocial.ui.theme.PolySocialTheme
 import com.polysocial.utils.MainDispatcherRule
+import com.polysocial.utils.settleCompose
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -228,13 +230,8 @@ class EventDetailFullScreenTest {
   }
 
   /** Runs the ViewModel's coroutines, which wait on the test's main dispatcher. */
-  private fun settle() {
-    repeat(2) {
-      composeTestRule.waitForIdle()
-      mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle()
-    }
-    composeTestRule.waitForIdle()
-  }
+  private fun settle() =
+      settleCompose(composeTestRule) { mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle() }
 
   private companion object {
     const val EVENT_ID = "event-1"

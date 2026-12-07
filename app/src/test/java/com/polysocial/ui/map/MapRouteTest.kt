@@ -41,6 +41,7 @@ import com.polysocial.model.map.MapEventResult
 import com.polysocial.model.map.MapEventSource
 import com.polysocial.ui.theme.PolySocialTheme
 import com.polysocial.utils.MainDispatcherRule
+import com.polysocial.utils.interrupt
 import com.polysocial.utils.recordingMultiplePermissions
 import com.polysocial.utils.respondCoarse
 import io.mockk.every
@@ -296,7 +297,7 @@ class MapRouteTest {
   fun interruptedRequest_canBeRetriedWithoutOpeningSettings() {
     showRationale = false
     show()
-    composeRule.runOnIdle { registry.respond(emptyMap()) }
+    composeRule.runOnIdle { registry.interrupt() }
     settle()
     composeRule.onNodeWithTag(MapTags.LOCATION_ACTION).performClick()
     settle()
