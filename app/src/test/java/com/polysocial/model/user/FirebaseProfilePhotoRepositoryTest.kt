@@ -20,7 +20,7 @@ import com.google.firebase.storage.StorageReference
 import com.google.firebase.storage.UploadTask
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
-import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.FakeNetworkMonitor
 import com.polysocial.model.photo.finishedUpload
 import com.polysocial.model.photo.runningUpload
 import com.polysocial.model.photo.storageError
@@ -85,11 +85,7 @@ class FirebaseProfilePhotoRepositoryTest {
   private val pendingWrites = mutableListOf<() -> Unit>()
 
   private val auth = FakeAuthRepository(AuthUser("u1", "u1@epfl.ch", true))
-  private var online = true
-  private val network =
-      object : NetworkMonitor {
-        override fun isOnline() = online
-      }
+  private val network = FakeNetworkMonitor()
   private val cache by lazy { ProfilePhotoCache(File(folder.root, "profile_photos")) }
   private val repository by lazy {
     FirebaseProfilePhotoRepository({ db }, { storage }, auth, network, cache)
@@ -172,7 +168,7 @@ class FirebaseProfilePhotoRepositoryTest {
         SetProfilePhotoResult.Invalid,
         repository.setPhoto(ByteArray(PROFILE_PHOTO_MAX_BYTES + 1)),
     )
-    online = false
+    network.online = false
     assertEquals(SetProfilePhotoResult.NetworkError, repository.setPhoto(jpeg))
     auth.user = null
     assertEquals(SetProfilePhotoResult.UnexpectedError, repository.setPhoto(jpeg))
@@ -328,7 +324,7 @@ class FirebaseProfilePhotoRepositoryTest {
 
   @Test
   fun removePhoto_signedOut_orOffline_sendsNothing() = runTest {
-    online = false
+    network.online = false
     assertEquals(RemoveProfilePhotoResult.NetworkError, repository.removePhoto())
     auth.user = null
     assertEquals(RemoveProfilePhotoResult.UnexpectedError, repository.removePhoto())
@@ -358,7 +354,7 @@ class FirebaseProfilePhotoRepositoryTest {
     assertArrayEquals(jpeg, (repository.readPhoto("u2", time) as ProfilePhotoResult.Photo).jpeg)
     verify { otherFile.getBytes(PROFILE_PHOTO_MAX_BYTES.toLong()) }
 
-    online = false
+    network.online = false
     assertArrayEquals(jpeg, (repository.readPhoto("u2", time) as ProfilePhotoResult.Photo).jpeg)
     verify(exactly = 1) { otherFile.getBytes(any()) }
   }
@@ -376,7 +372,7 @@ class FirebaseProfilePhotoRepositoryTest {
 
   @Test
   fun readPhoto_offlineWithoutThatVersion_isANetworkError_withoutTryingStorage() = runTest {
-    online = false
+    network.online = false
 
     assertEquals(ProfilePhotoResult.NetworkError, repository.readPhoto("u2", time))
     verify(exactly = 0) { root.child(any()) }
