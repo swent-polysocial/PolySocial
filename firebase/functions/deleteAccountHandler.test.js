@@ -34,7 +34,7 @@ const {
 const { appUsernameRules } = require("../appProfileOptions");
 const { MAX_BATCH_WRITES } = require("./registrations");
 const { fakeStorage } = require("./testing/fakeStorage");
-const { numbered } = require("./testing/paths");
+const { albumFiles, numbered, uploadIdOf } = require("./testing/paths");
 
 const UID = "student-uid-1";
 const NOW = Date.UTC(2026, 9, 28, 12, 0, 0);
@@ -893,16 +893,6 @@ test("a bucket that can't be found fails the photo step, logged by its name", as
 });
 
 // ---- Album photos (#425) ----
-
-/** An upload ID as the rules accept it (22 base64url characters), told apart by `n`. */
-function uploadIdOf(n) {
-  return `upload-${n}`.padEnd(22, "x");
-}
-
-/** The files of the upload `uploadId` of the photo `photoId` of `eventId`, as the app writes them. */
-function albumFiles(eventId, photoId, uploadId) {
-  return ["full.jpg", "thumb.jpg"].map((name) => `albums/${eventId}/${photoId}/${uploadId}/${name}`);
-}
 
 /** Another student's album photo, which deleting the student must keep with its files. */
 const OTHER_ALBUM_PHOTO = "events/e1/photos/student-uid-2_0";

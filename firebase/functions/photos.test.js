@@ -12,16 +12,11 @@ const {
 const { backendError, fakeFirestore, fakeLogger } = require("./testing/fakeFirestore");
 const { MAX_BATCH_WRITES } = require("./registrations");
 const { fakeStorage } = require("./testing/fakeStorage");
-const { numbered } = require("./testing/paths");
+const { albumFiles, numbered, uploadIdOf } = require("./testing/paths");
 
 /** Two upload IDs as the rules accept them: 22 base64url characters. */
-const OLD_UPLOAD = "old-upload".padEnd(22, "x");
-const NEW_UPLOAD = "new-upload".padEnd(22, "y");
-
-/** The files of the upload `uploadId` of the photo `photoId` of `eventId`, as the app writes them. */
-function filesOf(eventId, photoId, uploadId) {
-  return ["full.jpg", "thumb.jpg"].map((name) => `albums/${eventId}/${photoId}/${uploadId}/${name}`);
-}
+const OLD_UPLOAD = uploadIdOf("old");
+const NEW_UPLOAD = uploadIdOf("new");
 
 /** The photo `u1_0` of `e1`, deleted, as deletePhotoFiles gets it. */
 const DELETED_PHOTO = {
@@ -40,12 +35,12 @@ test("an upload's folder is under its event, its photo and its upload ID", () =>
 // However late the old document's cleanup runs, or however often it is retried, the new files stay.
 test("a deleted photo loses only its own upload's files; a new upload in its slot keeps its own", async () => {
   const kept = [
-    ...filesOf("e1", "u1_0", NEW_UPLOAD),
-    ...filesOf("e1", "u1_1", OLD_UPLOAD),
-    ...filesOf("e2", "u1_0", OLD_UPLOAD),
+    ...albumFiles("e1", "u1_0", NEW_UPLOAD),
+    ...albumFiles("e1", "u1_1", OLD_UPLOAD),
+    ...albumFiles("e2", "u1_0", OLD_UPLOAD),
     "profilePhotos/u1.jpg",
   ];
-  const { storage, files } = fakeStorage([...filesOf("e1", "u1_0", OLD_UPLOAD), ...kept]);
+  const { storage, files } = fakeStorage([...albumFiles("e1", "u1_0", OLD_UPLOAD), ...kept]);
   const { logger, logs } = fakeLogger();
 
   await deleteFilesOfDeletedPhoto({ ...DELETED_PHOTO, storage, logger });
@@ -58,7 +53,7 @@ test("a deleted photo loses only its own upload's files; a new upload in its slo
 });
 
 test("an upload that stopped after its thumbnail loses that file", async () => {
-  const [full, thumb] = filesOf("e1", "u1_0", OLD_UPLOAD);
+  const [full, thumb] = albumFiles("e1", "u1_0", OLD_UPLOAD);
   const { storage, files } = fakeStorage([thumb]);
   await deleteFilesOfDeletedPhoto({ ...DELETED_PHOTO, storage, logger: fakeLogger().logger });
   assert.equal(files.size, 0);
@@ -67,7 +62,7 @@ test("an upload that stopped after its thumbnail loses that file", async () => {
 
 // deleteAccount and the trigger may both delete one photo's files, and a retry may overlap a run.
 test("a file deleted by another run between the listing and its deletion is not an error", async () => {
-  const [full, thumb] = filesOf("e1", "u1_0", OLD_UPLOAD);
+  const [full, thumb] = albumFiles("e1", "u1_0", OLD_UPLOAD);
   const stored = fakeStorage([full, thumb], (call) => {
     if (call === `deleteFile:${full}`) stored.files.delete(full);
   });
@@ -90,7 +85,7 @@ test("a deleted photo without a valid upload ID deletes nothing and warns, witho
     { uploaderId: "u1", uploadId: OLD_UPLOAD.slice(1) },
     { uploaderId: "u1", uploadId: `../${OLD_UPLOAD.slice(3)}` },
   ]) {
-    const stored = filesOf("e1", "u1_0", NEW_UPLOAD);
+    const stored = albumFiles("e1", "u1_0", NEW_UPLOAD);
     const calls = [];
     const { storage, files } = fakeStorage(stored, (call) => calls.push(call));
     const { logger, logs } = fakeLogger();
@@ -108,7 +103,7 @@ test("a deleted photo without a valid upload ID deletes nothing and warns, witho
 test("a failed list or delete is thrown again, logs only its code, and the retry finishes", async () => {
   for (const failing of ["file-list", "file-delete"]) {
     let failed = false;
-    const { storage, files } = fakeStorage(filesOf("e1", "u1_0", OLD_UPLOAD), (call, failure) => {
+    const { storage, files } = fakeStorage(albumFiles("e1", "u1_0", OLD_UPLOAD), (call, failure) => {
       if (failure === failing && !failed) {
         failed = true;
         throw backendError(503);
@@ -213,9 +208,9 @@ test("a cancelled event's photos lose their files through deletePhotoFiles", asy
   };
   const { db, documents } = fakeFirestore(Object.keys(photos), {}, photos);
   const { storage, files } = fakeStorage([
-    ...filesOf("e1", "u1_0", OLD_UPLOAD),
-    ...filesOf("e1", "u2_0", NEW_UPLOAD),
-    ...filesOf("e2", "u1_0", OLD_UPLOAD),
+    ...albumFiles("e1", "u1_0", OLD_UPLOAD),
+    ...albumFiles("e1", "u2_0", NEW_UPLOAD),
+    ...albumFiles("e2", "u1_0", OLD_UPLOAD),
   ]);
   const { logger, logs } = fakeLogger();
 
@@ -227,6 +222,6 @@ test("a cancelled event's photos lose their files through deletePhotoFiles", asy
   }
 
   assert.equal(documents.size, 0);
-  assert.deepEqual([...files], filesOf("e2", "u1_0", OLD_UPLOAD));
+  assert.deepEqual([...files], albumFiles("e2", "u1_0", OLD_UPLOAD));
   assert.deepEqual(logs, []);
 });
