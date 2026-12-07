@@ -1,11 +1,10 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; reused the shared chip surface, #302).
 // Contributors: Claude (the Events tab's filter chips from the Figma "Events · date chips" and
 // "Events · active filters" frames, a picked day, and the chip shared with the Filters sheet,
 // #115; the Map tab's row, with *Clear filters* instead of *All*, #116).
 package com.polysocial.ui.event.list
 
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,7 +23,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -33,9 +31,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.polysocial.R
 import com.polysocial.model.event.EventCategory
+import com.polysocial.ui.common.choiceChipSurface
 import com.polysocial.ui.event.style
 import com.polysocial.ui.theme.Bg
-import com.polysocial.ui.theme.Border
 import com.polysocial.ui.theme.Ink
 import java.time.format.DateTimeFormatter
 
@@ -160,9 +158,6 @@ internal fun EventsChip(
     offFill: Color = Color.Transparent,
 ) {
   val shape = RoundedCornerShape(18.dp)
-  val colors =
-      if (selected) Modifier.background(Ink, shape)
-      else Modifier.background(offFill, shape).border(1.dp, Border, shape)
   val content = if (selected) Bg else Ink
   Row(
       modifier =
@@ -175,8 +170,7 @@ internal fun EventsChip(
     Row(
         modifier =
             Modifier.height(36.dp)
-                .clip(shape)
-                .then(colors)
+                .choiceChipSurface(selected, shape, offFill)
                 .padding(
                     start =
                         when {
