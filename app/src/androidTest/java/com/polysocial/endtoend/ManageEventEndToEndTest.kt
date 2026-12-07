@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared end-to-end test helpers, #409).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; hermetic event map in app flows, #389).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; #450 under Lucas Pinto Ricardo's supervision and
 // approval).
@@ -18,7 +19,6 @@
 // ViewModel, #468); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.endtoend
 
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
@@ -61,12 +61,11 @@ import com.polysocial.model.checkin.CheckInModule
 import com.polysocial.model.checkin.CheckInRepository
 import com.polysocial.model.checkin.FakeCheckInRepository
 import com.polysocial.model.event.Coordinates
-import com.polysocial.model.event.Event
 import com.polysocial.model.event.EventCategory
 import com.polysocial.model.event.EventModule
 import com.polysocial.model.event.EventRepository
 import com.polysocial.model.event.FakeEventRepository
-import com.polysocial.model.firebase.CacheClearResult
+import com.polysocial.model.firebase.FakeSessionCache
 import com.polysocial.model.firebase.FakeSessionGuard
 import com.polysocial.model.firebase.FakeSessionOwnerStore
 import com.polysocial.model.firebase.FirebaseModule
@@ -215,12 +214,7 @@ class ManageEventEndToEndTest {
   @BindValue @JvmField val profileFriends: ProfileFriendsRepository = FakeProfileFriendsRepository()
 
   @BindValue @JvmField val deletion: AccountDeletionRepository = FakeAccountDeletionRepository()
-  @BindValue
-  @JvmField
-  val cache: SessionCache =
-      object : SessionCache {
-        override suspend fun clear() = CacheClearResult.Cleared
-      }
+  @BindValue @JvmField val cache: SessionCache = FakeSessionCache()
   @BindValue
   @JvmField
   val location: LocationService = FakeLocationService().apply { markPermissionRequested() }
@@ -242,14 +236,14 @@ class ManageEventEndToEndTest {
   }
 
   private fun openTheApp() {
-    await(EventsTags.LIST)
-    await(EventsTags.card(PARTY.id))
+    compose.awaitTag(EventsTags.LIST)
+    compose.awaitTag(EventsTags.card(PARTY.id))
   }
 
   /** Creates the event, opens its detail from the confirmation and returns the new event's id. */
   private fun createAndOpenEvent(): String {
     node(C.Tag.create_event_button).performClick()
-    await(C.Tag.create_event_screen)
+    compose.awaitTag(C.Tag.create_event_screen)
     type(C.Tag.create_event_title, TITLE)
     node(C.Tag.createEventCategory(EventCategory.STUDY.name)).performScrollTo().performClick()
     pickDate(DATE)
@@ -260,7 +254,7 @@ class ManageEventEndToEndTest {
     node(C.Tag.create_event_public).performScrollTo().performClick()
     node(C.Tag.create_event_submit).performClick()
 
-    await(C.Tag.event_created_screen)
+    compose.awaitTag(C.Tag.event_created_screen)
     val created = fakeEvents.events.single { it.title == TITLE }
     assertEquals(DATE.atTime(LocalTime.of(18, 0)).atZone(ZURICH).toInstant(), created.startTime)
     assertEquals(listOf(UID), created.organizerIds)
@@ -268,25 +262,25 @@ class ManageEventEndToEndTest {
     assertFalse(created.isPrivate)
 
     node(C.Tag.event_created_view_event).performClick()
-    await(EventDetailTags.SCREEN)
-    awaitMatch(hasTestTag(EventDetailTags.TITLE) and hasText(TITLE))
-    await(EventDetailTags.ORGANIZED_BY_YOU)
+    compose.awaitTag(EventDetailTags.SCREEN)
+    compose.awaitNode(hasTestTag(EventDetailTags.TITLE) and hasText(TITLE))
+    compose.awaitTag(EventDetailTags.ORGANIZED_BY_YOU)
     // Their name from their public profile, as the students going to the event see it (#281).
-    awaitMatch(hasTestTag(EventDetailTags.ORGANIZER_NAME) and hasText("by $NAME"))
+    compose.awaitNode(hasTestTag(EventDetailTags.ORGANIZER_NAME) and hasText("by $NAME"))
     return created.id
   }
 
   private fun editTheTitle(id: String) {
     node(EventDetailTags.EDIT).performClick()
     // The form opens filled with the stored event.
-    awaitMatch(hasTestTag(C.Tag.create_event_title) and hasText(TITLE))
+    compose.awaitNode(hasTestTag(C.Tag.create_event_title) and hasText(TITLE))
     node(C.Tag.create_event_title).performScrollTo().performTextClearance()
     type(C.Tag.create_event_title, EDITED_TITLE)
     node(C.Tag.create_event_submit).performClick()
 
     // Saving closes the form, and the live detail shows the stored change.
-    await(EventDetailTags.SCREEN)
-    awaitMatch(hasTestTag(EventDetailTags.TITLE) and hasText(EDITED_TITLE))
+    compose.awaitTag(EventDetailTags.SCREEN)
+    compose.awaitNode(hasTestTag(EventDetailTags.TITLE) and hasText(EDITED_TITLE))
     val edited = fakeEvents.events.single { it.id == id }
     assertEquals(EDITED_TITLE, edited.title)
     assertEquals(EventCategory.STUDY, edited.category)
@@ -297,13 +291,13 @@ class ManageEventEndToEndTest {
   private fun cancelTheEvent(id: String) {
     // In the detail's action bar, which doesn't scroll.
     node(EventDetailTags.CANCEL_EVENT).performClick()
-    await(EventDetailTags.CANCEL_SHEET)
+    compose.awaitTag(EventDetailTags.CANCEL_SHEET)
     node(EventDetailTags.CONFIRM_CANCEL).performClick()
 
     // Back on the Events tab, which says the event is cancelled and no longer lists it.
-    await(EventsTags.LIST)
-    awaitMatch(hasText(compose.activity.getString(R.string.event_cancelled)))
-    compose.waitUntil(TIMEOUT_MS) { count(EventsTags.card(id)) == 0 }
+    compose.awaitTag(EventsTags.LIST)
+    compose.awaitNode(hasText(compose.activity.getString(R.string.event_cancelled)))
+    compose.waitUntil(END_TO_END_TIMEOUT_MILLIS) { count(EventsTags.card(id)) == 0 }
     node(EventsTags.card(PARTY.id)).assertTextContains(PARTY.title, substring = true)
     assertEquals(
         0,
@@ -330,13 +324,13 @@ class ManageEventEndToEndTest {
 
   private fun pickRolexWithTheSearch() {
     node(C.Tag.create_event_location).performScrollTo().performClick()
-    await(LocationPickerTags.SCREEN)
+    compose.awaitTag(LocationPickerTags.SCREEN)
     compose.typeText(node(LocationPickerTags.QUERY), "Rolex")
     node(LocationPickerTags.SEARCH).performClick()
-    await(LocationPickerTags.result(0))
+    compose.awaitTag(LocationPickerTags.result(0))
     node(LocationPickerTags.result(0)).performClick()
     node(LocationPickerTags.USE).performClick()
-    await(C.Tag.create_event_screen)
+    compose.awaitTag(C.Tag.create_event_screen)
     node(C.Tag.create_event_location).assertTextContains(ROLEX.name, substring = true)
   }
 
@@ -348,16 +342,7 @@ class ManageEventEndToEndTest {
 
   private fun count(tag: String) = compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().size
 
-  private fun await(tag: String) = awaitMatch(hasTestTag(tag))
-
-  private fun awaitMatch(matcher: SemanticsMatcher) =
-      compose.waitUntil(TIMEOUT_MS) {
-        compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
-      }
-
   private companion object {
-    // Generous for CI's freshly booted emulator; a passing run doesn't wait for it.
-    const val TIMEOUT_MS = 30_000L
     const val UID = "e2e-organizer"
     const val NAME = "Sam Example"
     const val EMAIL = "sam.example@epfl.ch"
@@ -378,19 +363,6 @@ class ManageEventEndToEndTest {
         )
 
     /** Another organizer's event, which must stay listed after the cancellation. */
-    val PARTY =
-        Event(
-            id = "party",
-            title = "Balelec warm-up",
-            description = "Meet before the concerts.",
-            category = EventCategory.PARTY,
-            location = Coordinates(latitude = 46.5197, longitude = 6.5657),
-            startTime = Instant.parse("2026-03-03T19:00:00Z"),
-            endTime = Instant.parse("2026-03-03T22:00:00Z"),
-            capacity = null,
-            isPrivate = false,
-            createdBy = "another-student",
-            organizerIds = listOf("another-student"),
-        )
+    val PARTY = upcomingPartyFixture("another-student")
   }
 }

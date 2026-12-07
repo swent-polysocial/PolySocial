@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared end-to-end test helpers, #409).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; hermetic event map in app flows, #389).
 // Contributors: OpenAI Codex (tested the first Send tap with no Snackbar wait, #408).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; #450 under Lucas Pinto Ricardo's supervision and
@@ -16,7 +17,6 @@ package com.polysocial.endtoend
 
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -57,13 +57,10 @@ import com.polysocial.model.chat.OneToOneChatRepository
 import com.polysocial.model.checkin.CheckInModule
 import com.polysocial.model.checkin.CheckInRepository
 import com.polysocial.model.checkin.FakeCheckInRepository
-import com.polysocial.model.event.Coordinates
-import com.polysocial.model.event.Event
-import com.polysocial.model.event.EventCategory
 import com.polysocial.model.event.EventModule
 import com.polysocial.model.event.EventRepository
 import com.polysocial.model.event.FakeEventRepository
-import com.polysocial.model.firebase.CacheClearResult
+import com.polysocial.model.firebase.FakeSessionCache
 import com.polysocial.model.firebase.FakeSessionGuard
 import com.polysocial.model.firebase.FakeSessionOwnerStore
 import com.polysocial.model.firebase.FirebaseModule
@@ -269,12 +266,7 @@ class FindGroupAndChatEndToEndTest {
   @BindValue @JvmField val reminders: ReminderScheduler = FakeReminderScheduler(clock)
   // The flow never logs out or deletes the account, but the app's graph still needs these.
   @BindValue @JvmField val deletion: AccountDeletionRepository = FakeAccountDeletionRepository()
-  @BindValue
-  @JvmField
-  val cache: SessionCache =
-      object : SessionCache {
-        override suspend fun clear() = CacheClearResult.Cleared
-      }
+  @BindValue @JvmField val cache: SessionCache = FakeSessionCache()
   // The permission was already asked once and refused, so no system dialog interrupts the test.
   @BindValue
   @JvmField
@@ -296,9 +288,9 @@ class FindGroupAndChatEndToEndTest {
   }
 
   private fun openTheEvent() {
-    await(EventsTags.card(PARTY.id))
+    compose.awaitTag(EventsTags.card(PARTY.id))
     node(EventsTags.card(PARTY.id)).performClick()
-    awaitMatch(hasTestTag(EventDetailTags.TITLE) and hasText(PARTY.title))
+    compose.awaitNode(hasTestTag(EventDetailTags.TITLE) and hasText(PARTY.title))
     // Not going yet: Find a group is there, greyed out (#244), and there is no group to show.
     node(EventDetailTags.FIND_GROUP).assertIsNotEnabled()
     node(EventDetailTags.YOUR_GROUP).assertDoesNotExist()
@@ -306,17 +298,17 @@ class FindGroupAndChatEndToEndTest {
 
   private fun sayImGoing() {
     // "I'm going" can't be tapped until the student's registrations are read.
-    awaitMatch(hasTestTag(EventDetailTags.IM_GOING) and isEnabled())
+    compose.awaitNode(hasTestTag(EventDetailTags.IM_GOING) and isEnabled())
     node(EventDetailTags.IM_GOING).performClick()
 
-    await(EventDetailTags.GOING)
+    compose.awaitTag(EventDetailTags.GOING)
     node(EventDetailTags.FIND_GROUP).assertIsEnabled()
     assertEquals(setOf(UID), fakeRegistrations.attendeesOf(PARTY.id))
   }
 
   private fun seeTheRankedGroups() {
     node(EventDetailTags.FIND_GROUP).performClick()
-    await(FindGroupTags.card(bestGroup.id))
+    compose.awaitTag(FindGroupTags.card(bestGroup.id))
     // Best match first, whatever order the groups were formed in.
     assertEquals(
         listOf(bestGroup.id, sameSectionGroup.id, strangerGroup.id),
@@ -327,7 +319,7 @@ class FindGroupAndChatEndToEndTest {
     // A full group can't be joined, however well it fits.
     node(FindGroupTags.card(fullGroup.id)).assertDoesNotExist()
     // The friends are read alongside the groups, which never wait for them (#497).
-    await(FindGroupTags.friends(bestGroup.id))
+    compose.awaitTag(FindGroupTags.friends(bestGroup.id))
     // Each card says who is in the group, how full it is and why it fits, and nothing else: a
     // group that has less in common gives fewer reasons, down to none.
     assertEquals(
@@ -366,9 +358,9 @@ class FindGroupAndChatEndToEndTest {
     node(FindGroupTags.join(bestGroup.id)).performScrollTo().performClick()
 
     // Back on the detail, which says so and shows the group instead of Find a group.
-    awaitMatch(hasText(JOINED))
+    compose.awaitNode(hasText(JOINED))
     // The members' names join the card once their profiles are read.
-    awaitMatch(
+    compose.awaitNode(
         hasTestTag(EventDetailTags.YOUR_GROUP) and
             hasText("Julia, Marc and you. One place left, so someone may still join.")
     )
@@ -383,7 +375,7 @@ class FindGroupAndChatEndToEndTest {
 
   private fun seeTheMembers() {
     node(EventDetailTags.YOUR_GROUP).performScrollTo().performClick()
-    awaitMatch(textIn(YourGroupTags.SCREEN, "Members · 3 of 4"))
+    compose.awaitNode(textIn(YourGroupTags.SCREEN, "Members · 3 of 4"))
     // Each member under their initials, with their own section, year and interests, then the
     // student ("You" as initials and as name), then the place still free.
     assertShowsInARow(
@@ -407,7 +399,7 @@ class FindGroupAndChatEndToEndTest {
     compose.onNode(hasText(JOINED)).assertIsDisplayed()
     node(YourGroupTags.CHAT).performScrollTo().performClick()
     // The chat opens on what the group already said, under its sender's name once it is read.
-    awaitMatch(textIn(ChatTags.TIMELINE, "Julia Example"))
+    compose.awaitNode(textIn(ChatTags.TIMELINE, "Julia Example"))
     compose.onNode(hasText(JOINED)).assertDoesNotExist()
     val earlier = listOf("Today", "Julia Example", "JE", GREETING)
     assertEquals(earlier, textsIn(ChatTags.TIMELINE))
@@ -416,7 +408,7 @@ class FindGroupAndChatEndToEndTest {
     compose.typeText(node(ChatTags.INPUT), MESSAGE)
     node(ChatTags.SEND).assertIsEnabled().performClick()
 
-    awaitMatch(textIn(ChatTags.TIMELINE, MESSAGE))
+    compose.awaitNode(textIn(ChatTags.TIMELINE, MESSAGE))
     compose.onNode(textIn(ChatTags.TIMELINE, MESSAGE)).assertIsDisplayed()
     // Under the earlier message come only the new message's day (the fake dates it years later,
     // so its text isn't checked) and the message: no name or initials over it, since it is the
@@ -453,16 +445,7 @@ class FindGroupAndChatEndToEndTest {
     )
   }
 
-  private fun await(tag: String) = awaitMatch(hasTestTag(tag))
-
-  private fun awaitMatch(matcher: SemanticsMatcher) =
-      compose.waitUntil(matcher.description, TIMEOUT_MS) {
-        compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
-      }
-
   private companion object {
-    // Generous for CI's freshly booted emulator; a passing run doesn't wait for it.
-    const val TIMEOUT_MS = 30_000L
     const val UID = "e2e-student"
     const val EMAIL = "alex.example@epfl.ch"
     const val JOINED = "You joined the group."
@@ -488,19 +471,6 @@ class FindGroupAndChatEndToEndTest {
     val FULL_GROUP = (1..4).map { ME.copy(uid = "full-$it", displayName = "Full Example $it") }
 
     /** Another student's event, tomorrow evening, so the Events tab lists it. */
-    val PARTY =
-        Event(
-            id = "party",
-            title = "Balelec warm-up",
-            description = "Meet before the concerts.",
-            category = EventCategory.PARTY,
-            location = Coordinates(latitude = 46.5197, longitude = 6.5657),
-            startTime = Instant.parse("2026-03-03T19:00:00Z"),
-            endTime = Instant.parse("2026-03-03T22:00:00Z"),
-            capacity = null,
-            isPrivate = false,
-            createdBy = "another-student",
-            organizerIds = listOf("another-student"),
-        )
+    val PARTY = upcomingPartyFixture("another-student")
   }
 }
