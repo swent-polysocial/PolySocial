@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared emulator fixtures and seeding, #502).
 // Contributors: Claude (Opus 5.5, Anthropic) (group chat repository tests against the rules, #237).
 // Contributors: OpenAI Codex (verified same-ID retry against Firestore rules, #238).
 // Contributors: Claude (Fable 5.2, Anthropic) (a group's latest message, #363).
@@ -7,17 +8,12 @@ package com.polysocial.emulator
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.polysocial.model.chat.FirestoreMessageRepository
 import com.polysocial.model.chat.LatestMessageResult
-import com.polysocial.model.chat.MESSAGES_COLLECTION
 import com.polysocial.model.chat.Message
 import com.polysocial.model.chat.MessagesResult
 import com.polysocial.model.chat.SendMessageResult
 import com.polysocial.model.chat.UnsendMessageResult
 import com.polysocial.model.chat.isUnsent
-import com.polysocial.model.event.Coordinates
 import com.polysocial.model.event.EVENTS_COLLECTION
-import com.polysocial.model.event.Event
-import com.polysocial.model.event.EventCategory
-import com.polysocial.model.event.toFirestoreMap
 import com.polysocial.model.group.GROUPS_COLLECTION
 import com.polysocial.model.group.GROUP_CAPACITY
 import java.time.Instant
@@ -62,30 +58,23 @@ class FirestoreMessageRepositoryEmulatorTest {
 
   /** Stores a public event with the group [GROUP], whose members are [members]. */
   private suspend fun seedGroup(members: List<String>) {
-    emulator.createAsAdmin(EVENTS_COLLECTION, EVENT, event().toFirestoreMap())
+    emulator.seedEvent(EVENT, event())
     storeGroup(members)
   }
 
   /** Stores the group [GROUP] with [members], as an admin would. */
   private suspend fun storeGroup(members: List<String>) {
-    emulator.createAsAdmin(
-        "$EVENTS_COLLECTION/$EVENT/$GROUPS_COLLECTION",
+    emulator.seedGroup(
+        EVENT,
         GROUP,
-        mapOf(
-            "capacity" to GROUP_CAPACITY.toLong(),
-            "memberUids" to members,
-            "createdBy" to members.first(),
-            "createdAt" to Instant.parse("2026-01-01T09:00:00Z"),
-        ),
+        members,
+        GROUP_CAPACITY.toLong(),
+        Instant.parse("2026-01-01T09:00:00Z"),
     )
   }
 
   private suspend fun seedMessage(id: String, senderId: String, text: String, at: Instant) =
-      emulator.createAsAdmin(
-          "$EVENTS_COLLECTION/$EVENT/$GROUPS_COLLECTION/$GROUP/$MESSAGES_COLLECTION",
-          id,
-          mapOf("senderId" to senderId, "text" to text, "createdAt" to at),
-      )
+      emulator.seedMessage(EVENT, GROUP, id, senderId, text, at)
 
   /** The group's chat, as the server first reports it through the repository. */
   private suspend fun chat(): MessagesResult =
@@ -296,17 +285,6 @@ class FirestoreMessageRepositoryEmulatorTest {
     const val TIMEOUT_MS = 15_000L
     const val OFFLINE_TIMEOUT_MS = 30_000L
 
-    fun event() =
-        Event(
-            title = "Test event",
-            description = "A fictional event.",
-            category = EventCategory.STUDY,
-            location = Coordinates(46.5191, 6.5668),
-            startTime = Instant.parse("2030-03-02T18:00:00Z"),
-            isPrivate = false,
-            createdBy = ORGANIZER_UID,
-            organizerIds = listOf(ORGANIZER_UID),
-            allowedUids = listOf(ORGANIZER_UID),
-        )
+    fun event() = emulatorPublicEvent(ORGANIZER_UID, Instant.parse("2030-03-02T18:00:00Z"))
   }
 }

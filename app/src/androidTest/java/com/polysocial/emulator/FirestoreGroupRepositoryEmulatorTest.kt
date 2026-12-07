@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared emulator fixtures and seeding, #502).
 // Contributors: Claude (Opus 5.5, Anthropic) (group repository tests against the rules, #232, and
 // more after review).
 // Contributors: Claude (Fable 5.2, Anthropic) (the student's groups across events, #363; their
@@ -20,11 +21,8 @@ import com.polysocial.model.chat.LatestMessageResult
 import com.polysocial.model.chat.MESSAGES_COLLECTION
 import com.polysocial.model.chat.Message
 import com.polysocial.model.chat.isChatHidden
-import com.polysocial.model.event.Coordinates
 import com.polysocial.model.event.EVENTS_COLLECTION
 import com.polysocial.model.event.Event
-import com.polysocial.model.event.EventCategory
-import com.polysocial.model.event.toFirestoreMap
 import com.polysocial.model.group.FirestoreGroupRepository
 import com.polysocial.model.group.GROUPS_COLLECTION
 import com.polysocial.model.group.GROUP_CAPACITY
@@ -97,20 +95,16 @@ class FirestoreGroupRepositoryEmulatorTest {
 
   private suspend fun signIn(email: String): String = emulator.signInVerifiedUser(email).uid
 
-  private suspend fun seed(id: String, event: Event = event()) =
-      emulator.createAsAdmin(EVENTS_COLLECTION, id, event.toFirestoreMap())
+  private suspend fun seed(id: String, event: Event = event()) = emulator.seedEvent(id, event)
 
   /** Stores the group [groupId] of [eventId] with [members], and each member's marker. */
   private suspend fun seedGroup(eventId: String, groupId: String, members: List<String>) {
-    emulator.createAsAdmin(
-        groupsOf(eventId),
+    emulator.seedGroup(
+        eventId,
         groupId,
-        mapOf(
-            "capacity" to GROUP_CAPACITY.toLong(),
-            "memberUids" to members,
-            "createdBy" to members.first(),
-            "createdAt" to Instant.parse("2030-02-01T12:00:00Z"),
-        ),
+        members,
+        GROUP_CAPACITY.toLong(),
+        Instant.parse("2030-02-01T12:00:00Z"),
     )
     members.forEach { emulator.createAsAdmin(markersOf(eventId), it, mapOf("groupId" to groupId)) }
   }
@@ -689,17 +683,6 @@ class FirestoreGroupRepositoryEmulatorTest {
     /** A group chat message's time, before the emulator's clock, as a marker's must be. */
     val SENT_AT: Instant = Instant.parse("2026-01-01T10:00:00Z")
 
-    fun event() =
-        Event(
-            title = "Test event",
-            description = "A fictional event.",
-            category = EventCategory.STUDY,
-            location = Coordinates(46.5191, 6.5668),
-            startTime = Instant.parse("2030-03-02T18:00:00Z"),
-            isPrivate = false,
-            createdBy = ORGANIZER_UID,
-            organizerIds = listOf(ORGANIZER_UID),
-            allowedUids = listOf(ORGANIZER_UID),
-        )
+    fun event() = emulatorPublicEvent(ORGANIZER_UID, Instant.parse("2030-03-02T18:00:00Z"))
   }
 }

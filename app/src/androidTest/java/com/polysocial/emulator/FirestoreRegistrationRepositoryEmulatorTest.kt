@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared emulator fixtures and seeding, #502).
 // Contributors: Claude Opus 5.5 (registration repository tests against the rules, #121; the ended
 // event after review; the organizer's attendee count, #131).
 // Contributors: Claude (Opus 5.5, Anthropic) (listing the attendees against the rules, #370;
@@ -10,10 +11,8 @@ package com.polysocial.emulator
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.firestore.Source
 import com.polysocial.model.event.ATTENDEE_COUNT_FIELD
-import com.polysocial.model.event.Coordinates
 import com.polysocial.model.event.EVENTS_COLLECTION
 import com.polysocial.model.event.Event
-import com.polysocial.model.event.EventCategory
 import com.polysocial.model.event.FirestoreEventRepository
 import com.polysocial.model.event.UpdateEventResult
 import com.polysocial.model.event.toFirestoreMap
@@ -72,15 +71,10 @@ class FirestoreRegistrationRepositoryEmulatorTest {
 
   private suspend fun signInStudent(): String = emulator.signInVerifiedUser(STUDENT_EMAIL).uid
 
-  private suspend fun seed(id: String, event: Event) =
-      emulator.createAsAdmin(EVENTS_COLLECTION, id, event.toFirestoreMap())
+  private suspend fun seed(id: String, event: Event) = emulator.seedEvent(id, event)
 
   private suspend fun seedRegistration(eventId: String, uid: String) =
-      emulator.createAsAdmin(
-          attendeesOf(eventId),
-          uid,
-          mapOf("uid" to uid, "registeredAt" to Instant.parse("2030-02-01T12:00:00Z")),
-      )
+      emulator.seedRegistration(eventId, uid, Instant.parse("2030-02-01T12:00:00Z"))
 
   private suspend fun isRegistered(eventId: String, uid: String) =
       emulator.existsAsAdmin(attendeesOf(eventId), uid)
@@ -589,17 +583,6 @@ class FirestoreRegistrationRepositoryEmulatorTest {
      */
     const val OFFLINE_TIMEOUT_MS = 60_000L
 
-    fun event() =
-        Event(
-            title = "Test event",
-            description = "A fictional event.",
-            category = EventCategory.STUDY,
-            location = Coordinates(46.5191, 6.5668),
-            startTime = Instant.parse("2030-03-02T18:00:00Z"),
-            isPrivate = false,
-            createdBy = ORGANIZER_UID,
-            organizerIds = listOf(ORGANIZER_UID),
-            allowedUids = listOf(ORGANIZER_UID),
-        )
+    fun event() = emulatorPublicEvent(ORGANIZER_UID, Instant.parse("2030-03-02T18:00:00Z"))
   }
 }

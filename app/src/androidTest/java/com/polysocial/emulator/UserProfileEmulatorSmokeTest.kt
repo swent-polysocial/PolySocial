@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared emulator fixtures and seeding, #502).
 // Contributors: Claude (Firestore emulator smoke test, #117; geopoints and nulls after review).
 package com.polysocial.emulator
 
@@ -9,7 +10,6 @@ import com.polysocial.model.user.CreateProfileResult
 import com.polysocial.model.user.FirestoreUserProfileRepository
 import com.polysocial.model.user.ProfileResult
 import com.polysocial.model.user.USERS_COLLECTION
-import com.polysocial.model.user.UserProfile
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
 import org.junit.Assert.assertEquals
@@ -36,14 +36,7 @@ class UserProfileEmulatorSmokeTest {
   @Test
   fun verifiedStudentWritesAndReadsBackTheirOwnProfile() = runBlocking {
     val uid = emulator.signInVerifiedUser(STUDENT_EMAIL).uid
-    val profile =
-        UserProfile(
-            uid = uid,
-            email = STUDENT_EMAIL,
-            displayName = "Test Student",
-            section = "IN",
-            year = "BA3",
-        )
+    val profile = emulatorStudentProfile(uid, STUDENT_EMAIL, "Test Student")
 
     assertEquals(CreateProfileResult.Created, repository.createProfile(profile))
 

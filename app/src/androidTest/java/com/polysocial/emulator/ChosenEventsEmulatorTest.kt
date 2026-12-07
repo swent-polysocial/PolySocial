@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared emulator fixtures and seeding, #502).
 // Contributors: Claude Opus 5.5 (medium) (chosen events against the rules, #203).
 // Contributors: Claude (Opus 5.5, Anthropic) tested readable private events listed once, #320.
 // Contributors: Claude (Sonnet 5.5, Anthropic) (the public profile as the section source of the
@@ -5,13 +6,8 @@
 package com.polysocial.emulator
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.polysocial.model.event.Coordinates
-import com.polysocial.model.event.EVENTS_COLLECTION
 import com.polysocial.model.event.Event
-import com.polysocial.model.event.EventCategory
 import com.polysocial.model.event.FirestoreEventRepository
-import com.polysocial.model.event.toFirestoreMap
-import com.polysocial.model.registration.ATTENDEES_COLLECTION
 import com.polysocial.model.registration.ChosenEventsRepository
 import com.polysocial.model.registration.ChosenEventsResult
 import com.polysocial.model.registration.FirestoreRegistrationRepository
@@ -60,15 +56,10 @@ class ChosenEventsEmulatorTest {
     )
   }
 
-  private suspend fun seed(id: String, event: Event) =
-      emulator.createAsAdmin(EVENTS_COLLECTION, id, event.toFirestoreMap())
+  private suspend fun seed(id: String, event: Event) = emulator.seedEvent(id, event)
 
   private suspend fun seedRegistration(eventId: String, uid: String) =
-      emulator.createAsAdmin(
-          "$EVENTS_COLLECTION/$eventId/$ATTENDEES_COLLECTION",
-          uid,
-          mapOf("uid" to uid, "registeredAt" to NOW),
-      )
+      emulator.seedRegistration(eventId, uid, NOW)
 
   /** The first result where both reads and every registered event have answered from the server. */
   private suspend fun settled(): ChosenEventsResult.Events =
@@ -152,17 +143,6 @@ class ChosenEventsEmulatorTest {
     const val TIMEOUT_MS = 15_000L
     val NOW: Instant = Instant.parse("2030-02-01T12:00:00Z")
 
-    fun event(start: Instant) =
-        Event(
-            title = "Test event",
-            description = "A fictional event.",
-            category = EventCategory.STUDY,
-            location = Coordinates(46.5191, 6.5668),
-            startTime = start,
-            isPrivate = false,
-            createdBy = ORGANIZER_UID,
-            organizerIds = listOf(ORGANIZER_UID),
-            allowedUids = listOf(ORGANIZER_UID),
-        )
+    fun event(start: Instant) = emulatorPublicEvent(ORGANIZER_UID, start)
   }
 }

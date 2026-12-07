@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared emulator fixtures and seeding, #502).
 // Contributors: OpenAI Codex (explicit original profile in edit tests, #449).
 // Contributors: Claude (public profile tests against the Firestore emulator, #229; interests,
 // #230; the missing public profile repaired at app start, test-first, #291).
@@ -328,7 +329,6 @@ class FirestorePublicProfileRepositoryEmulatorTest {
     /** Written only by deleteAccount; the literal name, as the Security Rules check it. */
     const val DELETED_ACCOUNTS_COLLECTION = "deletedAccounts"
 
-    fun student(uid: String, email: String, name: String) =
-        UserProfile(uid = uid, email = email, displayName = name, section = "IN", year = "BA3")
+    fun student(uid: String, email: String, name: String) = emulatorStudentProfile(uid, email, name)
   }
 }
