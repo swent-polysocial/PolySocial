@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared end-to-end test helpers, #409).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; hermetic event map in app flows, #389).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; #450 under Lucas Pinto Ricardo's supervision and
 // approval).
@@ -41,7 +42,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
@@ -95,6 +95,7 @@ import com.polysocial.model.event.EventModule
 import com.polysocial.model.event.EventRepository
 import com.polysocial.model.event.FakeEventRepository
 import com.polysocial.model.firebase.CacheClearResult
+import com.polysocial.model.firebase.FakeSessionCache
 import com.polysocial.model.firebase.FakeSessionGuard
 import com.polysocial.model.firebase.FakeSessionOwnerStore
 import com.polysocial.model.firebase.FirebaseModule
@@ -271,13 +272,10 @@ class M1EndToEndTest {
   @BindValue @JvmField val deletion: AccountDeletionRepository = fakeDeletion
   @BindValue
   @JvmField
-  val cache: SessionCache =
-      object : SessionCache {
-        override suspend fun clear(): CacheClearResult {
-          cacheClears++
-          return CacheClearResult.Cleared
-        }
-      }
+  val cache: SessionCache = FakeSessionCache {
+    cacheClears++
+    CacheClearResult.Cleared
+  }
   // The permission was already asked once and refused, so no system dialog interrupts the test.
   @BindValue
   @JvmField
@@ -307,22 +305,22 @@ class M1EndToEndTest {
   }
 
   private fun signUp() {
-    await(WelcomeTags.Screen)
+    compose.awaitTag(WelcomeTags.Screen)
     node(WelcomeTags.SignUp).performScrollTo().performClick()
-    await(SignUpTags.Screen)
+    compose.awaitTag(SignUpTags.Screen)
     type(SignUpTags.input(SignUpField.FullName), NAME)
     type(SignUpTags.input(SignUpField.Email), EMAIL)
     type(SignUpTags.input(SignUpField.Password), PASSWORD)
     type(SignUpTags.input(SignUpField.ConfirmPassword), PASSWORD)
     node(SignUpTags.Submit).performScrollTo().performClick()
 
-    await(VerifyEmailTags.Screen)
+    compose.awaitTag(VerifyEmailTags.Screen)
     assertEquals(EMAIL, fakeAuth.lastSignUpEmail)
   }
 
   private fun verifyEmail() {
     // Continue is disabled while the first email is being sent (see CONTEXT.md, Traps).
-    awaitMatch(hasTestTag(VerifyEmailTags.Continue) and isEnabled())
+    compose.awaitNode(hasTestTag(VerifyEmailTags.Continue) and isEnabled())
     assertEquals(1, fakeAuth.sendCalls)
     // The student opens the link from the email in the browser.
     fakeAuth.verificationResult = VerificationResult.Verified
@@ -332,7 +330,7 @@ class M1EndToEndTest {
   }
 
   private fun setUpProfile() {
-    await(ProfileSetupTestTags.SCREEN)
+    compose.awaitTag(ProfileSetupTestTags.SCREEN)
     node(ProfileSetupTestTags.FULL_NAME).assertTextContains(NAME)
     // The option lists scroll: on a small screen (like CI's emulator) the option can be below the
     // visible part of the list, where a tap would miss it and leave the list open.
@@ -342,11 +340,11 @@ class M1EndToEndTest {
     node(ProfileSetupTestTags.yearOption(YEAR)).performScrollTo().performClick()
     node(ProfileSetupTestTags.CONTINUE).performScrollTo().performClick()
     // Step 2 of 2 (#230): pick an interest, then Finish saves the profile.
-    await(ProfileSetupTestTags.INTERESTS)
+    compose.awaitTag(ProfileSetupTestTags.INTERESTS)
     node(ProfileSetupTestTags.interest(INTEREST)).performScrollTo().performClick()
     node(ProfileSetupTestTags.FINISH).performScrollTo().performClick()
 
-    await(C.Tag.app_shell)
+    compose.awaitTag(C.Tag.app_shell)
     val saved = fakeProfiles.createdProfiles.single()
     assertEquals(UID, saved.uid)
     assertEquals(SECTION, saved.section)
@@ -355,39 +353,41 @@ class M1EndToEndTest {
   }
 
   private fun browseUpcomingEvents() {
-    await(EventsTags.LIST)
+    compose.awaitTag(EventsTags.LIST)
     node(EventsTags.dayHeader(0)).assertTextContains("Tomorrow")
     node(EventsTags.card(PARTY.id)).assertTextContains(PARTY.title, substring = true)
 
     node(EventsTags.card(PARTY.id)).performClick()
-    await(EventDetailTags.SCREEN)
+    compose.awaitTag(EventDetailTags.SCREEN)
     node(EventDetailTags.TITLE).assertTextContains(PARTY.title)
     node(EventDetailTags.BACK).performClick()
-    await(EventsTags.LIST)
+    compose.awaitTag(EventsTags.LIST)
   }
 
   private fun seeMyEvents() {
     node(StudentEventsTags.MY_EVENTS).performClick()
-    await(MyEventsTags.card(PARTY.id))
+    compose.awaitTag(MyEventsTags.card(PARTY.id))
 
     node(MyEventsTags.card(PARTY.id)).performClick()
-    await(EventDetailTags.SCREEN)
+    compose.awaitTag(EventDetailTags.SCREEN)
     node(EventDetailTags.TITLE).assertTextContains(PARTY.title)
     // The student is going, so the party names its organizer (#281).
-    awaitMatch(hasTestTag(EventDetailTags.ORGANIZER_NAME) and hasText("by $PARTY_ORGANIZER_NAME"))
+    compose.awaitNode(
+        hasTestTag(EventDetailTags.ORGANIZER_NAME) and hasText("by $PARTY_ORGANIZER_NAME")
+    )
     node(EventDetailTags.BACK).performClick()
     // Back returns to My events, not to Upcoming.
-    await(MyEventsTags.card(PARTY.id))
+    compose.awaitTag(MyEventsTags.card(PARTY.id))
 
     node(StudentEventsTags.UPCOMING).performClick()
-    await(EventsTags.LIST)
+    compose.awaitTag(EventsTags.LIST)
   }
 
   private fun createPublicEvent() {
     node(C.Tag.create_event_button).performClick()
-    await(C.Tag.create_event_screen)
+    compose.awaitTag(C.Tag.create_event_screen)
     // A student organizes in their own name (#134).
-    await(C.Tag.create_event_organized_by)
+    compose.awaitTag(C.Tag.create_event_organized_by)
     node(C.Tag.create_event_organized_by).assertTextEquals("Organized by you")
     type(C.Tag.create_event_title, NEW_TITLE)
     node(C.Tag.createEventCategory(EventCategory.STUDY.name)).performScrollTo().performClick()
@@ -399,7 +399,7 @@ class M1EndToEndTest {
     node(C.Tag.create_event_public).performScrollTo().performClick()
     node(C.Tag.create_event_submit).performClick()
 
-    await(C.Tag.event_created_screen)
+    compose.awaitTag(C.Tag.event_created_screen)
     val created = fakeEvents.events.single { it.title == NEW_TITLE }
     assertEquals(EventCategory.STUDY, created.category)
     assertEquals(NEW_DATE.atTime(LocalTime.of(18, 0)).atZone(ZURICH).toInstant(), created.startTime)
@@ -425,63 +425,63 @@ class M1EndToEndTest {
 
   private fun pickRolexWithTheSearch() {
     node(C.Tag.create_event_location).performScrollTo().performClick()
-    await(LocationPickerTags.SCREEN)
+    compose.awaitTag(LocationPickerTags.SCREEN)
     compose.typeText(node(LocationPickerTags.QUERY), "Rolex")
     node(LocationPickerTags.SEARCH).performClick()
-    await(LocationPickerTags.result(0))
+    compose.awaitTag(LocationPickerTags.result(0))
     node(LocationPickerTags.result(0)).performClick()
     node(LocationPickerTags.USE).performClick()
-    await(C.Tag.create_event_screen)
+    compose.awaitTag(C.Tag.create_event_screen)
     node(C.Tag.create_event_location).assertTextContains(ROLEX.name, substring = true)
   }
 
   private fun findTheNewEvent() {
-    await(EventsTags.LIST)
+    compose.awaitTag(EventsTags.LIST)
     val card = hasText(NEW_TITLE, substring = true) and hasAnyAncestor(hasTestTag(EventsTags.LIST))
-    awaitMatch(card)
+    compose.awaitNode(card)
     compose.onNode(card).performScrollTo().performClick()
-    await(EventDetailTags.SCREEN)
+    compose.awaitTag(EventDetailTags.SCREEN)
     node(EventDetailTags.TITLE).assertTextContains(NEW_TITLE)
     node(EventDetailTags.BACK).performClick()
-    await(EventsTags.LIST)
+    compose.awaitTag(EventsTags.LIST)
   }
 
   private fun seeEventsOnTheMap() {
     node(C.Tag.nav_item_map).performClick()
-    await(C.Tag.screen_map)
+    compose.awaitTag(C.Tag.screen_map)
     val created = fakeEvents.events.single { it.title == NEW_TITLE }
-    await(MapTags.marker(PARTY.id))
-    await(MapTags.marker(created.id))
+    compose.awaitTag(MapTags.marker(PARTY.id))
+    compose.awaitTag(MapTags.marker(created.id))
 
     node(MapTags.marker(created.id)).performClick()
-    await(MapTags.PREVIEW)
+    compose.awaitTag(MapTags.PREVIEW)
     node(MapTags.TITLE).assertTextContains(NEW_TITLE)
   }
 
   private fun showMyFriendCode() {
     node(C.Tag.nav_item_profile).performClick()
-    await(C.Tag.profile_friend_code_entry)
+    compose.awaitTag(C.Tag.profile_friend_code_entry)
     node(C.Tag.profile_friend_code_entry).performClick()
-    await(C.Tag.friend_code_qr)
+    compose.awaitTag(C.Tag.friend_code_qr)
     node(C.Tag.friend_code_heading).assertTextEquals("My friend code")
     node(C.Tag.friend_code_error).assertDoesNotExist()
     node(C.Tag.friend_code_close).performClick()
-    await(C.Tag.profile_friend_code_entry)
+    compose.awaitTag(C.Tag.profile_friend_code_entry)
   }
 
   private fun deleteTheAccount() {
     node(C.Tag.nav_item_profile).performClick()
-    await(C.Tag.profile_privacy_entry)
+    compose.awaitTag(C.Tag.profile_privacy_entry)
     node(C.Tag.profile_privacy_entry).performClick()
-    await(C.Tag.privacy_delete)
+    compose.awaitTag(C.Tag.privacy_delete)
     node(C.Tag.privacy_delete).performScrollTo().performClick()
-    await(DeleteAccountTags.Confirm)
+    compose.awaitTag(DeleteAccountTags.Confirm)
     node(DeleteAccountTags.Confirm).performScrollTo().performClick()
-    await(DeleteAccountTags.Password)
+    compose.awaitTag(DeleteAccountTags.Password)
     type(DeleteAccountTags.Password, PASSWORD)
     node(DeleteAccountTags.Continue).performScrollTo().performClick()
 
-    await(WelcomeTags.Screen)
+    compose.awaitTag(WelcomeTags.Screen)
     assertEquals(PASSWORD, fakeAuth.lastReauthPassword)
     assertEquals(1, fakeDeletion.calls)
     assertEquals(1, cacheClears)
@@ -527,13 +527,6 @@ class M1EndToEndTest {
 
   private fun count(tag: String) = compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().size
 
-  private fun await(tag: String) = awaitMatch(hasTestTag(tag))
-
-  private fun awaitMatch(matcher: SemanticsMatcher) =
-      compose.waitUntil(TIMEOUT_MS) {
-        compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
-      }
-
   /** One button per event marker, tagged like a real marker; the map reports itself loaded. */
   @Composable
   private fun FakeMapRenderer(
@@ -555,8 +548,6 @@ class M1EndToEndTest {
   }
 
   private companion object {
-    // Generous for CI's freshly booted emulator; a passing run doesn't wait for it.
-    const val TIMEOUT_MS = 30_000L
     const val UID = "e2e-student"
     const val NAME = "Alex Example"
     const val EMAIL = "alex.example@epfl.ch"
@@ -582,20 +573,6 @@ class M1EndToEndTest {
         )
 
     /** Tomorrow evening, so the Events tab lists it under "Tomorrow". */
-    val PARTY =
-        Event(
-            id = "party",
-            title = "Balelec warm-up",
-            description = "Meet before the concerts.",
-            category = EventCategory.PARTY,
-            location = Coordinates(latitude = 46.5197, longitude = 6.5657),
-            startTime = Instant.parse("2026-03-03T19:00:00Z"),
-            endTime = Instant.parse("2026-03-03T22:00:00Z"),
-            capacity = null,
-            isPrivate = false,
-            createdBy = PARTY_ORGANIZER,
-            organizerIds = listOf(PARTY_ORGANIZER),
-            allowedUids = listOf(PARTY_ORGANIZER),
-        )
+    val PARTY = upcomingPartyFixture(PARTY_ORGANIZER, allowedUids = listOf(PARTY_ORGANIZER))
   }
 }
