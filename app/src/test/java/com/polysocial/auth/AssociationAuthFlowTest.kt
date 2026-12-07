@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared test doubles, #502).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; onboarding saved state in tests, #303).
 // Contributors: OpenAI Codex (verified association routing regression after stack rebase, #140).
 // Contributors: OpenAI Codex (association onboarding, recreation, session-boundary and validation
@@ -48,20 +49,7 @@ class AssociationAuthFlowTest {
   private val auth = FakeAuthRepository()
   private val profiles = FakeUserProfileRepository()
   private val associations = FakeAssociationRepository()
-  private val signupStore =
-      object : AssociationSignupStore {
-        val emails = mutableSetOf<String>()
-
-        override suspend fun remember(email: String) {
-          emails += email.trim().lowercase()
-        }
-
-        override suspend fun contains(email: String) = email.trim().lowercase() in emails
-
-        override suspend fun clear(email: String) {
-          emails -= email.trim().lowercase()
-        }
-      }
+  private val signupStore = MemoryAssociationSignupStore()
   private val signup = SignUpViewModel(auth, signupStore)
   private val login = LoginViewModel(auth)
   private val welcome = WelcomeViewModel(auth)

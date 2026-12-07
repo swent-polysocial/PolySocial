@@ -1,11 +1,9 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared test doubles, #502).
 // Contributors: Claude Opus 5.5 (wrote these tests, #359); Konstantinos Perdikeas (directed,
 // reviewed and owns them).
 package com.polysocial.ui.friend
 
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.Box
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.captureToImage
@@ -30,17 +28,7 @@ import org.robolectric.annotation.GraphicsMode
 class ScanFriendViewfinderTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-  private val scanner =
-      object : QrScanner {
-        @Composable
-        override fun Camera(
-            scanning: Boolean,
-            torchOn: Boolean,
-            onCode: (String) -> Unit,
-            onError: () -> Unit,
-            modifier: Modifier,
-        ) = Box(modifier)
-      }
+  private val scanner = RecordingQrScanner()
 
   @Test
   fun theCornersAreWhiteAndTheScanLineRed() {

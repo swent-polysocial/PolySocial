@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared test doubles, #502).
 // Contributors: Claude Sonnet 5 (wrote these tests of the reminder permission flow on
 // EventDetailRoute, which only EventDetailViewModel drives EventDetailScreen can't reach, after a
 // SonarCloud new-code-coverage gap on the second PR of #123).
@@ -9,8 +10,6 @@ import android.provider.Settings
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
-import androidx.activity.result.contract.ActivityResultContract
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
@@ -18,7 +17,6 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.core.app.ActivityOptionsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -38,6 +36,7 @@ import com.polysocial.model.reminder.FakeReminderScheduler
 import com.polysocial.model.user.FakePublicProfileRepository
 import com.polysocial.ui.theme.PolySocialTheme
 import com.polysocial.utils.MainDispatcherRule
+import com.polysocial.utils.recordingSinglePermission
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -71,7 +70,7 @@ class EventDetailRouteTest {
   private val auth = FakeAuthRepository(AuthUser(STUDENT, "student@example.com", true))
   private val reminders = FakeReminderScheduler(clock)
   private val lifecycle = ControlledLifecycleOwner()
-  private val registry = RecordingPermissionRegistry()
+  private val registry = recordingSinglePermission()
   private val application = ApplicationProvider.getApplicationContext<Application>()
 
   private val event =
@@ -163,7 +162,7 @@ class EventDetailRouteTest {
     settle()
 
     assertEquals(listOf(Manifest.permission.POST_NOTIFICATIONS), registry.launches)
-    composeTestRule.runOnIdle { registry.respond(granted = true) }
+    composeTestRule.runOnIdle { registry.respond(true) }
     settle()
 
     node(EventDetailTags.REMINDER_SWITCH).assertIsOn()
@@ -178,7 +177,7 @@ class EventDetailRouteTest {
     settle()
     node(EventDetailTags.REMINDER_EXPLANATION_CONTINUE).performClick()
     settle()
-    composeTestRule.runOnIdle { registry.respond(granted = false) }
+    composeTestRule.runOnIdle { registry.respond(false) }
     settle()
 
     node(EventDetailTags.REMINDER_DENIED_NOTE).assertIsDisplayed()
@@ -198,7 +197,7 @@ class EventDetailRouteTest {
     settle()
     node(EventDetailTags.REMINDER_EXPLANATION_CONTINUE).performClick()
     settle()
-    composeTestRule.runOnIdle { registry.respond(granted = false) }
+    composeTestRule.runOnIdle { registry.respond(false) }
     settle()
     node(EventDetailTags.REMINDER_DENIED_NOTE).assertIsDisplayed()
 
@@ -216,27 +215,6 @@ class EventDetailRouteTest {
   private class ControlledLifecycleOwner : LifecycleOwner {
     val registry = LifecycleRegistry.createUnsafe(this)
     override val lifecycle: Lifecycle = registry
-  }
-
-  private class RecordingPermissionRegistry : ActivityResultRegistry() {
-    val launches = mutableListOf<String>()
-    private var requestCode: Int? = null
-
-    override fun <I, O> onLaunch(
-        requestCode: Int,
-        contract: ActivityResultContract<I, O>,
-        input: I,
-        options: ActivityOptionsCompat?,
-    ) {
-      check(contract is ActivityResultContracts.RequestPermission)
-      launches += input as String
-      this.requestCode = requestCode
-    }
-
-    fun respond(granted: Boolean) {
-      val code = checkNotNull(requestCode) { "No permission request was launched." }
-      dispatchResult(code, granted)
-    }
   }
 
   private companion object {

@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared test doubles, #502).
 // Contributors: Claude Opus 5.5 (wrote these tests, #359, and the camera failure test);
 // Konstantinos Perdikeas (directed, reviewed and owns them).
 package com.polysocial.ui.friend
@@ -9,11 +10,7 @@ import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
-import androidx.compose.foundation.layout.Box
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -52,26 +49,12 @@ class ScanFriendRouteTest {
   private var starts = 0
   private var failNextStart = false
 
-  private val scanner =
-      object : QrScanner {
-        @Composable
-        override fun Camera(
-            scanning: Boolean,
-            torchOn: Boolean,
-            onCode: (String) -> Unit,
-            onError: () -> Unit,
-            modifier: Modifier,
-        ) {
-          LaunchedEffect(Unit) {
-            starts++
-            if (failNextStart) {
-              failNextStart = false
-              onError()
-            }
-          }
-          Box(modifier)
-        }
-      }
+  private val scanner = RecordingQrScanner {
+    starts++
+    val failed = failNextStart
+    failNextStart = false
+    failed
+  }
 
   /** A permission dialog that answers [granted] at once. */
   private fun answering(granted: Boolean) =

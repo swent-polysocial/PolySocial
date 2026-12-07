@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared test doubles, #502).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high, wired saved state into map tests).
 // Contributors: OpenAI Codex (rationale-aware results and review regressions, #278).
 // Contributors: OpenAI Codex (permission launcher and foreground lifecycle integration tests, #51).
@@ -12,8 +13,6 @@ import android.provider.Settings
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
-import androidx.activity.result.contract.ActivityResultContract
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,7 +24,6 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.core.app.ActivityOptionsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -43,6 +41,8 @@ import com.polysocial.model.map.MapEventResult
 import com.polysocial.model.map.MapEventSource
 import com.polysocial.ui.theme.PolySocialTheme
 import com.polysocial.utils.MainDispatcherRule
+import com.polysocial.utils.recordingMultiplePermissions
+import com.polysocial.utils.respondCoarse
 import io.mockk.every
 import io.mockk.spyk
 import kotlinx.coroutines.awaitCancellation
@@ -63,7 +63,10 @@ class MapRouteTest {
   private val event = validEvent(title = "Campus study session").copy(id = "event")
   private val location = FakeLocationService()
   private val owner = ControlledLifecycleOwner()
-  private val registry = RecordingPermissionRegistry { location.permissionRequested }
+  private val promptFlagsAtLaunch = mutableListOf<Boolean>()
+  private val registry = recordingMultiplePermissions {
+    promptFlagsAtLaunch += location.permissionRequested
+  }
   private val registryOwner =
       object : ActivityResultRegistryOwner {
         override val activityResultRegistry: ActivityResultRegistry = registry
@@ -143,7 +146,7 @@ class MapRouteTest {
         ),
         registry.launches,
     )
-    assertEquals(listOf(true), registry.promptFlagsAtLaunch)
+    assertEquals(listOf(true), promptFlagsAtLaunch)
     assertEquals(0, location.requestCount)
     composeRule.onNodeWithTag(MapTags.SETUP).assertIsDisplayed()
     moveTo(Lifecycle.State.STARTED)
@@ -163,7 +166,7 @@ class MapRouteTest {
   @Test
   fun deniedCallback_keepsPreviewAndDetailsUsableAndRemountDoesNotPromptAgain() {
     show()
-    composeRule.runOnIdle { registry.respond(grantedCoarse = false) }
+    composeRule.runOnIdle { registry.respondCoarse(denyFine = true, granted = false) }
     settle()
     assertEquals(0, location.requestCount)
     assertEquals(listOf(event), viewModel.uiState.value.events)
@@ -190,7 +193,7 @@ class MapRouteTest {
     composeRule.runOnIdle {
       location.permissionGranted = true
       location.result = LocationResult.Available(event.location)
-      registry.respond(grantedCoarse = true)
+      registry.respondCoarse(denyFine = true, granted = true)
     }
     settle()
     assertEquals(0, location.requestCount)
@@ -243,12 +246,12 @@ class MapRouteTest {
   fun permanentDenialTurnOnOpensThisAppsSettingsWithoutAnotherDialog() {
     showRationale = true
     show()
-    composeRule.runOnIdle { registry.respond(grantedCoarse = false) }
+    composeRule.runOnIdle { registry.respondCoarse(denyFine = true, granted = false) }
     settle()
     composeRule.onNodeWithTag(MapTags.LOCATION_ACTION).performClick()
     settle()
     showRationale = false
-    composeRule.runOnIdle { registry.respond(grantedCoarse = false) }
+    composeRule.runOnIdle { registry.respondCoarse(denyFine = true, granted = false) }
     settle()
     composeRule.onNodeWithTag(MapTags.LOCATION_ACTION).performClick()
     settle()
@@ -264,7 +267,7 @@ class MapRouteTest {
   @Test
   fun recoverableDenialTurnOnRequestsApproximatePermissionAgain() {
     show()
-    composeRule.runOnIdle { registry.respond(grantedCoarse = false) }
+    composeRule.runOnIdle { registry.respondCoarse(denyFine = true, granted = false) }
     settle()
     composeRule.onNodeWithTag(MapTags.LOCATION_ACTION).performClick()
     settle()
@@ -276,7 +279,7 @@ class MapRouteTest {
   fun dismissedDialog_turnOnAsksAgainEvenWithoutARationale() {
     showRationale = null
     show()
-    composeRule.runOnIdle { registry.respond(grantedCoarse = false) }
+    composeRule.runOnIdle { registry.respondCoarse(denyFine = true, granted = false) }
     settle()
     assertEquals(MapLocationState.Denied, viewModel.uiState.value.locationState)
     composeRule.onNodeWithTag(MapTags.LOCATION_ACTION).performClick()
@@ -293,7 +296,7 @@ class MapRouteTest {
   fun interruptedRequest_canBeRetriedWithoutOpeningSettings() {
     showRationale = false
     show()
-    composeRule.runOnIdle { registry.interrupt() }
+    composeRule.runOnIdle { registry.respond(emptyMap()) }
     settle()
     composeRule.onNodeWithTag(MapTags.LOCATION_ACTION).performClick()
     settle()
@@ -304,39 +307,5 @@ class MapRouteTest {
   private class ControlledLifecycleOwner : LifecycleOwner {
     val registry = LifecycleRegistry.createUnsafe(this)
     override val lifecycle: Lifecycle = registry
-  }
-
-  private class RecordingPermissionRegistry(private val promptRequested: () -> Boolean) :
-      ActivityResultRegistry() {
-    val launches = mutableListOf<List<String>>()
-    val promptFlagsAtLaunch = mutableListOf<Boolean>()
-    private var requestCode: Int? = null
-
-    override fun <I, O> onLaunch(
-        requestCode: Int,
-        contract: ActivityResultContract<I, O>,
-        input: I,
-        options: ActivityOptionsCompat?,
-    ) {
-      check(contract is ActivityResultContracts.RequestMultiplePermissions)
-      launches += (input as Array<*>).map { it as String }
-      promptFlagsAtLaunch += promptRequested()
-      this.requestCode = requestCode
-    }
-
-    fun respond(grantedCoarse: Boolean) {
-      val code = checkNotNull(requestCode) { "No permission request was launched." }
-      dispatchResult(
-          code,
-          mapOf(
-              Manifest.permission.ACCESS_COARSE_LOCATION to grantedCoarse,
-              Manifest.permission.ACCESS_FINE_LOCATION to false,
-          ),
-      )
-    }
-
-    fun interrupt() {
-      dispatchResult(checkNotNull(requestCode), emptyMap<String, Boolean>())
-    }
   }
 }

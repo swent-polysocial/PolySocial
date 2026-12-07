@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared test doubles, #502).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; onboarding saved state in tests, #303).
 // Contributors: OpenAI Codex (preserve concurrent profile edits, #449).
 // Contributors: Claude (Fable 5.1, Anthropic) drafted the re-authentication stubs for #206; Mohamed
@@ -26,11 +27,13 @@ import com.polysocial.model.account.FakeAccountDeletionRepository
 import com.polysocial.model.association.FakeAssociationRepository
 import com.polysocial.model.auth.*
 import com.polysocial.model.auth.EmptyAssociationSignupStore
+import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.firebase.*
 import com.polysocial.model.network.FakeNetworkMonitor
 import com.polysocial.model.reminder.FakeReminderScheduler
 import com.polysocial.model.user.*
 import com.polysocial.model.user.AccountType
+import com.polysocial.model.user.FakeUserProfileRepository
 import com.polysocial.resources.C
 import com.polysocial.ui.auth.*
 import com.polysocial.ui.login.LoginViewModel
@@ -45,21 +48,19 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class LogoutDeviceTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-  private var user: AuthUser? = AuthUser("student-one", "student.one@epfl.ch", true)
-  private var logouts = 0
+  private val fakeAuth = FakeAuthRepository(AuthUser("student-one", "student.one@epfl.ch", true))
+  private val user
+    get() = fakeAuth.user
+
+  private val logouts
+    get() = fakeAuth.logOutCalls
+
   private var clears = 0
   private var exits = 0
   private val auth =
-      object : AuthRepository {
+      object : AuthRepository by fakeAuth {
         override suspend fun signInWithGoogle(context: Context): GoogleSignInResult =
             error("Unexpected Google sign-in in this test")
-
-        override fun currentUser() = user
-
-        override fun logOut() {
-          logouts++
-          user = null
-        }
 
         override suspend fun logIn(email: String, password: String): LogInResult =
             error("Unexpected login in this test")
@@ -90,11 +91,18 @@ class LogoutDeviceTest {
             error("Unexpected re-authentication in this test")
       }
   private val profiles =
-      object : UserProfileRepository {
-        override suspend fun getProfile(uid: String) =
-            ProfileResult.Found(
-                UserProfile(uid, "student.one@epfl.ch", "Test Student", "IN", "BA1")
-            )
+      object :
+          UserProfileRepository by FakeUserProfileRepository(
+              ProfileResult.Found(
+                  UserProfile(
+                      checkNotNull(user).uid,
+                      "student.one@epfl.ch",
+                      "Test Student",
+                      "IN",
+                      "BA1",
+                  )
+              )
+          ) {
 
         override suspend fun createProfile(profile: UserProfile): CreateProfileResult =
             error("Unexpected profile write in this test")
@@ -103,9 +111,6 @@ class LogoutDeviceTest {
             profile: UserProfile,
             original: UserProfile?,
         ): UpdateProfileResult = error("Unexpected profile write in this test")
-
-        // App start repairs a missing public profile; this student already has one.
-        override suspend fun ensurePublicProfile(uid: String) = EnsurePublicProfileResult.NotNeeded
       }
   private val cache =
       object : SessionCache {
