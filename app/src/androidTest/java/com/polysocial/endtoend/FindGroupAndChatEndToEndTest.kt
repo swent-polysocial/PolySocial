@@ -454,7 +454,7 @@ class FindGroupAndChatEndToEndTest {
 
     val ZURICH: ZoneId = ZoneId.of("Europe/Zurich")
     /** Monday 2 March 2026, 09:00 in Zurich. */
-    val NOW: Instant = Instant.parse("2026-03-02T08:00:00Z")
+    val NOW: Instant = UPCOMING_PARTY_NOW
 
     /** The student. */
     val ME = PublicProfile(UID, "Alex Example", "IN", "BA3", setOf("music", "cinema"))

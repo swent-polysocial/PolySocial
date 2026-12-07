@@ -1,3 +1,5 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; reused the end-to-end wait and cache helpers,
+// #409).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; hermetic event map in app flows, #389).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; #450 under Lucas Pinto Ricardo's supervision and
 // approval).
@@ -53,7 +55,7 @@ import com.polysocial.model.event.EventCategory
 import com.polysocial.model.event.EventModule
 import com.polysocial.model.event.EventRepository
 import com.polysocial.model.event.FakeEventRepository
-import com.polysocial.model.firebase.CacheClearResult
+import com.polysocial.model.firebase.FakeSessionCache
 import com.polysocial.model.firebase.FakeSessionGuard
 import com.polysocial.model.firebase.FakeSessionOwnerStore
 import com.polysocial.model.firebase.FirebaseModule
@@ -211,12 +213,7 @@ class OfflineRegisteredEventsEndToEndTest {
   @BindValue @JvmField val friends: FriendRepository = FakeFriendRepository()
   @BindValue @JvmField val reminders: ReminderScheduler = FakeReminderScheduler(clock)
   @BindValue @JvmField val deletion: AccountDeletionRepository = FakeAccountDeletionRepository()
-  @BindValue
-  @JvmField
-  val cache: SessionCache =
-      object : SessionCache {
-        override suspend fun clear() = CacheClearResult.Cleared
-      }
+  @BindValue @JvmField val cache: SessionCache = FakeSessionCache()
   @BindValue
   @JvmField
   val location: LocationService = FakeLocationService().apply { markPermissionRequested() }
@@ -268,7 +265,7 @@ class OfflineRegisteredEventsEndToEndTest {
     node(EventsTags.card(EVENT.id)).performClick()
     await(EventDetailTags.TITLE)
     assertEventDetail()
-    compose.waitUntil("registration can be saved", TIMEOUT_MS) {
+    compose.waitUntil("registration can be saved", END_TO_END_TIMEOUT_MILLIS) {
       compose
           .onAllNodes(hasTestTag(EventDetailTags.IM_GOING) and isEnabled(), useUnmergedTree = true)
           .fetchSemanticsNodes()
@@ -312,7 +309,7 @@ class OfflineRegisteredEventsEndToEndTest {
   private fun cancelRegistrationWhileOffline() {
     node(EventDetailTags.CANCEL_REGISTRATION).performClick()
     val message = compose.activity.getString(R.string.event_detail_cancel_registration_offline)
-    compose.waitUntil("offline cancellation is explained", TIMEOUT_MS) {
+    compose.waitUntil("offline cancellation is explained", END_TO_END_TIMEOUT_MILLIS) {
       compose.onAllNodes(hasText(message)).fetchSemanticsNodes().isNotEmpty()
     }
     compose.onNode(hasText(message)).assertIsDisplayed()
@@ -323,7 +320,7 @@ class OfflineRegisteredEventsEndToEndTest {
   private fun node(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true)
 
   private fun await(tag: String) =
-      compose.waitUntil("$tag is available", TIMEOUT_MS) {
+      compose.waitUntil("$tag is available", END_TO_END_TIMEOUT_MILLIS) {
         compose
             .onAllNodes(hasTestTag(tag), useUnmergedTree = true)
             .fetchSemanticsNodes()
@@ -331,7 +328,6 @@ class OfflineRegisteredEventsEndToEndTest {
       }
 
   private companion object {
-    const val TIMEOUT_MS = 30_000L
     const val UID = "offline-e2e-student"
     const val EMAIL = "alex.example@epfl.ch"
     const val NAME = "Alex Example"

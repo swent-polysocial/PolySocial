@@ -561,7 +561,7 @@ class M1EndToEndTest {
 
     val ZURICH: ZoneId = ZoneId.of("Europe/Zurich")
     /** Monday 2 March 2026, 09:00 in Zurich. */
-    val NOW: Instant = Instant.parse("2026-03-02T08:00:00Z")
+    val NOW: Instant = UPCOMING_PARTY_NOW
     /** Thursday, within the 14 days the Events tab shows. */
     val NEW_DATE: LocalDate = LocalDate.of(2026, 3, 5)
 
