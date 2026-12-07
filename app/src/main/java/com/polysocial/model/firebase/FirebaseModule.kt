@@ -26,12 +26,12 @@ object FirebaseModule {
   @Provides fun sessionCache(session: FirestoreSession): SessionCache = session
 
   /**
-   * The app's [FirebaseStorage], for the album's photos (#424). Storage retries an upload or a
-   * download for 10 minutes by default, and each chunk of an upload for 1 minute;
-   * [STORAGE_RETRY_MILLIS] bounds all four, so a lost connection shows Try again about half a
-   * minute after it is lost. It bounds the retries of each file, not the whole photo's upload: a
-   * slow upload that keeps progressing is never cut. Inject `Provider<FirebaseStorage>`, so nothing
-   * builds it before it is used.
+   * The app's [FirebaseStorage], for the album's photos (#424) and the profile photos (#453).
+   * Storage retries an upload or a download for 10 minutes by default, and each chunk of an upload
+   * for 1 minute; [STORAGE_RETRY_MILLIS] bounds all four, so a lost connection shows Try again
+   * about half a minute after it is lost. It bounds the retries of each file, not the whole photo's
+   * upload: a slow upload that keeps progressing is never cut. Inject `Provider<FirebaseStorage>`,
+   * so nothing builds it before it is used.
    */
   @Provides
   fun storage(): FirebaseStorage =
