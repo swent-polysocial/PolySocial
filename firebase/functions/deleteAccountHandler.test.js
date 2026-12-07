@@ -32,10 +32,18 @@ const {
   profilePhotoPath,
 } = require("./deleteAccountHandler");
 const { appUsernameRules } = require("../appProfileOptions");
+const { numbered } = require("./testing/paths");
 
 const UID = "student-uid-1";
 const NOW = Date.UTC(2026, 9, 28, 12, 0, 0);
 const RECENT_AUTH_TIME = NOW / 1000 - 60;
+/** The calls of the first transaction, which writes the deletion marker (#425). */
+const MARKER_CALLS = [
+  "collection:users",
+  `get:users/${UID}`,
+  "collection:deletedAccounts",
+  `set:deletedAccounts/${UID}`,
+];
 const OTHER_REGISTRATION = "events/e1/attendees/student-uid-2";
 /**
  * The calls deleting the student's two registrations, as the default fake backend holds them: each
@@ -513,10 +521,29 @@ test("an association is refused and keeps its profile and Auth user", async () =
   }
 });
 
-test("profiles deleted and marked deleted, then the photo, registrations, friendships and chats, then Auth", async () => {
+// From the marker on, the rules refuse the account a new profile and never let an update change
+// accountType, so only an admin could turn it into an association's before the profile
+// transaction; that transaction still checks again, as it did before #425.
+test("a profile turned into an association's after the marker is refused by the profile transaction", async () => {
+  const backend = fakeBackend();
+  let reads = 0;
+  Object.defineProperty(backend.state, "profile", {
+    get: () => ({ accountType: ++reads === 1 ? "student" : "association" }),
+    set: () => assert.fail("the profile is kept"),
+  });
+  await assertHttpsError(call(backend), "failed-precondition", DETAILS.ASSOCIATION);
+  assert.equal(reads, 2);
+  assert.deepEqual(backend.state.deletionMarker, {});
+  assert.notEqual(backend.state.publicProfile, null);
+  assert.equal(backend.state.authUserExists, true);
+});
+
+test("marked deleted, then check-ins, profiles, the photo, registrations, friendships and chats, then Auth", async () => {
   const backend = fakeBackend();
   assert.deepEqual(await call(backend), { deleted: true });
   assert.deepEqual(backend.calls, [
+    ...MARKER_CALLS,
+    ...CHECK_IN_CALLS,
     "collection:users",
     `get:users/${UID}`,
     "collection:deletedAccounts",
@@ -526,7 +553,6 @@ test("profiles deleted and marked deleted, then the photo, registrations, friend
     `delete:publicProfiles/${UID}`,
     `deleteFile:${PHOTO}`,
     ...REGISTRATION_CALLS,
-    ...CHECK_IN_CALLS,
     "collection:friendships",
     ...FRIENDSHIP_CALLS,
     ...CHAT_CALLS,
@@ -546,13 +572,16 @@ test("the username format is the app's", () => {
   assert.equal(USERNAME_PATTERN.source, `^${appUsernameRules().pattern}$`);
 });
 
-test("the student's username is freed in the profile's transaction, before the other steps", async () => {
+test("the student's username is freed in the profile's transaction, before the steps after it", async () => {
   const backend = fakeBackend({
     profile: { accountType: "student", username: "franek" },
     usernames: { "usernames/franek": { uid: UID } },
   });
   assert.deepEqual(await call(backend), { deleted: true });
-  assert.deepEqual(backend.calls.slice(0, 10), [
+  // The marker's transaction and the check-ins come first (#425).
+  const start = MARKER_CALLS.length + CHECK_IN_CALLS.length;
+  assert.deepEqual(backend.calls.slice(0, start), [...MARKER_CALLS, ...CHECK_IN_CALLS]);
+  assert.deepEqual(backend.calls.slice(start, start + 10), [
     "collection:users",
     `get:users/${UID}`,
     "collection:usernames",
@@ -630,14 +659,15 @@ test("a student without registrations is deleted too", async () => {
   assert.equal(backend.state.authUserExists, false);
 });
 
-// The marker is written in the profile transaction, before this step, so the Security Rules refuse
-// a new request from the deleted user's still-valid token: none can be left behind (#357).
+// The marker is written first (#425), and again in the profile transaction, before this step, so
+// the Security Rules refuse a new request from the deleted user's still-valid token: none can be
+// left behind (#357).
 test("the student's friendships are deleted, sent, received or accepted; others' are kept", async () => {
   const backend = fakeBackend();
   await call(backend);
   assert.deepEqual(Object.keys(backend.state.friendships), [OTHER_FRIENDSHIP]);
   const steps = backend.calls.filter((c) => c.startsWith("set:deletedAccounts") || c.startsWith("query:friendships") || c.startsWith("deleteUser"));
-  assert.deepEqual(steps, [`set:deletedAccounts/${UID}`, FRIENDSHIP_CALLS[0], FRIENDSHIP_CALLS[2], `deleteUser:${UID}`]);
+  assert.deepEqual(steps, [`set:deletedAccounts/${UID}`, `set:deletedAccounts/${UID}`, FRIENDSHIP_CALLS[0], FRIENDSHIP_CALLS[2], `deleteUser:${UID}`]);
 });
 
 test("a student without friendships is deleted too", async () => {
@@ -722,6 +752,50 @@ test("a student without check-ins is deleted too", async () => {
   assert.deepEqual(await call(backend), { deleted: true });
   assert.ok(!backend.calls.some((c) => c.startsWith("commit:events/")));
   assert.equal(backend.state.authUserExists, false);
+});
+
+// ---- The marker first, then the check-ins, then the profile (#425) ----
+
+/** `count` check-ins of the student, one per event (`events/e0`, `events/e1`…), and another's. */
+function manyCheckIns(count) {
+  return [...numbered("events/e", count).map((event) => `${event}/checkIns/${UID}`), OTHER_CHECK_IN];
+}
+
+// The album's Storage rules let a student read photos through their check-in, so none may outlive
+// the profile; there is no bound on how many a student has, so they go in batches (#421's PO).
+test("more check-ins than one batch holds are all deleted after the marker and before the profile", async () => {
+  const backend = fakeBackend({ checkIns: manyCheckIns(1001) });
+  assert.deepEqual(await call(backend), { deleted: true });
+  assert.deepEqual([...backend.state.checkIns], [OTHER_CHECK_IN]);
+  const commits = backend.calls.flatMap((c, i) => (c.includes("/checkIns/") ? [i] : []));
+  assert.deepEqual(batchSizes(backend, "events/"), [500, 500, 1]);
+  assert.ok(backend.calls.indexOf(`set:deletedAccounts/${UID}`) < commits[0]);
+  assert.ok(commits.at(-1) < backend.calls.indexOf(`delete:users/${UID}`));
+});
+
+// A run stopped before the profile transaction leaves an account that isn't deleted yet: its
+// profile, its Auth user and the check-ins left, so the album still lets it in, as the PO accepted
+// (#421). The marker already refuses new check-ins, so the retry's queries find only what is left.
+test("a run stopped after the marker or after one batch keeps the profile, and a retry finishes", async () => {
+  for (const [operation, after, left] of [["check-ins-query", 0, 501], ["check-ins-commit", 1, 1]]) {
+    const backend = fakeBackend({ checkIns: manyCheckIns(501) });
+    backend.fail[operation] = { error: backendError(14), once: true, after };
+    await assertHttpsError(call(backend), "unavailable", undefined);
+    assert.deepEqual(backend.logs, [
+      ["error", "deleteAccount step failed", { step: "delete-check-ins", code: 14 }],
+    ], operation);
+    assert.deepEqual(backend.state.deletionMarker, {}, operation);
+    assert.equal(backend.state.checkIns.size, left + 1, operation);
+    assert.notEqual(backend.state.profile, null, operation);
+    assert.notEqual(backend.state.publicProfile, null, operation);
+    assert.equal(backend.state.registrations.size, 3, operation);
+    assert.equal(backend.state.authUserExists, true, operation);
+
+    assert.deepEqual(await call(backend), { deleted: true }, operation);
+    assert.deepEqual([...backend.state.checkIns], [OTHER_CHECK_IN], operation);
+    assert.equal(backend.state.profile, null, operation);
+    assert.equal(backend.state.authUserExists, false, operation);
+  }
 });
 
 // ---- The profile photo (#453) ----
@@ -811,18 +885,26 @@ test("the deletion marker holds nothing but its UID as document ID", async () =>
   assert.deepEqual(backend.state.deletionMarker, {});
 });
 
-test("the marker and the profile deletions are one transaction: all or nothing", async () => {
+// Since #425 the marker has its own first transaction, so a failed profile transaction keeps the
+// marker (written before) and the profiles (all or nothing), and a failed marker deletes nothing.
+test("the marker is written first, on its own, and the profile transaction is all or nothing", async () => {
   const markerFails = fakeBackend();
   markerFails.fail.set = { error: backendError(14) };
   await assertHttpsError(call(markerFails), "unavailable", undefined);
+  assert.equal(markerFails.state.deletionMarker, null);
   assert.notEqual(markerFails.state.profile, null);
   assert.notEqual(markerFails.state.publicProfile, null);
+  assert.equal(markerFails.state.checkIns.size, 3);
   assert.equal(markerFails.state.authUserExists, true);
 
   const deleteFails = fakeBackend();
   deleteFails.fail.delete = { error: backendError(14) };
   await assertHttpsError(call(deleteFails), "unavailable", undefined);
-  assert.equal(deleteFails.state.deletionMarker, null);
+  assert.deepEqual(deleteFails.state.deletionMarker, {});
+  assert.deepEqual([...deleteFails.state.checkIns], [OTHER_CHECK_IN]);
+  assert.notEqual(deleteFails.state.profile, null);
+  assert.notEqual(deleteFails.state.publicProfile, null);
+  assert.equal(deleteFails.state.authUserExists, true);
 });
 
 test("a student without a profile is marked deleted too", async () => {
@@ -859,9 +941,11 @@ test("only the user's profiles, marker, registrations, check-ins, friendships, c
   assert.deepEqual(collections, [
     "collection:users",
     "collection:deletedAccounts",
+    "collectionGroup:checkIns",
+    "collection:users",
+    "collection:deletedAccounts",
     "collection:publicProfiles",
     "collectionGroup:attendees",
-    "collectionGroup:checkIns",
     "collection:friendships",
     "collection:chats",
     `collection:users/${UID}/hiddenChats`,
@@ -870,9 +954,9 @@ test("only the user's profiles, marker, registrations, check-ins, friendships, c
     `collection:users/${UID}/readGroupChats`,
   ]);
   // Events are read and written only by the registrations' transactions, for their attendeeCount,
-  // and under them only the student's own check-ins are deleted (#472).
+  // and under them only the student's own check-ins are deleted (#472), before the profile (#425).
   const eventCalls = backend.calls.filter((c) => c.includes("events"));
-  assert.deepEqual(eventCalls, [...REGISTRATION_CALLS.slice(2, 8), CHECK_IN_CALLS[2]]);
+  assert.deepEqual(eventCalls, [CHECK_IN_CALLS[2], ...REGISTRATION_CALLS.slice(2, 8)]);
 });
 
 test("account deletion leaves other members and removes empty groups and own markers", async () => {
@@ -962,7 +1046,7 @@ test("a profile read that can't reach Firestore is unavailable and deletes nothi
   }
 });
 
-test("a transaction aborted by concurrent writes is unavailable and deletes nothing", async () => {
+test("a profile transaction aborted by concurrent writes is unavailable and keeps the profile", async () => {
   for (const code of [10, "aborted"]) {
     const backend = fakeBackend();
     backend.fail.delete = { error: backendError(code) };
@@ -1024,11 +1108,12 @@ test("a failed step logs only its name and the error code, a success logs nothin
   await assertHttpsError(call(refused), "failed-precondition", DETAILS.ASSOCIATION);
   assert.deepEqual(refused.logs, []);
 
+  // The profile's first read is the marker's transaction's (#425).
   const profileFailed = fakeBackend();
   profileFailed.fail.get = { error: backendError(14) };
   await assertHttpsError(call(profileFailed), "unavailable", undefined);
   assert.deepEqual(profileFailed.logs, [
-    ["error", "deleteAccount step failed", { step: "delete-profile", code: 14 }],
+    ["error", "deleteAccount step failed", { step: "write-deletion-marker", code: 14 }],
   ]);
 
   const authFailed = fakeBackend();
@@ -1053,7 +1138,7 @@ test("a failed step logs only its name and the error code, a success logs nothin
   noCode.fail.get = { error: new TypeError(`unexpected for ${UID}`) };
   await assertHttpsError(call(noCode), "internal", undefined);
   assert.deepEqual(noCode.logs, [
-    ["error", "deleteAccount step failed", { step: "delete-profile", code: null }],
+    ["error", "deleteAccount step failed", { step: "write-deletion-marker", code: null }],
   ]);
   for (const backend of [profileFailed, authFailed, registrationsFailed, noCode]) {
     const logged = JSON.stringify(backend.logs);

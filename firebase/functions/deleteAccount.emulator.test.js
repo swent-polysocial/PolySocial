@@ -305,7 +305,7 @@ test("a deletion stopped at the check-ins keeps the Auth user, and a retry delet
     });
   }
   await seedRegistration("e1", uid);
-  // The profile and the registrations use transactions, so the first batch is the check-ins'.
+  // The marker and the profile use transactions, so the first batch is the check-ins'.
   let commits = 0;
   const failingDb = new Proxy(db, { get(target, key) {
     if (key === "batch") return () => {
@@ -330,13 +330,179 @@ test("a deletion stopped at the check-ins keeps the Auth user, and a retry delet
   assert.deepEqual(logs, [["deleteAccount step failed", { step: "delete-check-ins", code: 14 }]]);
   assert.equal(await authUserExists(uid), true);
   assert.equal(await documentExists(`deletedAccounts/${uid}`), true);
-  assert.equal(await documentExists(`events/e1/attendees/${uid}`), false);
+  // Since #425 the check-ins go right after the marker, before the profile and the registrations.
+  assert.equal(await documentExists(`users/${uid}`), true);
+  assert.equal(await documentExists(`events/e1/attendees/${uid}`), true);
   assert.equal((await db.collectionGroup("checkIns").where("uid", "==", uid).get()).size, 2);
 
   assert.equal((await callDeleteAccount(token)).status, 200);
   const left = await db.collectionGroup("checkIns").get();
   assert.deepEqual(left.docs.map((document) => document.ref.path), ["events/e1/checkIns/fictional-other"]);
   assert.equal(await authUserExists(uid), false);
+});
+
+/**
+ * Stores a location check-in of `uid` at each of `eventIds`, as the app writes it, in batches of
+ * at most 500 writes.
+ */
+async function seedCheckIns(uid, eventIds) {
+  for (let start = 0; start < eventIds.length; start += 500) {
+    const batch = db.batch();
+    for (const eventId of eventIds.slice(start, start + 500)) {
+      batch.set(db.doc(`events/${eventId}/checkIns/${uid}`), {
+        uid, checkedInAt: new Date(), method: "location", expiresAt: new Date(),
+      });
+    }
+    await batch.commit();
+  }
+}
+
+/** How many check-ins of `uid` are stored. */
+async function checkInsOf(uid) {
+  return (await db.collectionGroup("checkIns").where("uid", "==", uid).get()).size;
+}
+
+/**
+ * The emulator's Firestore, running `before(n)` before its `n`th transaction (from 1) and
+ * `after(n)` once it has committed.
+ */
+function watchTransactions({ before = async () => {}, after = async () => {} }) {
+  let transactions = 0;
+  return new Proxy(db, {
+    get(target, key) {
+      if (key === "runTransaction") {
+        return async (...args) => {
+          const n = ++transactions;
+          await before(n);
+          const result = await target.runTransaction(...args);
+          await after(n);
+          return result;
+        };
+      }
+      const value = Reflect.get(target, key);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
+// The album's Storage rules let a student read photos through a check-in, and a student's
+// check-ins have no upper bound: they go in batches, after the marker and before the profile, so
+// none outlives it (#425, the PO's second review of #421).
+test("more check-ins than one batch holds are all deleted before the profile (#425)", async () => {
+  const uid = await seedUser("student@epfl.ch", { accountType: "student" });
+  await seedCheckIns(uid, Array.from({ length: 501 }, (_, i) => `e${i}`));
+  await seedCheckIns("fictional-other", ["e0"]);
+  // The first transaction writes the marker, the second deletes the profile.
+  let leftAtProfile = null;
+  const watched = watchTransactions({ before: async (n) => {
+    if (n === 2) leftAtProfile = await checkInsOf(uid);
+  } });
+
+  assert.deepEqual(await deleteAs(uid, watched), { deleted: true });
+
+  assert.equal(leftAtProfile, 0);
+  assert.equal(await documentExists(`users/${uid}`), false);
+  assert.equal(await checkInsOf(uid), 0);
+  assert.equal(await checkInsOf("fictional-other"), 1);
+});
+
+test("a run stopped after one batch of check-ins keeps the profile, and Retry deletes the rest, then it (#425)", async () => {
+  const uid = await seedUser("student@epfl.ch", { accountType: "student" });
+  const token = await signIn("student@epfl.ch");
+  await seedCheckIns(uid, Array.from({ length: 501 }, (_, i) => `e${i}`));
+  // The marker and the profile use transactions, so the first two batches are the check-ins'.
+  let commits = 0;
+  const failingDb = new Proxy(db, { get(target, key) {
+    if (key === "batch") return () => {
+      const batch = target.batch();
+      const commit = batch.commit.bind(batch);
+      batch.commit = async () => {
+        if (++commits === 2) throw Object.assign(new Error("Fictional failure"), { code: 14 });
+        return commit();
+      };
+      return batch;
+    };
+    const value = Reflect.get(target, key);
+    return typeof value === "function" ? value.bind(target) : value;
+  } });
+
+  await assert.rejects(deleteAs(uid, failingDb), { code: "unavailable" });
+
+  assert.equal(await checkInsOf(uid), 1);
+  assert.equal(await documentExists(`deletedAccounts/${uid}`), true);
+  assert.equal(await documentExists(`users/${uid}`), true);
+  assert.equal(await documentExists(`publicProfiles/${uid}`), true);
+  assert.equal(await authUserExists(uid), true);
+
+  assert.equal((await callDeleteAccount(token)).status, 200);
+  assert.equal(await checkInsOf(uid), 0);
+  assert.equal(await documentExists(`users/${uid}`), false);
+  assert.equal(await authUserExists(uid), false);
+});
+
+/**
+ * Checks `uid` in at `eventId` by location through the Firestore emulator's REST API with
+ * `idToken`, so the Security Rules apply, as the app writes it (#467): `expiresAt` is the
+ * event's `endTime` + 30 days, `checkedInAt` the server's time. Returns the HTTP status: 200 when
+ * stored, 403 when the rules refuse it.
+ */
+async function checkInThroughRules(idToken, eventId, uid, endTime) {
+  const base = `projects/${PROJECT_ID}/databases/(default)/documents`;
+  const expiresAt = new Date(endTime.getTime() + 30 * 24 * 60 * 60 * 1000);
+  const response = await fetch(`http://${FIRESTORE_HOST}/v1/${base}:commit`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
+    body: JSON.stringify({ writes: [{
+      update: {
+        name: `${base}/events/${eventId}/checkIns/${uid}`,
+        fields: {
+          uid: { stringValue: uid },
+          method: { stringValue: "location" },
+          expiresAt: { timestampValue: expiresAt.toISOString() },
+        },
+      },
+      updateTransforms: [{ fieldPath: "checkedInAt", setToServerValue: "REQUEST_TIME" }],
+    }] }),
+  });
+  return response.status;
+}
+
+// The marker is written in its own first transaction, and the check-ins' query starts after it
+// has committed: a check-in committed before is found and deleted, and the rules refuse one
+// written after (#425). The deleted user's token stays valid, so another of their phones could
+// try.
+test("a check-in committed just before the marker is deleted, one written after it is refused (#425)", async () => {
+  const uid = await seedUser("student@epfl.ch", { accountType: "student" });
+  const token = await signIn("student@epfl.ch");
+  const endTime = new Date(Date.now() + 60 * 60 * 1000);
+  for (const eventId of ["before", "after"]) {
+    await db.doc(`events/${eventId}`).set({
+      title: "Fictional study session",
+      createdBy: "fictional-organizer",
+      organizerIds: ["fictional-organizer"],
+      allowedUids: ["fictional-organizer"],
+      allowedSections: [],
+      isPrivate: false,
+      startTime: new Date(Date.now() - 10 * 60 * 1000),
+      endTime,
+    });
+    await seedRegistration(eventId, uid);
+  }
+  const statuses = {};
+  // Just before the marker's transaction, then just after it, before the check-ins' step.
+  const racing = watchTransactions({
+    before: async (n) => {
+      if (n === 1) statuses.before = await checkInThroughRules(token, "before", uid, endTime);
+    },
+    after: async (n) => {
+      if (n === 1) statuses.after = await checkInThroughRules(token, "after", uid, endTime);
+    },
+  });
+
+  assert.deepEqual(await deleteAs(uid, racing), { deleted: true });
+
+  assert.deepEqual(statuses, { before: 200, after: 403 });
+  assert.equal(await checkInsOf(uid), 0);
 });
 
 test("a student's friendships are deleted, other students' are kept (#357)", async () => {
