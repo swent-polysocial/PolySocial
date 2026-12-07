@@ -1,15 +1,13 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared test doubles, #502).
 // Contributors: Claude Opus 5.5 (wrote these tests, #359, and the review fixes' tests; the card's
 // tags renamed when it was shared, #368); Konstantinos Perdikeas (directed, reviewed and owns
 // them).
 package com.polysocial.ui.friend
 
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.Box
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -32,35 +30,12 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /** A camera stand-in: CI has no camera, so tests report codes through [onCode] by hand. */
-private class FakeQrScanner : QrScanner {
-  var scanning: Boolean? = null
-  var torchOn: Boolean? = null
-  var onCode: ((String) -> Unit)? = null
-  var onError: (() -> Unit)? = null
-
-  @Composable
-  override fun Camera(
-      scanning: Boolean,
-      torchOn: Boolean,
-      onCode: (String) -> Unit,
-      onError: () -> Unit,
-      modifier: Modifier,
-  ) {
-    this.scanning = scanning
-    this.torchOn = torchOn
-    this.onCode = onCode
-    this.onError = onError
-    // The screen tags the camera it shows (C.Tag.scan_friend_camera).
-    Box(modifier)
-  }
-}
-
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w360dp-h800dp")
 class ScanFriendScreenTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-  private val scanner = FakeQrScanner()
+  private val scanner = RecordingQrScanner()
   private val lea = PublicProfile("lea", "Léa Martin", "IN", "BA3", setOf("sports", "cinema"))
   private val calls = mutableListOf<String>()
 
