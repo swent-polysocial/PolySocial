@@ -43,9 +43,14 @@ class ChatsScreenTest {
   private val opened = mutableListOf<Pair<String, String>>()
   private val openedPairs = mutableListOf<String>()
   private val deletedForMe = mutableListOf<String>()
+  private val deletedGroupsForMe = mutableListOf<Pair<String, String>>()
   private var retries = 0
 
-  private fun show(state: ChatsUiState, withDeleteForMe: Boolean = true) {
+  private fun show(
+      state: ChatsUiState,
+      withDeleteForMe: Boolean = true,
+      withGroupDeleteForMe: Boolean = false,
+  ) {
     composeTestRule.setContent {
       PolySocialTheme {
         ChatsScreen(
@@ -54,6 +59,8 @@ class ChatsScreenTest {
             onRetry = { retries++ },
             onOpenOneToOneChat = { openedPairs += it },
             onDeleteForMe = if (withDeleteForMe) ({ deletedForMe += it }) else null,
+            onDeleteGroupChatForMe =
+                if (withGroupDeleteForMe) ({ e, g -> deletedGroupsForMe += e to g }) else null,
         )
       }
     }
@@ -400,8 +407,13 @@ class ChatsScreenTest {
     assertEquals(emptyList<String>(), openedPairs)
   }
 
+  private val deleteForMeLabel =
+      SemanticsMatcher("long click labelled Delete for me") {
+        it.config.getOrNull(SemanticsActions.OnLongClick)?.label == "Delete for me"
+      }
+
   @Test
-  fun deleteForMe_isNamedForAccessibility_onOneToOneRowsOnly() {
+  fun deleteForMe_isNamedForAccessibility_onlyOnRowsWithTheirCallback() {
     show(
         ChatsUiState.Chats(
             listOf(
@@ -412,13 +424,7 @@ class ChatsScreenTest {
         )
     )
 
-    composeTestRule
-        .onNodeWithTag(ChatsTags.oneToOneRow("lea~me"))
-        .assert(
-            SemanticsMatcher("long click labelled Delete for me") {
-              it.config.getOrNull(SemanticsActions.OnLongClick)?.label == "Delete for me"
-            }
-        )
+    composeTestRule.onNodeWithTag(ChatsTags.oneToOneRow("lea~me")).assert(deleteForMeLabel)
     val group = composeTestRule.onNodeWithTag(ChatsTags.row("party", "g1"))
     group.assert(hasLongClick.not())
     group.performTouchInput { longClick() }
@@ -442,5 +448,43 @@ class ChatsScreenTest {
     lea.performTouchInput { longClick() }
     composeTestRule.onNodeWithTag(ChatsTags.DELETE_FOR_ME).assertDoesNotExist()
     assertEquals(listOf("lea~me"), openedPairs)
+  }
+
+  // ---- Delete for me in group chats (#442) ----
+
+  @Test
+  fun aLongPressOnAGroupRow_offersDeleteForMe_forAGroupWithoutAMessageToo() {
+    show(
+        ChatsUiState.Chats(listOf(row("g1"), row("g2", latest = null)), isOffline = false),
+        withGroupDeleteForMe = true,
+    )
+
+    for (groupId in listOf("g1", "g2")) {
+      composeTestRule.onNodeWithTag(ChatsTags.row("party", groupId)).performTouchInput {
+        longClick()
+      }
+      composeTestRule
+          .onNodeWithTag(ChatsTags.DELETE_FOR_ME)
+          .assertIsDisplayed()
+          .assert(hasText("Delete for me"))
+          .performClick()
+      composeTestRule.onNodeWithTag(ChatsTags.DELETE_FOR_ME).assertDoesNotExist()
+    }
+
+    assertEquals(listOf("party" to "g1", "party" to "g2"), deletedGroupsForMe)
+    assertEquals(emptyList<String>(), deletedForMe)
+    assertEquals(emptyList<Pair<String, String>>(), opened)
+  }
+
+  @Test
+  fun aGroupRowsDeleteForMe_isNamedForAccessibility_andATapStillOpensTheChat() {
+    show(ChatsUiState.Chats(listOf(row("g1")), isOffline = false), withGroupDeleteForMe = true)
+
+    val group = composeTestRule.onNodeWithTag(ChatsTags.row("party", "g1"))
+    group.assert(deleteForMeLabel)
+    group.performClick()
+
+    assertEquals(listOf("party" to "g1"), opened)
+    assertEquals(emptyList<Pair<String, String>>(), deletedGroupsForMe)
   }
 }

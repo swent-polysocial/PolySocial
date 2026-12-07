@@ -7,7 +7,6 @@
 package com.polysocial.ui.chat
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -88,7 +87,7 @@ object ChatsTags {
   /** The row of the one-to-one chat [pairId] (#432). */
   fun oneToOneRow(pairId: String) = "chats_one_to_one_row_$pairId"
 
-  /** Delete for me, in the menu a long press on a one-to-one row opens (#438). */
+  /** Delete for me, in the menu a long press on a row opens (#438, group rows since #442). */
   const val DELETE_FOR_ME = "chats_delete_for_me"
   const val DELETE_FOR_ME_CONFIRM = "chats_delete_for_me_confirm"
   const val DELETE_FOR_ME_CANCEL = "chats_delete_for_me_cancel"
@@ -99,8 +98,8 @@ object ChatsTags {
 /**
  * The Chats tab (#364): the student's group and one-to-one chats (#432), newest activity first.
  * [onOpenChat] opens a group chat, given its event and group; [onOpenOneToOneChat] a chat with a
- * friend, given its pair ID. A one-to-one row's menu deletes its chat for the student, after its
- * confirmation, with a notice and Try again when it fails (#438).
+ * friend, given its pair ID. A row's menu deletes its chat for the student, after its confirmation,
+ * with a notice and Try again when it fails (#438, and group rows since #442).
  */
 @Composable
 fun ChatsRoute(
@@ -118,6 +117,7 @@ fun ChatsRoute(
         viewModel::retry,
         onOpenOneToOneChat = onOpenOneToOneChat,
         onDeleteForMe = viewModel::askDeleteForMe,
+        onDeleteGroupChatForMe = viewModel::askDeleteGroupChatForMe,
     )
     // Figma "Delete for me · failed": 20 dp from the sides, 16 dp above the navigation bar.
     DeleteForMe(
@@ -138,7 +138,9 @@ fun ChatsRoute(
  *
  * With [onDeleteForMe], a long press on a one-to-one row, read-only ones included, opens a menu
  * with Delete for me, which calls it with the row's pair ID (#438, Figma "Delete for me · row
- * action"); group rows have no menu. Without it, no row has one.
+ * action"). With [onDeleteGroupChatForMe], a long press on a group row opens the same menu, which
+ * calls it with the row's event and group IDs (#442; Figma draws only the group's confirmation, so
+ * the menu sits as on a one-to-one row). A row without its callback has no menu.
  */
 @Composable
 fun ChatsScreen(
@@ -148,6 +150,7 @@ fun ChatsScreen(
     modifier: Modifier = Modifier,
     onOpenOneToOneChat: (pairId: String) -> Unit = {},
     onDeleteForMe: ((pairId: String) -> Unit)? = null,
+    onDeleteGroupChatForMe: ((eventId: String, groupId: String) -> Unit)? = null,
 ) {
   when (state) {
     ChatsUiState.Loading -> LoadingState(stringResource(R.string.loading_chats), modifier)
@@ -186,7 +189,15 @@ fun ChatsScreen(
             ) {
               items(state.rows, key = ::rowKey) { row ->
                 when (row) {
-                  is ChatRow -> ChatRowItem(row) { onOpenChat(row.eventId, row.groupId) }
+                  is ChatRow ->
+                      ChatRowItem(
+                          row,
+                          onClick = { onOpenChat(row.eventId, row.groupId) },
+                          onDeleteForMe =
+                              onDeleteGroupChatForMe?.let { delete ->
+                                { delete(row.eventId, row.groupId) }
+                              },
+                      )
                   is OneToOneChatRow ->
                       OneToOneRowItem(
                           row,
@@ -201,14 +212,23 @@ fun ChatsScreen(
   }
 }
 
+/**
+ * A group row (Figma section 16): the event's tile and title, the time, the members, the latest
+ * text. With [onDeleteForMe], a long press opens the Delete for me menu (#442).
+ */
 @Composable
-private fun ChatRowItem(row: ChatRow, onClick: () -> Unit) {
-  Column(
-      Modifier.fillMaxWidth()
-          .clickable(role = Role.Button, onClick = onClick)
-          .unreadState(row.unread)
-          .testTag(ChatsTags.row(row.eventId, row.groupId))
-  ) {
+private fun ChatRowItem(row: ChatRow, onClick: () -> Unit, onDeleteForMe: (() -> Unit)?) {
+  DeleteForMeRow(onClick, onDeleteForMe) { rowModifier ->
+    ChatRowContent(
+        row,
+        rowModifier.unreadState(row.unread).testTag(ChatsTags.row(row.eventId, row.groupId)),
+    )
+  }
+}
+
+@Composable
+private fun ChatRowContent(row: ChatRow, modifier: Modifier) {
+  Column(modifier) {
     Row(
         Modifier.padding(vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -266,11 +286,11 @@ private fun OneToOneRowItem(
         ChatListFriend.Unavailable -> stringResource(R.string.student_profile_unavailable)
         ChatListFriend.Loading -> null
       }
-  DeleteForMeRow(onClick, onDeleteForMe) { clickable ->
+  DeleteForMeRow(onClick, onDeleteForMe) { rowModifier ->
     OneToOneRowContent(
         row,
         name,
-        clickable.unreadState(row.unread).testTag(ChatsTags.oneToOneRow(row.pairId)),
+        rowModifier.unreadState(row.unread).testTag(ChatsTags.oneToOneRow(row.pairId)),
     )
   }
 }
@@ -284,7 +304,7 @@ private fun OneToOneRowItem(
 private fun DeleteForMeRow(
     onClick: () -> Unit,
     onDeleteForMe: (() -> Unit)?,
-    content: @Composable (clickable: Modifier) -> Unit,
+    content: @Composable (rowModifier: Modifier) -> Unit,
 ) {
   var menu by remember { mutableStateOf(false) }
   val deleteForMe = stringResource(R.string.chats_delete_for_me)
