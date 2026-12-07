@@ -237,6 +237,30 @@ class ChatsRouteTest {
     assertEquals(null, messages.hiddenGroupChatUpToOf("party", party.id))
   }
 
+  @Test
+  fun groupMarkersThatCantBeRead_showTheNote_andRetryListsTheGroupsWithoutTheDeletedOne() {
+    val party = seedParty()
+    val other = groups.seedGroup("party", listOf("me"))
+    messages.seedHiddenGroupChat("party", party.id, NOON)
+    seedLeasChat()
+    messages.hiddenGroupChatsReadFailure = FakeMessageRepository.ReadFailure.NETWORK
+    show()
+
+    composeTestRule.onNodeWithTag(ChatsTags.PARTLY_FAILED).assertExists()
+    composeTestRule.onNodeWithTag(ChatsTags.row("party", party.id)).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(ChatsTags.row("party", other.id)).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(ChatsTags.oneToOneRow(leaChat)).assertExists()
+
+    messages.hiddenGroupChatsReadFailure = null
+    composeTestRule.onNodeWithTag(ChatsTags.PARTLY_FAILED_RETRY).performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(ChatsTags.PARTLY_FAILED).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(ChatsTags.row("party", party.id)).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(ChatsTags.row("party", other.id)).assertExists()
+    composeTestRule.onNodeWithTag(ChatsTags.oneToOneRow(leaChat)).assertExists()
+  }
+
   private companion object {
     val NOON: Instant = Instant.parse("2030-01-02T11:00:00Z")
   }

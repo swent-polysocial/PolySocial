@@ -1757,6 +1757,81 @@ class ChatsViewModelTest {
     assertEquals(listOf("group-1"), viewModel.listedGroups())
   }
 
+  @Test
+  fun whileTheGroupChatsCantBeRead_noGroupChatCanBeAsked_butAOneToOneChatCan() {
+    val party = partyAtNoon()
+    leaChatAtNoon()
+    val failed = MutableStateFlow(false)
+    val viewModel = viewModel(messageRepository = groupMarkersFailingWhen(failed))
+    runPending()
+    assertEquals(listOf(party.id), viewModel.listedGroups())
+
+    failed.value = true
+    runPending()
+    // The row the student saw is gone with the group chats: asking for it does nothing.
+    viewModel.askDeleteGroupChatForMe("party", party.id)
+    assertNull(viewModel.deleteForMeState.value)
+    viewModel.askDeleteForMe(leaChat)
+    assertEquals(
+        DeleteForMeChat.OneToOne(leaChat, firstName = "Léa", accountDeleted = false),
+        viewModel.deleteForMeState.value?.chat,
+    )
+    viewModel.closeDeleteForMe()
+
+    failed.value = false
+    viewModel.retry()
+    runPending()
+    viewModel.askDeleteGroupChatForMe("party", party.id)
+
+    assertEquals(
+        ChatDeleteForMe(
+            DeleteForMeChat.Group("party", party.id),
+            upTo = NOON,
+            stage = ChatDeleteForMe.Stage.CONFIRMING,
+        ),
+        viewModel.deleteForMeState.value,
+    )
+  }
+
+  @Test
+  fun aGroupDeletionTriedAgainWhileTheGroupChatsFail_keepsItsTime_andRetryListsTheRestOnce() {
+    val party = partyAtNoon()
+    groups.seedGroup("climb", listOf(ME))
+    leaChatAtNoon()
+    val failed = MutableStateFlow(false)
+    val viewModel = viewModel(messageRepository = groupMarkersFailingWhen(failed))
+    runPending()
+    viewModel.askDeleteGroupChatForMe("party", party.id)
+    messages.online = false
+    viewModel.deleteForMe()
+    runPending()
+    assertEquals(ChatDeleteForMe.Stage.OFFLINE, viewModel.deleteForMeState.value?.stage)
+
+    // The group chats fail while the notice shows: the notice stays, the one-to-one chat too.
+    failed.value = true
+    runPending()
+    assertTrue((viewModel.state.value as ChatsUiState.Chats).partlyFailed)
+    assertEquals(ChatDeleteForMe.Stage.OFFLINE, viewModel.deleteForMeState.value?.stage)
+    assertEquals(listOf(leaChat), viewModel.listedPairs())
+
+    clock.now = NOON.plusSeconds(3600)
+    messages.online = true
+    viewModel.deleteForMe()
+    runPending()
+    assertNull(viewModel.deleteForMeState.value)
+    assertEquals(NOON, messages.hiddenGroupChatUpToOf("party", party.id))
+
+    failed.value = false
+    viewModel.retry()
+    runPending()
+
+    val list = viewModel.state.value as ChatsUiState.Chats
+    assertFalse(list.partlyFailed)
+    assertEquals(listOf("group-2"), viewModel.listedGroups())
+    assertEquals(listOf(leaChat), viewModel.listedPairs())
+    assertEquals(2, list.rows.size)
+  }
+
   private companion object {
     const val ME = "me"
 
