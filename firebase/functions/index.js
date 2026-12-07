@@ -17,6 +17,7 @@ const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { REGION, deleteAccountHandler } = require("./deleteAccountHandler");
 const { deleteUnverifiedAccountsHandler } = require("./deleteUnverifiedAccountsHandler");
 const { deleteGroupsOfDeletedEvent, deleteMessagesOfDeletedGroup } = require("./groups");
+const { deleteFilesOfDeletedPhoto, deletePhotosOfDeletedEvent } = require("./photos");
 const { TRIGGER_REGION, deleteRegistrationsOfDeletedEvent } = require("./registrations");
 const { syncFriendLists } = require("./syncFriendLists");
 
@@ -38,14 +39,21 @@ exports.deleteAccount = onCall({ region: REGION }, (request) =>
  * A Firestore trigger on the deletion of a `document` matching the pattern, in TRIGGER_REGION and
  * deployed with retries, so a run that fails is run again until `cleanUp` succeeds. `cleanUp` gets
  * the pattern's parameters (such as `eventId`), the deleted document's data as `deleted`,
- * Firestore and the logger. A Firestore deletion event carries the deleted document (its
- * `oldValue`), so `deleted` is undefined only if an event ever came without it: the event cleanups
- * then don't know the creator and delete, as for a document someone else wrote back
- * ([deleteOrphans]).
+ * Firestore, Cloud Storage (for the album's files, #425) and the logger. A Firestore deletion
+ * event carries the deleted document (its `oldValue`), so `deleted` is undefined only if an event
+ * ever came without it: the event cleanups then don't know the creator and delete, as for a
+ * document someone else wrote back ([deleteOrphans]), and deletePhotoFiles, without the upload
+ * ID, deletes nothing.
  */
 function onDeleted(document, cleanUp) {
   return onDocumentDeleted({ document, region: TRIGGER_REGION, retry: true }, (event) =>
-    cleanUp({ ...event.params, deleted: event.data?.data(), db: getFirestore(), logger }),
+    cleanUp({
+      ...event.params,
+      deleted: event.data?.data(),
+      db: getFirestore(),
+      storage: getStorage(),
+      logger,
+    }),
   );
 }
 
@@ -62,6 +70,18 @@ exports.deleteEventGroups = onDeleted("events/{eventId}", deleteGroupsOfDeletedE
 exports.deleteGroupMessages = onDeleted(
   "events/{eventId}/groups/{groupId}",
   deleteMessagesOfDeletedGroup,
+);
+
+/** Trigger: deletes a deleted event's album photo documents (#425). See photos.js. */
+exports.deleteEventPhotos = onDeleted("events/{eventId}", deletePhotosOfDeletedEvent);
+
+/**
+ * Trigger: deletes the files of a deleted album photo's own upload, whatever deleted the document:
+ * its uploader, the account's or the event's deletion, or the TTL policy (#425). See photos.js.
+ */
+exports.deletePhotoFiles = onDeleted(
+  "events/{eventId}/photos/{photoId}",
+  deleteFilesOfDeletedPhoto,
 );
 
 /**

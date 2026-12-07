@@ -283,8 +283,8 @@ test("a group started again under its ID while deleting still loses every messag
   assert.deepEqual([...documents], ["events/e1/groups/g1"]);
 });
 
-// The manifest the Firebase CLI deploys from, for the three triggers index.js builds with
-// onDeleted: without retries a failed cleanup never runs again, Eventarc delivers eur3's events
+// The manifest the Firebase CLI deploys from, for the triggers index.js builds with onDeleted
+// (the album's two since #425): without retries a failed cleanup never runs again, Eventarc delivers eur3's events
 // only to TRIGGER_REGION, and a trigger on another document never runs for this deletion. The
 // Functions emulator never retries and runs a Firestore trigger in any region, so no emulator test
 // sees these.
@@ -295,6 +295,8 @@ test("the deletion triggers run on their deletion, in TRIGGER_REGION, with retri
     ["deleteEventRegistrations", "events/{eventId}"],
     ["deleteEventGroups", "events/{eventId}"],
     ["deleteGroupMessages", "events/{eventId}/groups/{groupId}"],
+    ["deleteEventPhotos", "events/{eventId}"],
+    ["deletePhotoFiles", "events/{eventId}/photos/{photoId}"],
   ]) {
     const endpoint = functions[name].__endpoint;
     assert.deepEqual(endpoint.region, [TRIGGER_REGION], name);
