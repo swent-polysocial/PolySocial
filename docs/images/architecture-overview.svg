@@ -1,13 +1,13 @@
 <!-- Contributors: Claude (initial architecture overview); OpenAI Codex (Sprint 2 feature slices and access design, #139). -->
-<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="1140" viewBox="0 0 1480 1140" font-family="Segoe UI, Helvetica, Arial, sans-serif">
-<title>PolySocial Sprint 2 architecture</title>
-<desc>UI, pure domain logic, repository boundaries and external services. Green is the Sprint 2 scope including Sprint 1 foundations; blue is later backlog. Planned features are not a claim of implementation.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="1348" viewBox="0 0 1480 1348" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<title>PolySocial architecture</title>
+<desc>UI, pure domain logic, repository boundaries and external services, one row per feature, as on main for M3. Green is built, blue is in progress, yellow is an external service or device API.</desc>
 <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#495057"/></marker></defs>
-<rect width="1480" height="1140" fill="white"/>
-<text x="24" y="28" font-size="22" font-weight="700" text-anchor="start" fill="#212529">PolySocial · Sprint 2 architecture</text>
-<text x="24" y="53" font-size="14" font-weight="400" text-anchor="start" fill="#495057">Planned sprint scope, including S1 foundations · each repeated name denotes the same repository interface</text>
+<rect width="1480" height="1348" fill="white"/>
+<text x="24" y="28" font-size="22" font-weight="700" text-anchor="start" fill="#212529">PolySocial · architecture on main (M3)</text>
+<text x="24" y="53" font-size="14" font-weight="400" text-anchor="start" fill="#495057">One row per feature, from the screens to the services they reach · arrows mean calls / uses</text>
 <text x="179.0" y="85" font-size="17" font-weight="700" text-anchor="middle" fill="#212529">UI layer</text>
-<text x="179.0" y="105" font-size="13" font-weight="400" text-anchor="middle" fill="#495057">Compose + screen ViewModels</text>
+<text x="179.0" y="105" font-size="13" font-weight="400" text-anchor="middle" fill="#495057">Compose screens + their ViewModels</text>
 <text x="472.0" y="85" font-size="17" font-weight="700" text-anchor="middle" fill="#212529">Domain layer</text>
 <text x="472.0" y="105" font-size="13" font-weight="400" text-anchor="middle" fill="#495057">pure Kotlin · no SDKs</text>
 <text x="772.0" y="85" font-size="17" font-weight="700" text-anchor="middle" fill="#212529">Data layer</text>
@@ -15,160 +15,204 @@
 <text x="1218.0" y="85" font-size="17" font-weight="700" text-anchor="middle" fill="#212529">External</text>
 <text x="1218.0" y="105" font-size="13" font-weight="400" text-anchor="middle" fill="#495057">backend or device implementation</text>
 <rect x="24" y="122" width="310" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
-<text x="179.0" y="145" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Authentication · #106, #107</text>
-<text x="179.0" y="163" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">Welcome / Log in + their VMs</text>
-<text x="179.0" y="181" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">Startup / profile setup foundation</text>
+<text x="179.0" y="145" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Accounts and profiles</text>
+<text x="179.0" y="163" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">Welcome, Sign up, Log in, Verify email</text>
+<text x="179.0" y="181" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">Profile setup, My profile, Privacy &amp; data</text>
 <rect x="372" y="122" width="200" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
-<text x="472.0" y="145" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Verified EPFL account</text>
-<text x="472.0" y="163" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">typed sign-in outcome</text>
+<text x="472.0" y="145" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Sign-up checks</text>
+<text x="472.0" y="163" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">EPFL email · name length</text>
+<text x="472.0" y="181" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">username format</text>
 <rect x="612" y="122" width="320" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
-<text x="772.0" y="145" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">AuthRepository + profiles</text>
-<text x="772.0" y="163" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">signInWithGoogle · getProfile</text>
-<text x="772.0" y="181" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">Google credentials stay here</text>
+<text x="772.0" y="145" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">AuthRepository + profile repositories</text>
+<text x="772.0" y="163" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">UserProfile · PublicProfile · Username</text>
+<text x="772.0" y="181" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">AccountDeletionRepository</text>
 <rect x="980" y="122" width="476" height="86" rx="9" fill="#fff3bf" stroke="#e67700" stroke-width="1.6"/>
-<text x="1218.0" y="145" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Firebase Authentication + Firestore users</text>
-<text x="1218.0" y="163" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">Android Credential Manager</text>
-<text x="1218.0" y="181" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">cancel quiet · non-EPFL session removed</text>
+<text x="1218.0" y="145" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Firebase Authentication + Firestore</text>
+<text x="1218.0" y="163" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">users/{uid} private · publicProfiles · usernames</text>
+<text x="1218.0" y="181" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">Google sign-in via Credential Manager · deleteAccount function</text>
 <path d="M337 165 H367" fill="none" stroke="#495057" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M575 165 H607" fill="none" stroke="#495057" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M935 165 H975" fill="none" stroke="#495057" stroke-width="1.5" marker-end="url(#arrow)"/>
 <rect x="24" y="226" width="310" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
-<text x="179.0" y="249" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Map / Events · #50, #51, #114, #115</text>
-<text x="179.0" y="267" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">MapViewModel / EventsViewModel</text>
-<text x="179.0" y="285" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">MapboxRenderer: UI SDK boundary</text>
+<text x="179.0" y="249" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Events and map</text>
+<text x="179.0" y="267" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">Events list, My events, Map, Event detail</text>
+<text x="179.0" y="285" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">MapboxRenderer draws ViewModel state</text>
 <rect x="372" y="226" width="200" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
-<text x="472.0" y="249" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">filterEvents · EventFilter</text>
-<text x="472.0" y="267" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">haversine distance</text>
-<text x="472.0" y="285" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">Clock-injected date range</text>
+<text x="472.0" y="249" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Event filter</text>
+<text x="472.0" y="267" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">search · category · date</text>
+<text x="472.0" y="285" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">haversine distance</text>
 <rect x="612" y="226" width="320" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
-<text x="772.0" y="249" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">EventRepository + LocationService</text>
-<text x="772.0" y="267" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">getUpcomingPublicEvents()</text>
-<text x="772.0" y="285" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">one-off approximate foreground fix</text>
+<text x="772.0" y="249" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">EventRepository + MapEventSource</text>
+<text x="772.0" y="267" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">LocationService: one-off fix, no tracking</text>
+<text x="772.0" y="285" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">DirectionsLauncher</text>
 <rect x="980" y="226" width="476" height="86" rx="9" fill="#fff3bf" stroke="#e67700" stroke-width="1.6"/>
-<text x="1218.0" y="249" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Firestore public events + Android location</text>
-<text x="1218.0" y="267" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">Mapbox: rendered maps / native attribution</text>
-<text x="1218.0" y="285" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">cached events and tiles stay usable</text>
+<text x="1218.0" y="249" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Firestore events/{eventId} + Android location</text>
+<text x="1218.0" y="267" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">Mapbox maps · cached events and tiles stay usable</text>
+<text x="1218.0" y="285" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">the phone's maps app for public-transport directions</text>
 <path d="M337 269 H367" fill="none" stroke="#495057" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M575 269 H607" fill="none" stroke="#495057" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M935 269 H975" fill="none" stroke="#495057" stroke-width="1.5" marker-end="url(#arrow)"/>
 <rect x="24" y="330" width="310" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
-<text x="179.0" y="353" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Shared Event detail · #112</text>
-<text x="179.0" y="371" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">shared screen + per-tab event-ID route</text>
-<text x="179.0" y="389" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">Map / Events / Create entry points</text>
+<text x="179.0" y="353" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Create / Edit event</text>
+<text x="179.0" y="371" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">location picker + place search</text>
+<text x="179.0" y="389" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">co-organizers · capacity · sections</text>
 <rect x="372" y="330" width="200" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
-<text x="472.0" y="353" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Date / overnight labels</text>
-<text x="472.0" y="371" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">haversine distance</text>
+<text x="472.0" y="353" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Event validation</text>
+<text x="472.0" y="371" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">fields · capacity</text>
+<text x="472.0" y="389" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">co-organizer changes</text>
 <rect x="612" y="330" width="320" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
-<text x="772.0" y="353" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">EventRepository.getEvent(id)</text>
-<text x="772.0" y="371" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">live Flow · hand-written decoding</text>
-<text x="772.0" y="389" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">missing / unreadable → not found</text>
+<text x="772.0" y="353" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">EventRepository + GeocodingService</text>
+<text x="772.0" y="371" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">create · update · delete an event</text>
+<text x="772.0" y="389" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">offline write refused, with Retry</text>
 <rect x="980" y="330" width="476" height="86" rx="9" fill="#fff3bf" stroke="#e67700" stroke-width="1.6"/>
-<text x="1218.0" y="353" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Firestore events/{eventId}</text>
-<text x="1218.0" y="371" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">existing public/private read policy</text>
-<text x="1218.0" y="389" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">loading · cache/offline · Retry</text>
+<text x="1218.0" y="353" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Firestore + Nominatim / OSM</text>
+<text x="1218.0" y="371" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">custom User-Agent · cache · ≤1 request/s</text>
+<text x="1218.0" y="389" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">rules: only an event's organizers manage it</text>
 <path d="M337 373 H367" fill="none" stroke="#495057" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M575 373 H607" fill="none" stroke="#495057" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M935 373 H975" fill="none" stroke="#495057" stroke-width="1.5" marker-end="url(#arrow)"/>
 <rect x="24" y="434" width="310" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
-<text x="179.0" y="457" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Create Event / picker · #111</text>
-<text x="179.0" y="475" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">CreateEventViewModel + picker VM</text>
-<text x="179.0" y="493" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">map pin + submitted place search</text>
+<text x="179.0" y="457" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">I'm going · reminders</text>
+<text x="179.0" y="475" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">event detail + My events</text>
+<text x="179.0" y="493" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">Remind me 1 h before</text>
 <rect x="372" y="434" width="200" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
-<text x="472.0" y="457" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Event validation</text>
-<text x="472.0" y="475" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">coordinates + place name</text>
+<text x="472.0" y="457" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Reminder time</text>
+<text x="472.0" y="475" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">start time − 1 hour</text>
+<text x="472.0" y="493" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">past reminder → none</text>
 <rect x="612" y="434" width="320" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
-<text x="772.0" y="457" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">EventRepository + geocoding service</text>
-<text x="772.0" y="475" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">createEvent() · explicit search</text>
-<text x="772.0" y="493" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">LocationService optional centering</text>
+<text x="772.0" y="457" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">RegistrationRepository</text>
+<text x="772.0" y="475" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">+ ReminderScheduler</text>
+<text x="772.0" y="493" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">register or cancel in one transaction</text>
 <rect x="980" y="434" width="476" height="86" rx="9" fill="#fff3bf" stroke="#e67700" stroke-width="1.6"/>
-<text x="1218.0" y="457" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Firestore + Nominatim / OSM</text>
-<text x="1218.0" y="475" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">custom User-Agent · cache · ≤1 request/s</text>
-<text x="1218.0" y="493" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">search failure keeps the map pin</text>
+<text x="1218.0" y="457" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">events/{eventId}/attendees + WorkManager</text>
+<text x="1218.0" y="475" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">rules keep attendeeCount within the capacity</text>
+<text x="1218.0" y="493" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">local notifications, on the device only</text>
 <path d="M337 477 H367" fill="none" stroke="#495057" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M575 477 H607" fill="none" stroke="#495057" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M935 477 H975" fill="none" stroke="#495057" stroke-width="1.5" marker-end="url(#arrow)"/>
 <rect x="24" y="538" width="310" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
-<text x="179.0" y="561" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Attendance · #121, #122</text>
-<text x="179.0" y="579" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">detail register / cancel actions</text>
-<text x="179.0" y="597" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">no duplicate registrations</text>
+<text x="179.0" y="561" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Find a group · Your group</text>
+<text x="179.0" y="579" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">join or start a group for an event</text>
+<text x="179.0" y="597" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">members' public profiles</text>
 <rect x="372" y="538" width="200" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
-<text x="472.0" y="561" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Capacity / idempotence</text>
-<text x="472.0" y="579" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">atomic transaction required</text>
+<text x="472.0" y="561" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Group matching</text>
+<text x="472.0" y="579" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">rankGroups: interests,</text>
+<text x="472.0" y="597" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">friends, section, year</text>
 <rect x="612" y="538" width="320" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
-<text x="772.0" y="561" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">RegistrationRepository</text>
-<text x="772.0" y="579" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">register · cancel · observeMyRegistrations</text>
-<text x="772.0" y="597" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">schema / capacity design to confirm</text>
+<text x="772.0" y="561" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">GroupRepository</text>
+<text x="772.0" y="579" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">join or start in a transaction</text>
+<text x="772.0" y="597" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">one group per student per event</text>
 <rect x="980" y="538" width="476" height="86" rx="9" fill="#fff3bf" stroke="#e67700" stroke-width="1.6"/>
-<text x="1218.0" y="561" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">events/{eventId}/attendees/{uid}</text>
-<text x="1218.0" y="579" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">own verified-EPFL attendance only</text>
-<text x="1218.0" y="597" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">organizers read list · offline write refused</text>
+<text x="1218.0" y="561" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Firestore events/{eventId}/groups</text>
+<text x="1218.0" y="579" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">groupMembers markers · group chat messages</text>
+<text x="1218.0" y="597" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">cancelled event → groups deleted by a trigger</text>
 <path d="M337 581 H367" fill="none" stroke="#495057" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M575 581 H607" fill="none" stroke="#495057" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M935 581 H975" fill="none" stroke="#495057" stroke-width="1.5" marker-end="url(#arrow)"/>
 <rect x="24" y="642" width="310" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
-<text x="179.0" y="665" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Reminders · #120, #123</text>
-<text x="179.0" y="683" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">registered student&#x27;s explicit opt-in</text>
-<text x="179.0" y="701" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">Off / cancel / logout removes work</text>
+<text x="179.0" y="665" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Chats tab · group and friend chats</text>
+<text x="179.0" y="683" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">unsend a message</text>
+<text x="179.0" y="701" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">delete a one-to-one chat for me</text>
 <rect x="372" y="642" width="200" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
-<text x="472.0" y="665" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Reminder time</text>
-<text x="472.0" y="683" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">start time − 1 hour</text>
-<text x="472.0" y="701" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">past reminder → none</text>
+<text x="472.0" y="665" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Message rules</text>
+<text x="472.0" y="683" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">text ≤ 1000 characters</text>
+<text x="472.0" y="701" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">new message unhides a chat</text>
 <rect x="612" y="642" width="320" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
-<text x="772.0" y="665" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">ReminderScheduler</text>
-<text x="772.0" y="683" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">unique local work per event</text>
-<text x="772.0" y="701" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">fake scheduler for tests</text>
+<text x="772.0" y="665" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">MessageRepository</text>
+<text x="772.0" y="683" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">+ OneToOneChatRepository</text>
+<text x="772.0" y="701" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">ChatsRepository: the Chats list</text>
 <rect x="980" y="642" width="476" height="86" rx="9" fill="#fff3bf" stroke="#e67700" stroke-width="1.6"/>
-<text x="1218.0" y="665" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">WorkManager + local notifications</text>
-<text x="1218.0" y="683" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">Android 13+ permission on first opt-in</text>
-<text x="1218.0" y="701" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">offline / reboot · no FCM collection</text>
+<text x="1218.0" y="665" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Firestore group messages + chats/{pairId}</text>
+<text x="1218.0" y="683" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">delete-for-me markers under users/{uid}</text>
+<text x="1218.0" y="701" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">a deleted account's messages kept, anonymised</text>
 <path d="M337 685 H367" fill="none" stroke="#495057" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M575 685 H607" fill="none" stroke="#495057" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M935 685 H975" fill="none" stroke="#495057" stroke-width="1.5" marker-end="url(#arrow)"/>
 <rect x="24" y="746" width="310" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
-<text x="179.0" y="769" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Profile · #103, #108, #109</text>
-<text x="179.0" y="787" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">Privacy &amp; data / full dated notice</text>
-<text x="179.0" y="805" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">Log out confirmation</text>
-<rect x="372" y="746" width="200" height="86" rx="9" fill="#f8f9fa" stroke="#ced4da" stroke-width="1.6"/>
-<text x="472.0" y="769" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">No new domain operation</text>
-<text x="472.0" y="787" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">unsupported actions → Snackbar</text>
+<text x="179.0" y="769" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Friends · My friend code · Scan</text>
+<text x="179.0" y="787" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">add by @username or from a profile</text>
+<text x="179.0" y="805" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">accept, decline or cancel requests</text>
+<rect x="372" y="746" width="200" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
+<text x="472.0" y="769" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">QR payload parsing</text>
+<text x="472.0" y="787" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">polysocial://friend/{uid}</text>
+<text x="472.0" y="805" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">anything else → invalid</text>
 <rect x="612" y="746" width="320" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
-<text x="772.0" y="769" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">AuthRepository + profiles</text>
-<text x="772.0" y="787" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">logOut() · account cache isolation</text>
-<text x="772.0" y="805" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">notice needs no new data access</text>
+<text x="772.0" y="769" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">FriendRepository + QrScanner</text>
+<text x="772.0" y="787" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">+ ProfileFriendsRepository</text>
+<text x="772.0" y="805" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">camera behind an interface, faked in tests</text>
 <rect x="980" y="746" width="476" height="86" rx="9" fill="#fff3bf" stroke="#e67700" stroke-width="1.6"/>
-<text x="1218.0" y="769" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Own users/{uid}; notice kept in app</text>
-<text x="1218.0" y="787" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">manual-deletion contact to confirm</text>
-<text x="1218.0" y="805" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">old account&#x27;s reminders / data cleared</text>
+<text x="1218.0" y="769" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Firestore friendships/{pairId} + camera</text>
+<text x="1218.0" y="787" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">CameraX + ML Kit read codes · ZXing draws them</text>
+<text x="1218.0" y="805" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">syncFriendLists keeps both profiles' friend lists</text>
 <path d="M337 789 H367" fill="none" stroke="#495057" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M575 789 H607" fill="none" stroke="#495057" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M935 789 H975" fill="none" stroke="#495057" stroke-width="1.5" marker-end="url(#arrow)"/>
-<rect x="24" y="850" width="310" height="86" rx="9" fill="#dbe4ff" stroke="#364fc7" stroke-width="1.6"/>
-<text x="179.0" y="873" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Later: groups / chats / friends</text>
-<text x="179.0" y="891" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">matching · check-in · albums</text>
-<text x="179.0" y="909" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">associations: Sprint 3, #140</text>
-<rect x="372" y="850" width="200" height="86" rx="9" fill="#dbe4ff" stroke="#364fc7" stroke-width="1.6"/>
-<text x="472.0" y="873" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Deterministic matching</text>
-<text x="472.0" y="891" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">QR parsing / check-in</text>
-<rect x="612" y="850" width="320" height="86" rx="9" fill="#dbe4ff" stroke="#364fc7" stroke-width="1.6"/>
-<text x="772.0" y="873" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Group / Chat / Photo repositories</text>
-<text x="772.0" y="891" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">matching, friendships, associations</text>
-<text x="772.0" y="909" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">implemented only by their own issues</text>
+<rect x="24" y="850" width="310" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
+<text x="179.0" y="873" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Check-in · entrance QR code</text>
+<text x="179.0" y="891" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">student: location or scan</text>
+<text x="179.0" y="909" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">organizer: rotating entrance code</text>
+<rect x="372" y="850" width="200" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
+<text x="472.0" y="873" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Check-in window</text>
+<text x="472.0" y="891" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">isAtVenue: within 150 m</text>
+<text x="472.0" y="909" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">entrance code every 60 s</text>
+<rect x="612" y="850" width="320" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
+<text x="772.0" y="873" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">CheckInRepository</text>
+<text x="772.0" y="891" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">check in · entrance code</text>
+<text x="772.0" y="909" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">+ LocationService one-off fix</text>
 <rect x="980" y="850" width="476" height="86" rx="9" fill="#fff3bf" stroke="#e67700" stroke-width="1.6"/>
-<text x="1218.0" y="873" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Firestore + Cloud Storage</text>
-<text x="1218.0" y="891" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">CameraX / ML Kit for later QR flows</text>
-<text x="1218.0" y="909" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">no continuous or precise location history</text>
+<text x="1218.0" y="873" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Firestore events/{eventId}/checkIns, checkInCode</text>
+<text x="1218.0" y="891" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">rules: registered, in the window, fresh QR token</text>
+<text x="1218.0" y="909" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">TTL deletes a check-in 30 days after the window</text>
 <path d="M337 893 H367" fill="none" stroke="#495057" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M575 893 H607" fill="none" stroke="#495057" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M935 893 H975" fill="none" stroke="#495057" stroke-width="1.5" marker-end="url(#arrow)"/>
-<text x="24" y="980" font-size="16" font-weight="700" text-anchor="start" fill="#212529">Access / data boundaries</text>
-<text x="24" y="1004" font-size="14" font-weight="400" text-anchor="start" fill="#212529">Main currently permits own private profiles and public/private event reads; event writes and attendee subcollections remain denied.</text>
-<text x="24" y="1028" font-size="14" font-weight="400" text-anchor="start" fill="#212529">#121 must confirm capacity enforcement without exposing other attendees or allowing students to edit organizer-only event fields.</text>
-<text x="24" y="1052" font-size="14" font-weight="400" text-anchor="start" fill="#212529">Reminders remain on the device. Mapbox rendering is the UI SDK exception; ViewModels never import Firebase, HTTP or location SDKs.</text>
-<rect x="24" y="1080" width="26" height="18" rx="4" fill="#d3f9d8" stroke="#2b8a3e"/>
-<text x="59" y="1094" font-size="14" font-weight="400" text-anchor="start" fill="#212529">Sprint 2 scope + S1 foundation</text>
-<rect x="440" y="1080" width="26" height="18" rx="4" fill="#dbe4ff" stroke="#364fc7"/>
-<text x="475" y="1094" font-size="14" font-weight="400" text-anchor="start" fill="#212529">Later Product Backlog</text>
-<rect x="790" y="1080" width="26" height="18" rx="4" fill="#fff3bf" stroke="#e67700"/>
-<text x="825" y="1094" font-size="14" font-weight="400" text-anchor="start" fill="#212529">External service / device</text>
-<text x="24" y="1120" font-size="13" font-weight="400" text-anchor="start" fill="#495057">Sources: #103, #106, #111, #112, #114, #121, #123, #139 and Sprint Planning #141 · arrows mean calls / uses</text>
+<rect x="24" y="954" width="310" height="86" rx="9" fill="#dbe4ff" stroke="#364fc7" stroke-width="1.6"/>
+<text x="179.0" y="977" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Event album · in progress</text>
+<text x="179.0" y="995" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">album screen: #426</text>
+<text x="179.0" y="1013" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">unlocked by check-in</text>
+<rect x="372" y="954" width="200" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
+<text x="472.0" y="977" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Photo sizing</text>
+<text x="472.0" y="995" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">scaled size</text>
+<text x="472.0" y="1013" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">JPEG quality within a limit</text>
+<rect x="612" y="954" width="320" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
+<text x="772.0" y="977" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">PhotoRepository + PhotoPreparer</text>
+<text x="772.0" y="995" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">resize and compress before upload</text>
+<text x="772.0" y="1013" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">built in #424 · file cleanup: #425</text>
+<rect x="980" y="954" width="476" height="86" rx="9" fill="#fff3bf" stroke="#e67700" stroke-width="1.6"/>
+<text x="1218.0" y="977" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Cloud Storage + Firestore events/{eventId}/photos</text>
+<text x="1218.0" y="995" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">only students who checked in and organizers</text>
+<text x="1218.0" y="1013" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">TTL deletes a photo's document 30 days after the window</text>
+<path d="M337 997 H367" fill="none" stroke="#495057" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M575 997 H607" fill="none" stroke="#495057" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M935 997 H975" fill="none" stroke="#495057" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="24" y="1058" width="310" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
+<text x="179.0" y="1081" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Association accounts</text>
+<text x="179.0" y="1099" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">setup, pending review, Organization</text>
+<text x="179.0" y="1117" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">own Events and Map tabs</text>
+<rect x="372" y="1058" width="200" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
+<text x="472.0" y="1081" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Association validation</text>
+<text x="472.0" y="1099" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">name · type · about</text>
+<text x="472.0" y="1117" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">website</text>
+<rect x="612" y="1058" width="320" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
+<text x="772.0" y="1081" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">AssociationRepository</text>
+<text x="772.0" y="1099" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">+ AssociationNames (cached)</text>
+<text x="772.0" y="1117" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">EventRepository: own events</text>
+<rect x="980" y="1058" width="476" height="86" rx="9" fill="#fff3bf" stroke="#e67700" stroke-width="1.6"/>
+<text x="1218.0" y="1081" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Firestore associations/{uid}</text>
+<text x="1218.0" y="1099" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">isAssociationVerified set by hand by an admin</text>
+<text x="1218.0" y="1117" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">verified: its own events only, no student data</text>
+<path d="M337 1101 H367" fill="none" stroke="#495057" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M575 1101 H607" fill="none" stroke="#495057" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M935 1101 H975" fill="none" stroke="#495057" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="24" y="1188" font-size="16" font-weight="700" text-anchor="start" fill="#212529">Server side and access</text>
+<text x="24" y="1212" font-size="14" font-weight="400" text-anchor="start" fill="#212529">Cloud Functions (firebase/functions): deleteAccount, triggers that delete what a cancelled event or emptied group leaves behind,</text>
+<text x="24" y="1236" font-size="14" font-weight="400" text-anchor="start" fill="#212529">syncFriendLists and the daily deleteUnverifiedAccounts. Security Rules (firebase/firestore, firebase/storage) deny everything by default.</text>
+<text x="24" y="1260" font-size="14" font-weight="400" text-anchor="start" fill="#212529">ViewModels never import Firebase, HTTP or location SDKs; MapboxRenderer is the UI SDK exception. Offline data comes from Firestore's own cache.</text>
+<rect x="24" y="1274" width="26" height="18" rx="4" fill="#d3f9d8" stroke="#2b8a3e"/>
+<text x="59" y="1288" font-size="14" font-weight="400" text-anchor="start" fill="#212529">Built on main</text>
+<rect x="260" y="1274" width="26" height="18" rx="4" fill="#dbe4ff" stroke="#364fc7"/>
+<text x="295" y="1288" font-size="14" font-weight="400" text-anchor="start" fill="#212529">In progress</text>
+<rect x="480" y="1274" width="26" height="18" rx="4" fill="#fff3bf" stroke="#e67700"/>
+<text x="515" y="1288" font-size="14" font-weight="400" text-anchor="start" fill="#212529">External service / device</text>
+<text x="24" y="1314" font-size="13" font-weight="400" text-anchor="start" fill="#495057">Details: docs/Architecture-Diagram.md, mirrored on the wiki's Architecture Diagram page</text>
 </svg>
