@@ -87,6 +87,13 @@ class ProfilePhotoCache(
   }
 
   /**
+   * Deletes every cached version of the student [uid]'s photo, and only theirs, in the same
+   * [session]; false when a file couldn't be deleted. A download of theirs still running may cache
+   * its version again; it goes with the next [forget], their next version, or [clear].
+   */
+  suspend fun forget(uid: String): Boolean = files.delete(uid)
+
+  /**
    * Deletes every cached photo. Throws an [java.io.IOException] when it can't, so the session's
    * cleanup fails.
    */

@@ -91,6 +91,14 @@ internal class CacheFolder(
    */
   fun <T> whileNoStore(action: () -> T): T = synchronized(lock, action)
 
+  /**
+   * Deletes the folder of [key] and its files, in the same [session], so other keys' stores go on;
+   * false when some file couldn't be deleted. A store of [key] still running afterwards can write
+   * its file again: [store] and this take turns, but don't cancel each other.
+   */
+  suspend fun delete(key: String): Boolean =
+      withContext(Dispatchers.IO) { synchronized(lock) { folderOf(key).deleteRecursively() } }
+
   /** Deletes every file and starts a new [session]. Throws an [IOException] when it can't. */
   suspend fun clear() =
       withContext(Dispatchers.IO) {

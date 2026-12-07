@@ -200,4 +200,29 @@ class ProfilePhotoCacheTest {
     assertArrayEquals(byteArrayOf(2), slow.read("u1", later))
     assertNull(slow.read("u1", first))
   }
+
+  @Test
+  fun forget_deletesOnlyThatStudentsPhotos_andKeepsTheSession() = runTest {
+    store("u1", first, byteArrayOf(1))
+    store("u2", first, byteArrayOf(2))
+    val session = cache.session
+
+    assertTrue(cache.forget("u1"))
+
+    assertNull(cache.read("u1", first))
+    assertArrayEquals(byteArrayOf(2), cache.read("u2", first))
+    // Not a cleanup: a read that started before still caches its photo.
+    assertTrue(cache.store("u2", first.plusSeconds(60), byteArrayOf(3), session))
+    assertArrayEquals(byteArrayOf(3), cache.read("u2", first.plusSeconds(60)))
+  }
+
+  @Test
+  fun forget_withNothingCached_orTwice_isFine() = runTest {
+    assertTrue(cache.forget("u1"))
+    store("u1", first, byteArrayOf(1))
+
+    assertTrue(cache.forget("u1"))
+    assertTrue(cache.forget("u1"))
+    assertNull(cache.read("u1", first))
+  }
 }

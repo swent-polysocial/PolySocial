@@ -39,6 +39,9 @@ class FakeProfilePhotoRepository(var currentUid: String? = "test-student") :
   /** The student and time of each [readPhoto] call, in call order. */
   val reads = mutableListOf<Pair<String, Instant>>()
 
+  /** The students passed to [forgetPhoto], in call order. */
+  val forgotten = mutableListOf<String>()
+
   override suspend fun setPhoto(jpeg: ByteArray): SetProfilePhotoResult {
     setPhotos += jpeg
     if (jpeg.isEmpty() || jpeg.size > PROFILE_PHOTO_MAX_BYTES) return SetProfilePhotoResult.Invalid
@@ -67,5 +70,10 @@ class FakeProfilePhotoRepository(var currentUid: String? = "test-student") :
       return it
     }
     return photos[uid]?.let { ProfilePhotoResult.Photo(it) } ?: ProfilePhotoResult.NoPhoto
+  }
+
+  /** Records [uid]: this fake keeps no device cache. */
+  override suspend fun forgetPhoto(uid: String) {
+    forgotten += uid
   }
 }
