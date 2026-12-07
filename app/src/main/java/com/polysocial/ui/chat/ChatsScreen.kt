@@ -266,12 +266,30 @@ private fun OneToOneRowItem(
         ChatListFriend.Unavailable -> stringResource(R.string.student_profile_unavailable)
         ChatListFriend.Loading -> null
       }
-  var menu by remember { mutableStateOf(false) }
-  val deleteForMe = stringResource(R.string.chats_delete_for_me)
-  Box {
+  DeleteForMeRow(onClick, onDeleteForMe) { clickable ->
     OneToOneRowContent(
         row,
         name,
+        clickable.unreadState(row.unread).testTag(ChatsTags.oneToOneRow(row.pairId)),
+    )
+  }
+}
+
+/**
+ * A row that [onClick] opens, drawn by [content] with the modifier it is given. With
+ * [onDeleteForMe], a long press opens a menu with Delete for me, which calls it (#438, Figma
+ * "Delete for me · row action"); without it, a long press is a tap.
+ */
+@Composable
+private fun DeleteForMeRow(
+    onClick: () -> Unit,
+    onDeleteForMe: (() -> Unit)?,
+    content: @Composable (clickable: Modifier) -> Unit,
+) {
+  var menu by remember { mutableStateOf(false) }
+  val deleteForMe = stringResource(R.string.chats_delete_for_me)
+  Box {
+    content(
         Modifier.fillMaxWidth()
             .combinedClickable(
                 role = Role.Button,
@@ -279,8 +297,6 @@ private fun OneToOneRowItem(
                 onLongClickLabel = deleteForMe.takeIf { onDeleteForMe != null },
                 onLongClick = onDeleteForMe?.let { { menu = true } },
             )
-            .unreadState(row.unread)
-            .testTag(ChatsTags.oneToOneRow(row.pairId)),
     )
     if (onDeleteForMe != null) {
       // Figma's menu: its top below the row's middle, its end 20 dp before the row's.
