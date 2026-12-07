@@ -6,6 +6,9 @@ import java.io.File
 import java.io.IOException
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.CountDownLatch
+import kotlin.concurrent.thread
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -129,6 +132,51 @@ class FilePhotoCacheTest {
     assertTrue(store(photo(), PhotoFile.THUMBNAIL, byteArrayOf(2)))
     assertArrayEquals(byteArrayOf(2), cache.read(photo(), PhotoFile.THUMBNAIL))
   }
+
+  @Test
+  fun aClearDuringAStore_waitsForIt_thenDeletesWhatItWrote() = runTest {
+    val writing = CountDownLatch(1)
+    val finish = CountDownLatch(1)
+    // A write that holds on, halfway, until the test lets it finish.
+    val slow =
+        FilePhotoCache(root) { file, bytes ->
+          writing.countDown()
+          finish.await()
+          file.writeBytes(bytes)
+        }
+    var stored: Boolean? = null
+    val store =
+        thread(isDaemon = true) {
+          stored = runBlocking { slow.store(photo(), PhotoFile.FULL, byteArrayOf(1), slow.session) }
+        }
+    writing.await()
+
+    val clear = thread(isDaemon = true) { runBlocking { slow.clear() } }
+    try {
+      // The clear waits for the store: it can't delete half of it, and the store can't put its
+      // file back once the clear has deleted the folder.
+      val deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos()
+      while (!aClearWaitsForTheLock()) {
+        assertTrue("The clear didn't wait for the store", clear.isAlive)
+        check(System.nanoTime() < deadline) { "The clear never started" }
+        Thread.yield()
+      }
+    } finally {
+      finish.countDown()
+    }
+    store.join()
+    clear.join()
+
+    assertEquals(true, stored)
+    assertFalse(root.exists())
+  }
+
+  /** Whether a thread clearing a [CacheFolder] is blocked, waiting for its lock. */
+  private fun aClearWaitsForTheLock() =
+      Thread.getAllStackTraces().any { (thread, stack) ->
+        thread.state == Thread.State.BLOCKED &&
+            stack.any { it.className.startsWith(CacheFolder::class.java.name + "\$clear") }
+      }
 
   @Test
   fun keepOnly_leavesAnotherEventsFilesItCantDate() = runTest {
