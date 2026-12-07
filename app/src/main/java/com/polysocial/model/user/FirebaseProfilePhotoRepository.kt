@@ -25,10 +25,14 @@ internal fun profilePhotoPath(uid: String) = "profilePhotos/$uid.jpg"
  * The file is written, deleted and read with the Storage SDK through the Storage rules, never with
  * a download URL; the app's [FirebaseStorage] bounds the SDK's retries
  * (`FirebaseModule.storage()`), so a lost connection ends in a network error. The times are written
- * in a Firestore transaction, which runs only against the server, so nothing is queued offline. A
- * failure between the file and the time leaves the profile on the version it names, and trying
- * again finishes the change: an upload replaces the file only once it is complete, and the time
- * follows it. Each step is idempotent, so a lost answer retried does no harm.
+ * in a Firestore transaction, which runs only against the server, so nothing is queued offline.
+ *
+ * An upload replaces the file only once it is complete. If the time then can't be written (any
+ * failure), the new file is served under the old time until the student tries again: a phone that
+ * cached the old version keeps showing it, and one that didn't downloads the new file and caches it
+ * under the old time. If the time can't be removed after the file was deleted, a phone without a
+ * cached copy gets [ProfilePhotoResult.NoPhoto]. Trying again finishes either change; each step is
+ * idempotent, so a lost answer retried does no harm.
  *
  * @param cache keeps the latest version of each student's photo read on this device.
  */
