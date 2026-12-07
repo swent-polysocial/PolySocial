@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared Kotlin test setup, #502).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; isolated check-in test injection for #469 under
 // Lucas Pinto Ricardo’s supervision and approval).
 // Contributors: OpenAI Codex (offline Firestore fixture binding after the rebase, #140).
@@ -18,11 +19,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.work.Configuration
-import androidx.work.testing.SynchronousExecutor
-import androidx.work.testing.WorkManagerTestInitHelper
 import com.google.firebase.firestore.FirebaseFirestore
 import com.polysocial.MainActivity
 import com.polysocial.model.association.Association
@@ -71,6 +68,7 @@ import com.polysocial.ui.association.AssociationTags
 import com.polysocial.ui.association.OrganizationTags
 import com.polysocial.ui.auth.WelcomeTags
 import com.polysocial.ui.profile.ProfileTags
+import com.polysocial.utils.initializeSynchronousWorkManager
 import dagger.hilt.android.testing.BindValue
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -165,10 +163,7 @@ class AssociationTabsInjectionTest {
    */
   @Before
   fun initializeTestWorkManager() {
-    WorkManagerTestInitHelper.initializeTestWorkManager(
-        ApplicationProvider.getApplicationContext(),
-        Configuration.Builder().setExecutor(SynchronousExecutor()).build(),
-    )
+    initializeSynchronousWorkManager()
   }
 
   @Test

@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared Kotlin test setup, #502).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; #450 under Lucas Pinto Ricardo's supervision and
 // approval).
 // Contributors: Claude Opus 5.5 (a fake FriendRepository for the scanner's ViewModel, #359);
@@ -24,11 +25,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
-import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.work.Configuration
-import androidx.work.testing.SynchronousExecutor
-import androidx.work.testing.WorkManagerTestInitHelper
 import com.polysocial.MainActivity
 import com.polysocial.R
 import com.polysocial.auth.MemoryVerificationStore
@@ -96,6 +93,7 @@ import com.polysocial.model.user.UsernameModule
 import com.polysocial.model.user.UsernameRepository
 import com.polysocial.resources.C
 import com.polysocial.ui.auth.WelcomeTags
+import com.polysocial.utils.initializeSynchronousWorkManager
 import dagger.hilt.android.testing.BindValue
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -195,10 +193,7 @@ class DeleteAccountInjectionTest {
    */
   @Before
   fun initializeTestWorkManager() {
-    WorkManagerTestInitHelper.initializeTestWorkManager(
-        ApplicationProvider.getApplicationContext(),
-        Configuration.Builder().setExecutor(SynchronousExecutor()).build(),
-    )
+    initializeSynchronousWorkManager()
   }
 
   @Test

@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared Kotlin test setup, #502).
 // Contributors: Claude Opus 5.5 (wrote these tests, #123; isScheduled tests, second PR of #123).
 // Contributors: Claude Sonnet 5 (isScheduled's CancellationException rethrow, SonarCloud coverage
 // gap on the second PR of #123).
@@ -6,12 +7,10 @@ package com.polysocial.model.reminder
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.work.Configuration
 import androidx.work.OneTimeWorkRequest
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
-import androidx.work.testing.SynchronousExecutor
-import androidx.work.testing.WorkManagerTestInitHelper
+import com.polysocial.utils.initializeSynchronousWorkManager
 import io.mockk.every
 import io.mockk.mockk
 import java.time.Clock
@@ -40,10 +39,7 @@ class WorkManagerReminderSchedulerTest {
   @Before
   fun setUp() {
     val context = ApplicationProvider.getApplicationContext<Context>()
-    WorkManagerTestInitHelper.initializeTestWorkManager(
-        context,
-        Configuration.Builder().setExecutor(SynchronousExecutor()).build(),
-    )
+    initializeSynchronousWorkManager(context)
     workManager = WorkManager.getInstance(context)
     scheduler = WorkManagerReminderScheduler(workManager, clock)
   }

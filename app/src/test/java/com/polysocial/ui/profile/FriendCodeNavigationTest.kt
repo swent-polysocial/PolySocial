@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared Kotlin test setup, #502).
 // Contributors: Claude Opus 5.5 (drafted the My friend code navigation tests, #339; the scanner's
 // route, #359); Konstantinos Perdikeas (directed, reviewed and owns them).
 // Contributors: Claude Opus 5.5 (test WorkManager initialization, needed once ProfileViewModel
@@ -18,17 +19,14 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
-import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.work.Configuration
-import androidx.work.testing.SynchronousExecutor
-import androidx.work.testing.WorkManagerTestInitHelper
 import com.polysocial.MainActivity
 import com.polysocial.resources.C
 import com.polysocial.ui.navigation.AppShell
 import com.polysocial.ui.navigation.Tab
 import com.polysocial.ui.theme.PolySocialTheme
 import com.polysocial.utils.FirebaseStartupRule
+import com.polysocial.utils.initializeSynchronousWorkManager
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -52,10 +50,7 @@ class FriendCodeNavigationTest {
   /** The real `ProfileViewModel` needs a WorkManager-backed `ReminderScheduler` (#123). */
   @Before
   fun initializeTestWorkManager() {
-    WorkManagerTestInitHelper.initializeTestWorkManager(
-        ApplicationProvider.getApplicationContext(),
-        Configuration.Builder().setExecutor(SynchronousExecutor()).build(),
-    )
+    initializeSynchronousWorkManager()
   }
 
   // The test app has no signed-in account (FirebaseStartupRule), so the screen shows its "can't

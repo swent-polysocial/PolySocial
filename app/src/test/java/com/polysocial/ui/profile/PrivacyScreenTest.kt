@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared Kotlin test setup, #502).
 // Contributors: OpenAI Codex (updated profile privacy notice tests, #449); Claude (Opus 5.5,
 // Anthropic) (the audience tests use the student-only ViewModel after review, #449).
 // Contributors: OpenAI Codex (privacy navigation, unavailable actions, font scaling and render QA,
@@ -58,9 +59,6 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.work.Configuration
-import androidx.work.testing.SynchronousExecutor
-import androidx.work.testing.WorkManagerTestInitHelper
 import com.polysocial.MainActivity
 import com.polysocial.R
 import com.polysocial.model.auth.AuthUser
@@ -77,6 +75,7 @@ import com.polysocial.ui.navigation.Tab
 import com.polysocial.ui.navigation.TabAction
 import com.polysocial.ui.theme.PolySocialTheme
 import com.polysocial.utils.FirebaseStartupRule
+import com.polysocial.utils.initializeSynchronousWorkManager
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -212,10 +211,7 @@ class PrivacyScreenTest {
    */
   @Before
   fun initializeTestWorkManager() {
-    WorkManagerTestInitHelper.initializeTestWorkManager(
-        ApplicationProvider.getApplicationContext(),
-        Configuration.Builder().setExecutor(SynchronousExecutor()).build(),
-    )
+    initializeSynchronousWorkManager()
   }
 
   private fun openFromProfile() {

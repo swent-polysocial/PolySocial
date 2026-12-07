@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared Kotlin test setup, #502).
 // Contributors: OpenAI Codex (tested chat, stable history and sender names, connectivity, and
 // input with fakes, #238).
 // Contributors: OpenAI Codex (explicit deleted-author rendering regression, #241).
@@ -47,6 +48,7 @@ import com.polysocial.resources.C
 import com.polysocial.ui.event.detail.EventDetailViewModel
 import com.polysocial.ui.theme.PolySocialTheme
 import com.polysocial.utils.MainDispatcherRule
+import com.polysocial.utils.settleCompose
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
@@ -773,13 +775,7 @@ class GroupChatScreenTest {
     settle()
   }
 
-  private fun settle() {
-    repeat(2) {
-      compose.waitForIdle()
-      main.dispatcher.scheduler.runCurrent()
-    }
-    compose.waitForIdle()
-  }
+  private fun settle() = settleCompose(compose) { main.dispatcher.scheduler.runCurrent() }
 
   private companion object {
     const val ME = "student"

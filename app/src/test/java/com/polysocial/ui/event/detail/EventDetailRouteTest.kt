@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared Kotlin test setup, #502).
 // Contributors: Claude Sonnet 5 (wrote these tests of the reminder permission flow on
 // EventDetailRoute, which only EventDetailViewModel drives EventDetailScreen can't reach, after a
 // SonarCloud new-code-coverage gap on the second PR of #123).
@@ -38,6 +39,7 @@ import com.polysocial.model.reminder.FakeReminderScheduler
 import com.polysocial.model.user.FakePublicProfileRepository
 import com.polysocial.ui.theme.PolySocialTheme
 import com.polysocial.utils.MainDispatcherRule
+import com.polysocial.utils.settleCompose
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -111,13 +113,8 @@ class EventDetailRouteTest {
     settle()
   }
 
-  private fun settle() {
-    repeat(2) {
-      composeTestRule.waitForIdle()
-      mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle()
-    }
-    composeTestRule.waitForIdle()
-  }
+  private fun settle() =
+      settleCompose(composeTestRule) { mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle() }
 
   private fun node(tag: String) = composeTestRule.onNodeWithTag(tag, useUnmergedTree = true)
 
