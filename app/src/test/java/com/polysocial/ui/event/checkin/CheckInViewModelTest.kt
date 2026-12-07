@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; reused the movable test clock, #502).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; tested check-in for #469 under Lucas Pinto
 // Ricardo’s supervision and approval).
 package com.polysocial.ui.event.checkin
@@ -14,6 +15,7 @@ import com.polysocial.model.location.PreciseLocationResult
 import com.polysocial.model.network.FakeNetworkMonitor
 import com.polysocial.ui.event.checkin.CheckInState.Stage
 import com.polysocial.utils.MainDispatcherRule
+import com.polysocial.utils.MutableTestClock
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -166,13 +168,7 @@ class CheckInViewModelTest {
   @Test
   fun closingBoundaryOrConnectionLossDuringTheFixPreventsWriting() = runTest {
     val clock =
-        object : Clock() {
-          var now = start
-
-          override fun instant() = now
-
-          override fun getZone() = ZoneOffset.UTC
-
+        object : MutableTestClock(start, ZoneOffset.UTC) {
           override fun withZone(zone: java.time.ZoneId) = Clock.fixed(now, zone)
         }
     var fix = CompletableDeferred<PreciseLocationResult>()

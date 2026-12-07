@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; reused the movable test clock, #502).
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests of the entrance QR scan, #470;
 // the scanner and the location check staying shut while saving, #470 reviews); Ayoub Fechtane
 // (directed and owns them).
@@ -12,7 +13,7 @@ import com.polysocial.model.location.PreciseLocationResult
 import com.polysocial.model.network.FakeNetworkMonitor
 import com.polysocial.ui.event.checkin.CheckInState.Stage
 import com.polysocial.utils.MainDispatcherRule
-import java.time.Clock
+import com.polysocial.utils.MutableTestClock
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -47,13 +48,7 @@ class CheckInScanViewModelTest {
       }
 
   private val clock =
-      object : Clock() {
-        var now = start
-
-        override fun instant() = now
-
-        override fun getZone() = ZoneOffset.UTC
-
+      object : MutableTestClock(start, ZoneOffset.UTC) {
         override fun withZone(zone: ZoneId) = this
       }
 

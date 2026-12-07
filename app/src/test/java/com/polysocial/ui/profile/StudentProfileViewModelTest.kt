@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; reused the friendship fixture, #502).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; #450 under Lucas Pinto Ricardo's supervision and
 // approval).
 // Contributors: Claude Opus 5.5 (wrote these tests, #368, and the cached-profile tests after
@@ -14,11 +15,11 @@ import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.friend.FakeFriendRepository
 import com.polysocial.model.friend.FriendRepository
-import com.polysocial.model.friend.Friendship
 import com.polysocial.model.friend.FriendshipActionResult
 import com.polysocial.model.friend.FriendshipStatus
 import com.polysocial.model.friend.FriendshipsResult
 import com.polysocial.model.friend.SendFriendRequestResult
+import com.polysocial.model.friend.testFriendship
 import com.polysocial.model.network.FakeNetworkMonitor
 import com.polysocial.model.user.FakeProfileFriendsRepository
 import com.polysocial.model.user.FakePublicProfileRepository
@@ -603,12 +604,5 @@ class StudentProfileViewModelTest {
   }
 
   private fun pending(requestedBy: String) =
-      Friendship(
-          id = "alice~lea",
-          uids = listOf("alice", "lea"),
-          requestedBy = requestedBy,
-          status = FriendshipStatus.PENDING,
-          createdAt = Instant.parse("2026-11-25T17:00:00Z"),
-          acceptedAt = null,
-      )
+      testFriendship("alice", "lea", requestedBy, createdAt = Instant.parse("2026-11-25T17:00:00Z"))
 }
