@@ -26,6 +26,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.polysocial.R
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
+import com.polysocial.model.user.FakeCameraPhotoFile
+import com.polysocial.model.user.FakeProfilePhotoPreparer
+import com.polysocial.model.user.FakeProfilePhotoRepository
 import com.polysocial.model.user.FakeUserProfileRepository
 import com.polysocial.model.user.FakeUsernameRepository
 import com.polysocial.model.user.MAX_PROFILE_BIO_LENGTH
@@ -139,7 +142,15 @@ class EditProfileScreenTest {
     val auth = FakeAuthRepository(AuthUser(profile.uid, profile.email, isEmailVerified = true))
     val profiles = FakeUserProfileRepository(ProfileResult.Found(profile))
     profiles.updateProfileResult = UpdateProfileResult.NetworkError
-    val viewModel = EditProfileViewModel(auth, profiles, FakeUsernameRepository(profile.uid))
+    val viewModel =
+        EditProfileViewModel(
+            auth,
+            profiles,
+            FakeUsernameRepository(profile.uid),
+            FakeProfilePhotoRepository(profile.uid),
+            FakeProfilePhotoPreparer(),
+            FakeCameraPhotoFile(),
+        )
     var closes = 0
     composeTestRule.setContent {
       PolySocialTheme { EditProfileRoute(onBack = { closes++ }, viewModel = viewModel) }
@@ -184,7 +195,15 @@ class EditProfileScreenTest {
   fun bioCounterAndLimitFollowTheDraft() {
     val auth = FakeAuthRepository(AuthUser(profile.uid, profile.email, isEmailVerified = true))
     val profiles = FakeUserProfileRepository(ProfileResult.Found(profile))
-    val viewModel = EditProfileViewModel(auth, profiles, FakeUsernameRepository(profile.uid))
+    val viewModel =
+        EditProfileViewModel(
+            auth,
+            profiles,
+            FakeUsernameRepository(profile.uid),
+            FakeProfilePhotoRepository(profile.uid),
+            FakeProfilePhotoPreparer(),
+            FakeCameraPhotoFile(),
+        )
     composeTestRule.setContent {
       PolySocialTheme { EditProfileRoute(onBack = {}, viewModel = viewModel) }
     }
@@ -212,7 +231,14 @@ class EditProfileScreenTest {
     val names = FakeUsernameRepository(profile.uid)
     names.names["taken"] = "another_student"
     val vm =
-        EditProfileViewModel(auth, FakeUserProfileRepository(ProfileResult.Found(profile)), names)
+        EditProfileViewModel(
+            auth,
+            FakeUserProfileRepository(ProfileResult.Found(profile)),
+            names,
+            FakeProfilePhotoRepository(profile.uid),
+            FakeProfilePhotoPreparer(),
+            FakeCameraPhotoFile(),
+        )
     var closes = 0
     composeTestRule.setContent {
       PolySocialTheme { EditProfileRoute(onBack = { closes++ }, viewModel = vm) }

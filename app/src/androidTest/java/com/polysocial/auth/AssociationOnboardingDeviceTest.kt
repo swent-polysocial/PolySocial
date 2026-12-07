@@ -44,8 +44,10 @@ import com.polysocial.model.photo.FakePhotoRepository
 import com.polysocial.model.photo.PhotoModule
 import com.polysocial.model.photo.PhotoRepository
 import com.polysocial.model.user.*
+import com.polysocial.model.user.FakeProfilePhotoPreparer
 import com.polysocial.model.user.FakeProfilePhotoRepository
 import com.polysocial.model.user.ProfilePhotoModule
+import com.polysocial.model.user.ProfilePhotoPreparer
 import com.polysocial.model.user.ProfilePhotoRepository
 import com.polysocial.replaceText
 import com.polysocial.resources.C
@@ -89,6 +91,7 @@ class AssociationOnboardingDeviceTest {
   @BindValue @JvmField val checkIns: CheckInRepository = FakeCheckInRepository()
   @BindValue @JvmField val photos: PhotoRepository = FakePhotoRepository()
   @BindValue @JvmField val profilePhotos: ProfilePhotoRepository = FakeProfilePhotoRepository()
+  @BindValue @JvmField val profilePhotoPreparer: ProfilePhotoPreparer = FakeProfilePhotoPreparer()
 
   @BindValue @JvmField val messages: MessageRepository = FakeMessageRepository()
   @BindValue @JvmField val oneToOneChats: OneToOneChatRepository = FakeOneToOneChatRepository()

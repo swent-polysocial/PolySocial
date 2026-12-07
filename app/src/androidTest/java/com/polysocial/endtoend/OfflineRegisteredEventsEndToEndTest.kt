@@ -93,6 +93,7 @@ import com.polysocial.model.reminder.ReminderModule
 import com.polysocial.model.reminder.ReminderScheduler
 import com.polysocial.model.time.ClockModule
 import com.polysocial.model.user.FakeProfileFriendsRepository
+import com.polysocial.model.user.FakeProfilePhotoPreparer
 import com.polysocial.model.user.FakeProfilePhotoRepository
 import com.polysocial.model.user.FakePublicProfileRepository
 import com.polysocial.model.user.FakeUserProfileRepository
@@ -100,6 +101,7 @@ import com.polysocial.model.user.FakeUsernameRepository
 import com.polysocial.model.user.ProfileFriendsModule
 import com.polysocial.model.user.ProfileFriendsRepository
 import com.polysocial.model.user.ProfilePhotoModule
+import com.polysocial.model.user.ProfilePhotoPreparer
 import com.polysocial.model.user.ProfilePhotoRepository
 import com.polysocial.model.user.ProfileResult
 import com.polysocial.model.user.PublicProfile
@@ -201,6 +203,7 @@ class OfflineRegisteredEventsEndToEndTest {
   @BindValue @JvmField val checkIns: CheckInRepository = FakeCheckInRepository()
   @BindValue @JvmField val photos: PhotoRepository = FakePhotoRepository()
   @BindValue @JvmField val profilePhotos: ProfilePhotoRepository = FakeProfilePhotoRepository()
+  @BindValue @JvmField val profilePhotoPreparer: ProfilePhotoPreparer = FakeProfilePhotoPreparer()
   @BindValue
   @JvmField
   val publicProfiles: PublicProfileRepository =
