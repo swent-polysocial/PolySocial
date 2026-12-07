@@ -1,9 +1,10 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; reused the end-to-end wait and cache helpers,
+// #409).
 // Contributors: Mehdi (@mehdifddl) (directed, reviewed and owns the test); OpenAI Codex (chat
 // scenario, delete-for-me coverage and fixtures, #434); Claude (Anthropic) (review fixes: shared
 // await helper, header).
 package com.polysocial.endtoend
 
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
@@ -47,7 +48,7 @@ import com.polysocial.model.checkin.FakeCheckInRepository
 import com.polysocial.model.event.EventModule
 import com.polysocial.model.event.EventRepository
 import com.polysocial.model.event.FakeEventRepository
-import com.polysocial.model.firebase.CacheClearResult
+import com.polysocial.model.firebase.FakeSessionCache
 import com.polysocial.model.firebase.FakeSessionGuard
 import com.polysocial.model.firebase.FakeSessionOwnerStore
 import com.polysocial.model.firebase.FirebaseModule
@@ -182,12 +183,7 @@ class FriendChatEndToEndTest {
   @BindValue @JvmField val profileFriends: ProfileFriendsRepository = FakeProfileFriendsRepository()
   @BindValue @JvmField val reminders: ReminderScheduler = FakeReminderScheduler(clock)
   @BindValue @JvmField val deletion: AccountDeletionRepository = FakeAccountDeletionRepository()
-  @BindValue
-  @JvmField
-  val cache: SessionCache =
-      object : SessionCache {
-        override suspend fun clear() = CacheClearResult.Cleared
-      }
+  @BindValue @JvmField val cache: SessionCache = FakeSessionCache()
   @BindValue
   @JvmField
   val location: LocationService = FakeLocationService().apply { markPermissionRequested() }
@@ -200,21 +196,23 @@ class FriendChatEndToEndTest {
   fun studentChatsWithAFriendAndKeepsHistoryAfterRemovingThem() {
     openFriends()
     val friendRow = hasTestTag(FriendsTags.row(PEER.uid))
-    await(friendRow and hasText(PEER.displayName)).assertIsDisplayed()
-    await(FriendsTags.options(PEER.uid)).performClick()
-    await(FriendsTags.MESSAGE).performClick()
+    compose.awaitNode(friendRow and hasText(PEER.displayName)).assertIsDisplayed()
+    compose.awaitTag(FriendsTags.options(PEER.uid)).performClick()
+    compose.awaitTag(FriendsTags.MESSAGE).performClick()
 
-    await(hasTestTag(OneToOneChatTags.NAME) and hasText(PEER.displayName)).assertIsDisplayed()
-    await(OneToOneChatTags.EMPTY).assertIsDisplayed()
+    compose
+        .awaitNode(hasTestTag(OneToOneChatTags.NAME) and hasText(PEER.displayName))
+        .assertIsDisplayed()
+    compose.awaitTag(OneToOneChatTags.EMPTY).assertIsDisplayed()
     compose.typeText(node(ChatTags.INPUT), MESSAGE)
-    await(hasTestTag(ChatTags.SEND) and isEnabled()).performClick()
+    compose.awaitNode(hasTestTag(ChatTags.SEND) and isEnabled()).performClick()
     assertTimelineShows(MESSAGE)
     node(OneToOneChatTags.BACK).performClick()
-    await(FriendsTags.SCREEN)
+    compose.awaitTag(FriendsTags.SCREEN)
     // The friends screen is full screen, without the bottom bar: Back returns to Profile.
     node(FriendsTags.BACK).performClick()
 
-    await(Tab.CHATS.navItemTag).performClick()
+    compose.awaitTag(Tab.CHATS.navItemTag).performClick()
     val chatRow = hasTestTag(ChatsTags.oneToOneRow(PAIR_ID))
     val ownPreview =
         compose.activity.getString(
@@ -222,36 +220,43 @@ class FriendChatEndToEndTest {
             compose.activity.getString(R.string.chats_you),
             MESSAGE,
         )
-    await(chatRow and hasText(PEER.displayName) and hasText(ownPreview)).assertIsDisplayed()
+    compose
+        .awaitNode(chatRow and hasText(PEER.displayName) and hasText(ownPreview))
+        .assertIsDisplayed()
     node(ChatsTags.oneToOneRow(PAIR_ID)).performClick()
     val sent = fakeChats.messagesOf(PAIR_ID).single()
     val sentId = sent.id
-    await(ChatUnsendTags.bubble(sentId)).performTouchInput { longClick() }
-    await(ChatUnsendTags.MENU).performClick()
-    await(ChatUnsendTags.CONFIRM).performClick()
+    compose.awaitTag(ChatUnsendTags.bubble(sentId)).performTouchInput { longClick() }
+    compose.awaitTag(ChatUnsendTags.MENU).performClick()
+    compose.awaitTag(ChatUnsendTags.CONFIRM).performClick()
     val deleted = compose.activity.getString(R.string.chat_unsent)
-    await(hasTestTag(ChatUnsendTags.bubble(sentId)) and hasText(deleted)).assertIsDisplayed()
+    compose
+        .awaitNode(hasTestTag(ChatUnsendTags.bubble(sentId)) and hasText(deleted))
+        .assertIsDisplayed()
     node(OneToOneChatTags.BACK).performClick()
-    await(chatRow and hasText(deleted)).assertIsDisplayed().performTouchInput { longClick() }
-    await(ChatsTags.DELETE_FOR_ME).performClick()
-    await(ChatsTags.DELETE_FOR_ME_CONFIRM).performClick()
-    await(ChatsTags.EMPTY).assertIsDisplayed()
+    compose.awaitNode(chatRow and hasText(deleted)).assertIsDisplayed().performTouchInput {
+      longClick()
+    }
+    compose.awaitTag(ChatsTags.DELETE_FOR_ME).performClick()
+    compose.awaitTag(ChatsTags.DELETE_FOR_ME_CONFIRM).performClick()
+    compose.awaitTag(ChatsTags.EMPTY).assertIsDisplayed()
     compose.onNode(chatRow).assertDoesNotExist()
 
     fakeChats.seedMessage(PAIR_ID, "friend-reply", PEER.uid, REPLY, sent.createdAt.plusSeconds(1))
-    await(chatRow and hasText(PEER.displayName) and hasText(REPLY)).assertIsDisplayed()
+    compose.awaitNode(chatRow and hasText(PEER.displayName) and hasText(REPLY)).assertIsDisplayed()
 
     openFriends()
-    await(FriendsTags.options(PEER.uid)).performClick()
-    await(FriendsTags.REMOVE).performClick()
-    await(FriendsTags.CONFIRM).performClick()
-    await(FriendsTags.EMPTY).assertIsDisplayed()
+    compose.awaitTag(FriendsTags.options(PEER.uid)).performClick()
+    compose.awaitTag(FriendsTags.REMOVE).performClick()
+    compose.awaitTag(FriendsTags.CONFIRM).performClick()
+    compose.awaitTag(FriendsTags.EMPTY).assertIsDisplayed()
     node(FriendsTags.row(PEER.uid)).assertDoesNotExist()
     node(FriendsTags.BACK).performClick()
 
-    await(Tab.CHATS.navItemTag).performClick()
-    await(chatRow and hasText(REPLY)).performClick()
-    await(OneToOneChatTags.READ_ONLY)
+    compose.awaitTag(Tab.CHATS.navItemTag).performClick()
+    compose.awaitNode(chatRow and hasText(REPLY)).performClick()
+    compose
+        .awaitTag(OneToOneChatTags.READ_ONLY)
         .assertIsDisplayed()
         .assertTextContains(
             compose.activity.getString(R.string.one_to_one_chat_not_friends_named, PEER_FIRST_NAME)
@@ -263,22 +268,19 @@ class FriendChatEndToEndTest {
   }
 
   private fun openFriends() {
-    await(Tab.PROFILE.navItemTag).performClick()
-    await(FriendsTags.ENTRY).assertIsDisplayed().performClick()
+    compose.awaitTag(Tab.PROFILE.navItemTag).performClick()
+    compose.awaitTag(FriendsTags.ENTRY).assertIsDisplayed().performClick()
   }
 
   private fun assertTimelineShows(text: String) {
-    await(hasAnyAncestor(hasTestTag(ChatTags.TIMELINE)) and hasText(text)).assertIsDisplayed()
+    compose
+        .awaitNode(hasAnyAncestor(hasTestTag(ChatTags.TIMELINE)) and hasText(text))
+        .assertIsDisplayed()
   }
 
   private fun node(tag: String) = compose.onNodeWithTag(tag)
 
-  private fun await(tag: String) = await(hasTestTag(tag))
-
-  private fun await(matcher: SemanticsMatcher) = compose.awaitNode(matcher, TIMEOUT_MS)
-
   private companion object {
-    const val TIMEOUT_MS = 30_000L
     const val UID = "e2e-student"
     const val EMAIL = "alex.example@epfl.ch"
     const val NAME = "Alex Example"

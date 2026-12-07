@@ -63,7 +63,10 @@ internal fun ComposeTestRule.awaitNode(
   return onNode(matcher)
 }
 
-/** Public Upcoming event used to start the Events scenarios, with each test's own publisher. */
+/** Fixed test clock for scenarios where [upcomingPartyFixture] belongs under Tomorrow. */
+internal val UPCOMING_PARTY_NOW: Instant = Instant.parse("2026-03-02T08:00:00Z")
+
+/** Public event on the evening after [UPCOMING_PARTY_NOW], with the scenario's own publisher. */
 internal fun upcomingPartyFixture(
     organizerUid: String,
     allowedUids: List<String> = emptyList(),
