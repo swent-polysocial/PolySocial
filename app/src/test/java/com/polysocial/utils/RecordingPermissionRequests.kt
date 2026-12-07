@@ -8,11 +8,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityOptionsCompat
 
 /** Records permission launches and answers the last request with a test-controlled result. */
-internal class RecordingPermissionRequests<I, O>(
-    private val readInputs: (ActivityResultContract<*, *>, Any?) -> List<I>,
+internal class RecordingPermissionRequests<Recorded, Result>(
+    private val readInputs: (ActivityResultContract<*, *>, Any?) -> List<Recorded>,
     private val onRequest: () -> Unit = {},
 ) : ActivityResultRegistry() {
-  val launches = mutableListOf<I>()
+  val launches = mutableListOf<Recorded>()
   private var lastRequestCode: Int? = null
 
   override fun <I, O> onLaunch(
@@ -26,7 +26,7 @@ internal class RecordingPermissionRequests<I, O>(
     lastRequestCode = requestCode
   }
 
-  fun respond(result: O) {
+  fun respond(result: Result) {
     val code = checkNotNull(lastRequestCode) { "No permission request was launched." }
     dispatchResult(code, result)
   }
@@ -74,3 +74,7 @@ internal fun <I> RecordingPermissionRequests<I, Map<String, Boolean>>.respondCoa
       }
   )
 }
+
+/** Simulates a system-interrupted permission dialog with no grants in the result. */
+internal fun <Recorded> RecordingPermissionRequests<Recorded, Map<String, Boolean>>.interrupt() =
+    respond(emptyMap())
