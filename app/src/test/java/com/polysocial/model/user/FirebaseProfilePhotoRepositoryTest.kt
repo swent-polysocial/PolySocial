@@ -187,7 +187,7 @@ class FirebaseProfilePhotoRepositoryTest {
   }
 
   @Test
-  fun setPhoto_whoseUploadFails_setsNoTime_andClassifiesTheFailure() = runTest {
+  fun setPhoto_whoseUploadFails_setsNoTime_classifiesTheFailure_andTryingAgainSaves() = runTest {
     for ((failure, expected) in
         listOf(
             storageError(-2) to SetProfilePhotoResult.NetworkError,
@@ -199,6 +199,9 @@ class FirebaseProfilePhotoRepositoryTest {
       assertEquals(failure.toString(), expected, repository.setPhoto(jpeg))
     }
     noTimeWritten()
+
+    assertEquals(SetProfilePhotoResult.Saved, repository.setPhoto(jpeg))
+    assertTrue(bothHoldTheServerTime())
   }
 
   @Test
@@ -306,8 +309,9 @@ class FirebaseProfilePhotoRepositoryTest {
   }
 
   @Test
-  fun removePhoto_whoseFileIsntDeleted_keepsTheTime_andClassifiesTheFailure() = runTest {
+  fun removePhoto_whoseDeleteFails_isClassified_keepsTheTime_andRetryRemoves() = runTest {
     times[profile] = FieldValue.serverTimestamp()
+    times[publicProfile] = FieldValue.serverTimestamp()
     for ((failure, expected) in
         listOf(
             storageError(-2) to RemoveProfilePhotoResult.NetworkError,
@@ -320,6 +324,10 @@ class FirebaseProfilePhotoRepositoryTest {
     // A removed photo is never left readable: the time goes only after the file.
     noTimeWritten()
     assertEquals(FieldValue.serverTimestamp(), times[profile])
+
+    assertEquals(RemoveProfilePhotoResult.Removed, repository.removePhoto())
+    assertNull(times[profile])
+    assertNull(times[publicProfile])
   }
 
   @Test
@@ -348,11 +356,15 @@ class FirebaseProfilePhotoRepositoryTest {
   }
 
   @Test
-  fun readPhoto_downloadsWithTheRulesLimit_andCachesIt_soItShowsOffline() = runTest {
+  fun readPhoto_downloadsOnceWithTheRulesLimit_thenReadsTheCache_onlineAndOffline() = runTest {
     downloads(Tasks.forResult(jpeg))
 
     assertArrayEquals(jpeg, (repository.readPhoto("u2", time) as ProfilePhotoResult.Photo).jpeg)
     verify { otherFile.getBytes(PROFILE_PHOTO_MAX_BYTES.toLong()) }
+
+    // Online, the same version comes from the cache, without a second download.
+    assertArrayEquals(jpeg, (repository.readPhoto("u2", time) as ProfilePhotoResult.Photo).jpeg)
+    verify(exactly = 1) { otherFile.getBytes(any()) }
 
     network.online = false
     assertArrayEquals(jpeg, (repository.readPhoto("u2", time) as ProfilePhotoResult.Photo).jpeg)
