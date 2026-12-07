@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.polysocial.R
@@ -28,6 +29,7 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -486,5 +488,38 @@ class ChatsScreenTest {
 
     assertEquals(listOf("party" to "g1"), opened)
     assertEquals(emptyList<Pair<String, String>>(), deletedGroupsForMe)
+  }
+
+  @Test
+  fun theDeleteForMeMenu_opensAtFigmasPlace_onAGroupRowAsOnAOneToOneRow() {
+    show(
+        ChatsUiState.Chats(
+            listOf(
+                row("g1"),
+                pairRow("lea~me", ChatListFriend.Named("Léa Martin"), Sender.You, "Hi"),
+            ),
+            isOffline = false,
+        ),
+        withGroupDeleteForMe = true,
+    )
+
+    for (tag in listOf(ChatsTags.row("party", "g1"), ChatsTags.oneToOneRow("lea~me"))) {
+      val row = composeTestRule.onNodeWithTag(tag)
+      row.performTouchInput { longClick() }
+      val rowNode = row.fetchSemanticsNode()
+      val menu = composeTestRule.onNodeWithTag(ChatsTags.DELETE_FOR_ME).fetchSemanticsNode()
+      // Figma "Delete for me · row action": the menu's end 20 dp before the row's, its top
+      // below the row's middle, 46 dp from its top.
+      with(rowNode.layoutInfo.density) {
+        val rowEnd = rowNode.positionOnScreen.x + rowNode.size.width
+        val menuEnd = menu.positionOnScreen.x + menu.size.width
+        assertEquals(rowEnd - 20.dp.toPx(), menuEnd, 1.dp.toPx())
+        assertTrue(menu.positionOnScreen.y >= rowNode.positionOnScreen.y + 46.dp.toPx())
+      }
+      composeTestRule.onNodeWithTag(ChatsTags.DELETE_FOR_ME).performClick()
+    }
+
+    assertEquals(listOf("party" to "g1"), deletedGroupsForMe)
+    assertEquals(listOf("lea~me"), deletedForMe)
   }
 }
