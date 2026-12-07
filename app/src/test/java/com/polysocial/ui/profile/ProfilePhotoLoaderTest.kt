@@ -42,6 +42,17 @@ class ProfilePhotoLoaderTest {
   }
 
   @Test
+  fun aProfileWithoutAPhoto_forgetsTheirCachedCopy_once() = runTest {
+    val loader = loader()
+
+    loader.show(lea.copy(photoUpdatedAt = null))
+    loader.show(lea.copy(photoUpdatedAt = null))
+    runCurrent()
+
+    assertEquals(listOf("lea"), photos.forgotten)
+  }
+
+  @Test
   fun aProfileWithAPhoto_readsThatVersion_once() = runTest {
     val loader = loader()
 
@@ -52,6 +63,7 @@ class ProfilePhotoLoaderTest {
 
     assertArrayEquals(byteArrayOf(1, 2, 3), loader.photo.value?.jpeg)
     assertEquals(listOf("lea" to first), photos.reads)
+    assertEquals(emptyList<String>(), photos.forgotten)
   }
 
   @Test
@@ -124,6 +136,22 @@ class ProfilePhotoLoaderTest {
     loader.show(lea.copy(photoUpdatedAt = null))
 
     assertNull(loader.photo.value)
+    runCurrent()
+    assertEquals(listOf("lea"), photos.forgotten)
+  }
+
+  @Test
+  fun aStudentWhoseProfileIsGone_showsTheInitials_andForgetsTheirPhoto() = runTest {
+    val loader = loader()
+    loader.show(lea)
+    runCurrent()
+
+    loader.gone("lea")
+
+    assertNull(loader.photo.value)
+    runCurrent()
+    assertEquals(listOf("lea"), photos.forgotten)
+    assertEquals(listOf("lea" to first), photos.reads)
   }
 
   @Test

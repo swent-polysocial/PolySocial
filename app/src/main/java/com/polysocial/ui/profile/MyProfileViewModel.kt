@@ -52,8 +52,13 @@ constructor(
     }
     read?.cancel()
     read = viewModelScope.launch {
-      state.value = profiles.getPublicProfileWithCache(uid, PROFILE_READ_TIMEOUT_MILLIS).toUiState()
-      (state.value as? StudentProfileUiState.Found)?.let { photoLoader.show(it.profile) }
+      val loaded = profiles.getPublicProfileWithCache(uid, PROFILE_READ_TIMEOUT_MILLIS).toUiState()
+      state.value = loaded
+      when (loaded) {
+        is StudentProfileUiState.Found -> photoLoader.show(loaded.profile)
+        StudentProfileUiState.NotFound -> photoLoader.gone(uid)
+        else -> Unit
+      }
     }
   }
 
