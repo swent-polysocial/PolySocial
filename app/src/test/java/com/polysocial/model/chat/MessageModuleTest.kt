@@ -1,10 +1,11 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote this test, #237).
 package com.polysocial.model.chat
 
 import com.google.firebase.firestore.FirebaseFirestore
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
-import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import io.mockk.mockk
 import javax.inject.Provider
 import kotlinx.coroutines.test.runTest
@@ -16,10 +17,7 @@ class MessageModuleTest {
 
   @Test
   fun theApp_storesMessagesInFirestore_checkingTheAppsConnection() = runTest {
-    val offline =
-        object : NetworkMonitor {
-          override fun isOnline() = false
-        }
+    val offline = snapshotNetworkMonitor { false }
 
     val repository =
         MessageModule.messageRepository(

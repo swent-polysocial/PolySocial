@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; current verification tests, #386).
 // Contributors: Claude (wrote these tests, #128).
 // Contributors: Claude (Opus 5.5, Anthropic) passed the detail fake groups and profiles, #233.
@@ -19,7 +20,7 @@ import com.polysocial.model.event.TEST_NOW
 import com.polysocial.model.event.validEvent
 import com.polysocial.model.group.FakeGroupRepository
 import com.polysocial.model.location.FakeLocationService
-import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import com.polysocial.model.registration.FakeRegistrationRepository
 import com.polysocial.model.reminder.FakeReminderScheduler
 import com.polysocial.model.user.FakePublicProfileRepository
@@ -50,10 +51,7 @@ class AssociationNamesRouteTest {
 
   private val zone = ZoneId.of("Europe/Zurich")
   private val clock = Clock.fixed(TEST_NOW, zone)
-  private val online =
-      object : NetworkMonitor {
-        override fun isOnline() = true
-      }
+  private val online = snapshotNetworkMonitor { true }
   private val events = FakeEventRepository(now = TEST_NOW)
 
   private val party =

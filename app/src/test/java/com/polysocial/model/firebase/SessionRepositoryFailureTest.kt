@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: OpenAI Codex (explicit original profile in edit tests, #449).
 // Contributors: OpenAI Codex (blocked cache errors and SDK cancellation after rebase, #156).
 // Contributors: Claude (Opus 5.5, Anthropic) covered the association repository, event edits and
@@ -12,7 +13,7 @@ import com.polysocial.model.association.*
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.event.*
-import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import com.polysocial.model.registration.*
 import com.polysocial.model.user.*
 import io.mockk.mockk
@@ -38,9 +39,7 @@ class SessionRepositoryFailureTest {
           FakeAuthRepository(AuthUser("fictional", "fictional@epfl.ch", true)),
           FakeUserProfileRepository(),
           FakePublicProfileRepository(),
-          object : NetworkMonitor {
-            override fun isOnline() = true
-          },
+          snapshotNetworkMonitor { true },
           Clock.fixed(Instant.parse("2026-10-14T10:00:00Z"), ZoneOffset.UTC),
       )
 
@@ -169,9 +168,7 @@ class SessionRepositoryFailureTest {
       FirestoreRegistrationRepository(
           { throw accessFailure },
           FakeAuthRepository(AuthUser("fictional", "fictional@epfl.ch", true)),
-          object : NetworkMonitor {
-            override fun isOnline() = true
-          },
+          snapshotNetworkMonitor { true },
       )
 
   @Test

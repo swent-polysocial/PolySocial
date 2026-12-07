@@ -1,4 +1,4 @@
-// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared Kotlin test fixtures, #502).
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; consolidated shared Kotlin test helpers, #502).
 // Contributors: Claude (wrote these tests, #132; keeping the split current, #132 review).
 package com.polysocial.ui.event.list
 
@@ -6,7 +6,7 @@ import com.polysocial.model.event.FakeEventRepository
 import com.polysocial.model.event.TEST_NOW
 import com.polysocial.model.event.validEvent
 import com.polysocial.model.event.withCreator
-import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import com.polysocial.utils.MainDispatcherRule
 import com.polysocial.utils.MutableTestClock
 import java.time.Duration
@@ -26,10 +26,7 @@ class AssociationEventsViewModelTest {
   /** A clock the tests move forward, starting at [TEST_NOW]. */
   private val clock = MutableTestClock(TEST_NOW)
   private var online = true
-  private val network =
-      object : NetworkMonitor {
-        override fun isOnline() = online
-      }
+  private val network = snapshotNetworkMonitor { online }
 
   private fun own(id: String, startsIn: Duration) =
       validEvent(startTime = TEST_NOW.plus(startsIn))

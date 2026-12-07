@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests of "Event full" on the event
 // detail, #407; unreadable registrations and organizers, after review).
 package com.polysocial.ui.event.detail
@@ -10,7 +11,7 @@ import com.polysocial.model.event.Event
 import com.polysocial.model.event.FakeEventRepository
 import com.polysocial.model.event.validEvent
 import com.polysocial.model.group.FakeGroupRepository
-import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import com.polysocial.model.registration.FakeRegistrationRepository
 import com.polysocial.model.registration.RegisterResult
 import com.polysocial.model.reminder.FakeReminderScheduler
@@ -47,10 +48,7 @@ class EventDetailFullTest {
       FakeRegistrationRepository(currentUid = STUDENT).apply { readableEventIds += EVENT_ID }
   private val auth = FakeAuthRepository(AuthUser(STUDENT, "student@example.com", true))
   private var online = true
-  private val network =
-      object : NetworkMonitor {
-        override fun isOnline() = online
-      }
+  private val network = snapshotNetworkMonitor { online }
 
   private fun event(capacity: Int? = 8, attendeeCount: Int = 0) =
       validEvent(

@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, test-first, #467; the entrance
 // code, #468; the QR check-in, #470).
 package com.polysocial.model.checkin
@@ -28,7 +29,7 @@ import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.event.EVENTS_COLLECTION
 import com.polysocial.model.event.toFirestoreMap
 import com.polysocial.model.event.validEvent
-import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import com.polysocial.model.registration.ATTENDEES_COLLECTION
 import io.mockk.every
 import io.mockk.mockk
@@ -80,10 +81,7 @@ class FirestoreCheckInRepositoryTest {
 
   private val auth = FakeAuthRepository(AuthUser("student", "student@epfl.ch", true))
   private var online = true
-  private val network =
-      object : NetworkMonitor {
-        override fun isOnline() = online
-      }
+  private val network = snapshotNetworkMonitor { online }
   private var now = start
 
   private val clock =

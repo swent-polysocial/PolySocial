@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude (Opus 5.5, Anthropic) drafted the Delete account sheet tests, #207; Mohamed
 // Khellaf (reviewed and revised).
 // Contributors: Claude (Opus 5.5, Anthropic) covered signing out before confirming, #296.
@@ -36,7 +37,7 @@ import com.polysocial.model.auth.ReauthResult
 import com.polysocial.model.auth.SignInMethod
 import com.polysocial.model.firebase.CacheClearResult
 import com.polysocial.model.firebase.SessionCache
-import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import com.polysocial.model.privacy.PrivacyContactLauncher
 import com.polysocial.model.reminder.FakeReminderScheduler
 import com.polysocial.resources.C
@@ -69,9 +70,7 @@ class DeleteAccountSheetTest {
       DeleteAccountViewModel(
           auth,
           deletion,
-          object : NetworkMonitor {
-            override fun isOnline() = online
-          },
+          snapshotNetworkMonitor { online },
           object : SessionCache {
             override suspend fun clear(): CacheClearResult {
               clears++

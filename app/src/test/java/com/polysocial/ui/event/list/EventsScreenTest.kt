@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude (screen tests for the Events tab list, #105; no matching event, search and
 // filter chips, Filters sheet and location off, #115; opening an event's detail, #112; the
 // association names dependency, #128).
@@ -37,7 +38,7 @@ import com.polysocial.model.event.EventCategory
 import com.polysocial.model.event.FakeEventRepository
 import com.polysocial.model.event.validEvent
 import com.polysocial.model.location.FakeLocationService
-import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import com.polysocial.resources.C
 import com.polysocial.ui.theme.PolySocialTheme
 import com.polysocial.utils.MainDispatcherRule
@@ -359,10 +360,7 @@ class EventsScreenTest {
             .copy(id = "tomorrow")
     repository.seed(tomorrow)
     repository.readFailure = true
-    val network =
-        object : NetworkMonitor {
-          override fun isOnline() = true
-        }
+    val network = snapshotNetworkMonitor { true }
     val viewModel =
         EventsViewModel(
             repository,
@@ -446,10 +444,7 @@ class EventsScreenTest {
         validEvent(title = "Balélec warm-up", startTime = tomorrow.plusSeconds(3600))
             .copy(id = "party"),
     )
-    val network =
-        object : NetworkMonitor {
-          override fun isOnline() = true
-        }
+    val network = snapshotNetworkMonitor { true }
     val viewModel =
         EventsViewModel(
             repository,
@@ -485,10 +480,7 @@ class EventsScreenTest {
         validEvent(title = "Balélec warm-up", startTime = tomorrow.plusSeconds(3600))
             .copy(id = "party", category = EventCategory.PARTY),
     )
-    val network =
-        object : NetworkMonitor {
-          override fun isOnline() = true
-        }
+    val network = snapshotNetworkMonitor { true }
     val viewModel =
         EventsViewModel(
             repository,
@@ -528,10 +520,7 @@ class EventsScreenTest {
         validEvent(title = "Climbing session", startTime = repository.now.plusSeconds(24 * 3600))
             .copy(id = "climbing")
     )
-    val network =
-        object : NetworkMonitor {
-          override fun isOnline() = true
-        }
+    val network = snapshotNetworkMonitor { true }
     val viewModel =
         EventsViewModel(
             repository,
@@ -646,10 +635,7 @@ class EventsScreenTest {
         validEvent(title = "Balélec warm-up", startTime = tomorrow.plusSeconds(3600))
             .copy(id = "party", category = EventCategory.PARTY),
     )
-    val network =
-        object : NetworkMonitor {
-          override fun isOnline() = true
-        }
+    val network = snapshotNetworkMonitor { true }
     val viewModel =
         EventsViewModel(
             repository,
@@ -687,10 +673,7 @@ class EventsScreenTest {
         validEvent(title = "Balélec warm-up", startTime = tomorrow.plusSeconds(3600))
             .copy(id = "party", category = EventCategory.PARTY),
     )
-    val network =
-        object : NetworkMonitor {
-          override fun isOnline() = true
-        }
+    val network = snapshotNetworkMonitor { true }
     val viewModel =
         EventsViewModel(
             repository,
@@ -958,10 +941,7 @@ class EventsScreenTest {
         validEvent(title = "Balélec warm-up", startTime = tomorrow.plusSeconds(3600))
             .copy(id = "party", category = EventCategory.PARTY),
     )
-    val network =
-        object : NetworkMonitor {
-          override fun isOnline() = true
-        }
+    val network = snapshotNetworkMonitor { true }
     val viewModel =
         EventsViewModel(
             repository,

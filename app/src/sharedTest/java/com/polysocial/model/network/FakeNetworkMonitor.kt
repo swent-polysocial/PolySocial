@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude (Opus 5.5, Anthropic) drafted the network fake for #225; Mohamed Khellaf
 // (reviewed and revised); OpenAI Codex (observable connectivity, #234).
 package com.polysocial.model.network
@@ -24,3 +25,9 @@ class FakeNetworkMonitor(online: Boolean = true) : NetworkMonitor {
 
   override fun observeOnline() = connection
 }
+
+/** A monitor that reads [online] each time it is checked, emitting once per flow collection. */
+fun snapshotNetworkMonitor(online: () -> Boolean): NetworkMonitor =
+    object : NetworkMonitor {
+      override fun isOnline(): Boolean = online()
+    }

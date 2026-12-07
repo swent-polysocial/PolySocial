@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude (Opus 5.5, Anthropic) (the album repository's tests against the rules,
 // #424); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.emulator
@@ -9,6 +10,7 @@ import com.polysocial.model.event.EVENTS_COLLECTION
 import com.polysocial.model.event.toFirestoreMap
 import com.polysocial.model.event.validEvent
 import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import com.polysocial.model.photo.AlbumPhotos
 import com.polysocial.model.photo.DeletePhotoResult
 import com.polysocial.model.photo.FirestorePhotoRepository
@@ -208,10 +210,7 @@ class FirestorePhotoRepositoryEmulatorTest {
   fun offline_nothingIsWrittenOrQueued() = runBlocking {
     seedEvent()
     val uid = checkedInStudent()
-    val offline =
-        object : NetworkMonitor {
-          override fun isOnline() = false
-        }
+    val offline = snapshotNetworkMonitor { false }
 
     assertEquals(UploadPhotoResult.NetworkError, repository(offline).upload("live", prepared))
     assertFalse(emulator.existsAsAdmin("$EVENTS_COLLECTION/live/$PHOTOS_COLLECTION", "${uid}_0"))

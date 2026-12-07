@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude Opus 5.5 (wrote these tests of "I'm going" on the event detail screen,
 // #122; passed the new reminder scheduler fake, second PR of #123; the reminder-cleanup-failed
 // Snackbar, #123's second PR review).
@@ -24,7 +25,7 @@ import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.event.FakeEventRepository
 import com.polysocial.model.event.validEvent
 import com.polysocial.model.group.FakeGroupRepository
-import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import com.polysocial.model.registration.CancelRegistrationResult
 import com.polysocial.model.registration.FakeRegistrationRepository
 import com.polysocial.model.registration.RegisterResult
@@ -346,9 +347,7 @@ class EventDetailAttendanceScreenTest {
         EventDetailViewModel(
             SavedStateHandle(mapOf("eventId" to EVENT_ID)),
             events,
-            object : NetworkMonitor {
-              override fun isOnline() = true
-            },
+            snapshotNetworkMonitor { true },
             FakeAuthRepository(AuthUser(STUDENT, "student@example.com", true)),
             Clock.fixed(Instant.parse("2026-10-07T10:00:00Z"), ZoneOffset.UTC),
             FakeAssociationNames(),
@@ -494,9 +493,7 @@ class EventDetailOfflineRetryRegressionTest {
         EventDetailViewModel(
             SavedStateHandle(mapOf("eventId" to EVENT_ID)),
             events,
-            object : NetworkMonitor {
-              override fun isOnline() = true
-            },
+            snapshotNetworkMonitor { true },
             FakeAuthRepository(AuthUser(STUDENT, "student@example.com", true)),
             Clock.fixed(Instant.parse("2026-10-07T10:00:00Z"), ZoneOffset.UTC),
             FakeAssociationNames(),

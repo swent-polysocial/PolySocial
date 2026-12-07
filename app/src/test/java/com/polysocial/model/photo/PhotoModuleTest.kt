@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote this test, #424); Konstantinos Perdikeas
 // (directed, reviewed and owns it).
 package com.polysocial.model.photo
@@ -7,7 +8,7 @@ import com.google.firebase.storage.FirebaseStorage
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.event.EVENTS_COLLECTION
-import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -19,10 +20,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PhotoModuleTest {
-  private val online =
-      object : NetworkMonitor {
-        override fun isOnline() = true
-      }
+  private val online = snapshotNetworkMonitor { true }
 
   @Test
   fun theApp_storesPhotosInFirestoreAndStorage() = runTest {

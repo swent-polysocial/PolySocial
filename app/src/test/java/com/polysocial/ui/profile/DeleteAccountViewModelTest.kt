@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude (Opus 5.5, Anthropic) drafted the account deletion flow tests, #207; Mohamed
 // Khellaf (reviewed and revised).
 // Contributors: Claude (Opus 5.5, Anthropic) tested the lost session's cleanup, too many attempts
@@ -27,7 +28,7 @@ import com.polysocial.model.auth.VerificationStore
 import com.polysocial.model.auth.VerificationTiming
 import com.polysocial.model.firebase.CacheClearResult
 import com.polysocial.model.firebase.SessionCache
-import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import com.polysocial.model.reminder.EventReminder
 import com.polysocial.model.reminder.FakeReminderScheduler
 import com.polysocial.utils.MainDispatcherRule
@@ -65,10 +66,7 @@ class DeleteAccountViewModelTest {
       }
 
   private var online = true
-  private val network =
-      object : NetworkMonitor {
-        override fun isOnline() = online
-      }
+  private val network = snapshotNetworkMonitor { online }
 
   private var cacheResult = CacheClearResult.Cleared
   private var clears = 0

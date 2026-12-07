@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, #448; a missing uid apart from
 // a wrong-typed one, from Mohamed Khellaf's review).
 package com.polysocial.model.user
@@ -12,7 +13,7 @@ import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.Transaction
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
-import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -38,10 +39,7 @@ class FirestoreUsernameRepositoryTest {
 
   private val auth = FakeAuthRepository(AuthUser("alice", "alice@epfl.ch", true))
   private var online = true
-  private val network =
-      object : NetworkMonitor {
-        override fun isOnline() = online
-      }
+  private val network = snapshotNetworkMonitor { online }
 
   private val repository = FirestoreUsernameRepository(db, auth, network)
 

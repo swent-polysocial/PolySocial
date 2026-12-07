@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude (wrote these tests of the event detail ViewModel, #112; the server timeout
 // and Retry, #194; Edit and Cancel event for organizers, #131; the association names dependency,
 // #128; the manage event's "Going" count, #131).
@@ -19,7 +20,7 @@ import com.polysocial.model.event.FakeEventRepository
 import com.polysocial.model.event.validEvent
 import com.polysocial.model.event.withCreator
 import com.polysocial.model.group.FakeGroupRepository
-import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import com.polysocial.model.registration.AttendeeCountResult
 import com.polysocial.model.registration.FakeRegistrationRepository
 import com.polysocial.model.registration.RegistrationRepository
@@ -62,10 +63,7 @@ class EventDetailViewModelTest {
   private var online = true
   private val auth = FakeAuthRepository()
   private val registrations = FakeRegistrationRepository()
-  private val network =
-      object : NetworkMonitor {
-        override fun isOnline() = online
-      }
+  private val network = snapshotNetworkMonitor { online }
 
   /** Saturday 10 October 2026, 22:00 to 02:00 in Tokyo (13:00 to 17:00 UTC, the same UTC day). */
   private val event =
