@@ -1913,6 +1913,49 @@ class ChatsViewModelTest {
     assertNull(oneToOne.hiddenUpToOf(leaChat))
   }
 
+  @Test
+  fun twoGroupsOfOneEvent_areDeletedForMeEachByItsOwnMarker() {
+    val first = partyAtNoon()
+    val second = groups.seedGroup("party", listOf("tom", ME))
+    messages.seedMessage("party", second.id, "m2", "tom", "Hi", NOON.minusSeconds(60))
+    // A marker of another group of the event, which the student isn't in.
+    messages.seedHiddenGroupChat("party", "group-9", NOON.plusSeconds(60))
+    val viewModel = viewModel()
+    runPending()
+    assertEquals(listOf(first.id, second.id), viewModel.listedGroups())
+
+    viewModel.askDeleteGroupChatForMe("party", second.id)
+    viewModel.deleteForMe()
+    runPending()
+
+    assertEquals(NOON.minusSeconds(60), messages.hiddenGroupChatUpToOf("party", second.id))
+    assertNull(messages.hiddenGroupChatUpToOf("party", first.id))
+    assertEquals(listOf(first.id), viewModel.listedGroups())
+  }
+
+  @Test
+  fun theGroupMarkers_haveOneListener_whileGroupsAndMessagesChange() {
+    var listeners = 0
+    val counted =
+        object : MessageRepository by messages {
+          override fun observeHiddenGroupChats(): Flow<HiddenChatsResult> = flow {
+            listeners++
+            emitAll(messages.observeHiddenGroupChats())
+          }
+        }
+    val party = partyAtNoon()
+    val viewModel = viewModel(messageRepository = counted)
+    runPending()
+
+    groups.seedGroup("climb", listOf(ME))
+    messages.seedMessage("party", party.id, "m2", ME, "On my way", NOON.plusSeconds(60))
+    messages.seedHiddenGroupChat("party", party.id, NOON.plusSeconds(60))
+    runPending()
+
+    assertEquals(listOf("group-2"), viewModel.listedGroups())
+    assertEquals(1, listeners)
+  }
+
   private companion object {
     const val ME = "me"
 
