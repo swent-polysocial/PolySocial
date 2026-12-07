@@ -20,6 +20,8 @@
 // Konstantinos Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude Opus 5.5 (your own UID opens My profile, #501); Konstantinos Perdikeas
 // (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (the album's route, #426); Konstantinos Perdikeas
+// (directed, reviewed and owns it).
 package com.polysocial.ui.navigation
 
 import android.net.Uri
@@ -170,6 +172,16 @@ enum class Tab(
 
   /** The route that opens the Entrance QR of the event [eventId] inside this tab. */
   fun entranceQrRoute(eventId: String): String = "${eventDetailRoute(eventId)}/entrance-qr"
+
+  /**
+   * The event's album (#426), one level below its detail in this tab's graph, so Back returns to
+   * the detail.
+   */
+  val albumRoute: String
+    get() = "$eventDetailRoute/album"
+
+  /** The route that opens the album of the event [eventId] inside this tab. */
+  fun albumRoute(eventId: String): String = "${eventDetailRoute(eventId)}/album"
 
   /** The student's current group, under the event detail in the same tab. */
   val yourGroupRoute: String

@@ -45,6 +45,8 @@
 // Konstantinos Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Sonnet 5.5, Anthropic) (a second quick Back no longer leaves Privacy or the
 // full notice and pops the Profile root too, #381).
+// Contributors: Claude (Opus 5.5, Anthropic) (the album's route below the event detail, #426);
+// Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.navigation
 
 import androidx.compose.foundation.layout.Box
@@ -112,6 +114,7 @@ import com.polysocial.ui.chat.GroupChatRoute
 import com.polysocial.ui.chat.GroupChatViewModel
 import com.polysocial.ui.chat.OneToOneChatRoute
 import com.polysocial.ui.chat.OneToOneChatViewModel
+import com.polysocial.ui.event.album.AlbumRoute
 import com.polysocial.ui.event.create.CreateEventButton
 import com.polysocial.ui.event.create.CreateEventScreen
 import com.polysocial.ui.event.create.EditEventScreen
@@ -257,6 +260,7 @@ fun AppShell(
       )
     },
     entranceQrContent: @Composable (onBack: () -> Unit) -> Unit = { EntranceQrRoute(it) },
+    albumContent: @Composable (onBack: () -> Unit) -> Unit = { AlbumRoute(it) },
     editEventContent: @Composable (onClose: () -> Unit) -> Unit = { onClose ->
       EditEventScreen(onClose = onClose)
     },
@@ -338,6 +342,7 @@ fun AppShell(
           destination?.route != currentTab.editEventRoute &&
           destination?.route != currentTab.findGroupRoute &&
           destination?.route != currentTab.entranceQrRoute &&
+          destination?.route != currentTab.albumRoute &&
           destination?.route != currentTab.yourGroupRoute &&
           !onGroupChat &&
           destination?.route != currentTab.oneToOneChatRoute &&
@@ -557,6 +562,15 @@ fun AppShell(
                 ),
         ) { entry ->
           entranceQrContent { if (entry.isResumed) navController.popBackStack() }
+        }
+        composable(
+            tab.albumRoute,
+            arguments =
+                listOf(
+                    navArgument(EventDetailViewModel.EVENT_ID_ARG) { type = NavType.StringType }
+                ),
+        ) { entry ->
+          albumContent { if (entry.isResumed) navController.popBackStack() }
         }
         composable(
             tab.editEventRoute,
