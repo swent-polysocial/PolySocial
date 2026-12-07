@@ -14,14 +14,21 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.polysocial.R
+import com.polysocial.model.auth.AuthUser
+import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.photo.twoColorJpeg
+import com.polysocial.model.user.FakeProfilePhotoRepository
+import com.polysocial.model.user.FakePublicProfileRepository
+import com.polysocial.model.user.ProfilePhotoResult
 import com.polysocial.model.user.PublicProfile
 import com.polysocial.resources.C
 import com.polysocial.ui.common.ShownPhoto
 import com.polysocial.ui.theme.PolySocialTheme
+import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -126,6 +133,38 @@ class MyProfileScreenTest {
       compose.onAllNodesWithTag(C.Tag.profile_photo).fetchSemanticsNodes().isNotEmpty()
     }
     compose.onNodeWithTag(C.Tag.profile_photo).assertIsDisplayed()
+    compose.onNodeWithText("DS").assertDoesNotExist()
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun theRoute_showsMyPhoto_onceAReadThatFailedIsTriedAgainOnReturning() {
+    val photos = FakeProfilePhotoRepository("me")
+    photos.photos["me"] = twoColorJpeg(8, 8)
+    photos.readFailure = ProfilePhotoResult.NetworkError
+    val viewModel =
+        MyProfileViewModel(
+            FakeAuthRepository(AuthUser("me", "demo@epfl.ch", true, "Demo Student")),
+            FakePublicProfileRepository(
+                mutableMapOf(
+                    "me" to me.copy(photoUpdatedAt = Instant.parse("2026-12-07T09:00:00Z"))
+                )
+            ),
+            photos,
+        )
+    compose.setContent { PolySocialTheme { MyProfileRoute({}, {}, viewModel) } }
+    compose.waitForIdle()
+    compose.onNodeWithText("DS").assertIsDisplayed()
+    compose.onNodeWithTag(C.Tag.profile_photo).assertDoesNotExist()
+
+    // Back online, the student comes back to My profile, from Edit profile or another app.
+    photos.readFailure = null
+    compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+    compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+
+    compose.waitUntil(5_000) {
+      compose.onAllNodesWithTag(C.Tag.profile_photo).fetchSemanticsNodes().isNotEmpty()
+    }
     compose.onNodeWithText("DS").assertDoesNotExist()
   }
 
