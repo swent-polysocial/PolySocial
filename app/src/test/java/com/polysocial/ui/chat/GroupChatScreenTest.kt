@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared Kotlin test fixtures, #502).
 // Contributors: OpenAI Codex (tested chat, stable history and sender names, connectivity, and
 // input with fakes, #238).
 // Contributors: OpenAI Codex (explicit deleted-author rendering regression, #241).
@@ -47,6 +48,7 @@ import com.polysocial.resources.C
 import com.polysocial.ui.event.detail.EventDetailViewModel
 import com.polysocial.ui.theme.PolySocialTheme
 import com.polysocial.utils.MainDispatcherRule
+import com.polysocial.utils.MutableTestClock
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
@@ -403,20 +405,15 @@ class GroupChatScreenTest {
   @Test
   fun dateLabelChangesAtMidnightWithoutANewMessage() {
     val zone = ZoneId.of("Europe/Zurich")
-    var now = Instant.parse("2030-01-01T22:59:59Z")
     val clock =
-        object : Clock() {
-          override fun getZone() = zone
-
+        object : MutableTestClock(Instant.parse("2030-01-01T22:59:59Z"), zone) {
           override fun withZone(zone: ZoneId) = Clock.fixed(now, zone)
-
-          override fun instant() = now
         }
-    messages.seedMessage(EVENT, group.id, "before-midnight", PEER, "Late message", now)
+    messages.seedMessage(EVENT, group.id, "before-midnight", PEER, "Late message", clock.now)
     show(clock = clock)
     text(R.string.events_today).assertIsDisplayed()
 
-    now = now.plusSeconds(1)
+    clock.now = clock.now.plusSeconds(1)
     main.dispatcher.scheduler.advanceTimeBy(1_001)
     settle()
     text(R.string.events_today).assertDoesNotExist()

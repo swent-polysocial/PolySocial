@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared Kotlin test fixtures, #502).
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, #364; one-to-one chats in the
 // list, #432; one-to-one chats that don't answer in time, from #521's review; an unsent latest
 // message, #436; an unsent group message, #440).
@@ -31,6 +32,7 @@ import com.polysocial.model.network.FakeNetworkMonitor
 import com.polysocial.model.user.FakePublicProfileRepository
 import com.polysocial.model.user.PublicProfile
 import com.polysocial.utils.MainDispatcherRule
+import com.polysocial.utils.MutableTestClock
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalTime
@@ -76,7 +78,10 @@ class ChatsViewModelTest {
       FakeOneToOneChatRepository(currentUid = ME).apply { friendshipOf = friends::friendship }
 
   /** 2030-01-02, 12:00 in Lausanne, a day after the fake groups' creation times. */
-  private val clock = SettableClock(Instant.parse("2030-01-02T11:00:00Z"))
+  private val clock =
+      object : MutableTestClock(Instant.parse("2030-01-02T11:00:00Z")) {
+        override fun withZone(zone: ZoneId): Clock = this
+      }
 
   init {
     events.seed(
@@ -1223,14 +1228,6 @@ class ChatsViewModelTest {
   }
 
   /** A clock tests move by hand, in Lausanne. */
-  private class SettableClock(var now: Instant) : Clock() {
-    override fun getZone(): ZoneId = ZoneId.of("Europe/Zurich")
-
-    override fun withZone(zone: ZoneId): Clock = this
-
-    override fun instant(): Instant = now
-  }
-
   private companion object {
     const val ME = "me"
 

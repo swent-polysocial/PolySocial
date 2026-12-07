@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared Kotlin test fixtures, #502).
 // Contributors: Claude Opus 5.5 (medium) (wrote these tests, #204).
 // Contributors: Claude (Opus 5.5, Anthropic) tested private events in My events (split, count,
 // partial failures, Retry, loading and timeout), #320.
@@ -9,7 +10,6 @@ import com.polysocial.model.event.EventResult
 import com.polysocial.model.event.FakeEventRepository
 import com.polysocial.model.event.PrivateEventsResult
 import com.polysocial.model.event.TEST_NOW
-import com.polysocial.model.event.validEvent
 import com.polysocial.model.network.NetworkMonitor
 import com.polysocial.model.registration.CancelRegistrationResult
 import com.polysocial.model.registration.ChosenEventsRepository
@@ -17,10 +17,13 @@ import com.polysocial.model.registration.FakeRegistrationRepository
 import com.polysocial.model.registration.MyRegistrationsResult
 import com.polysocial.model.registration.RegistrationRepository
 import com.polysocial.utils.MainDispatcherRule
-import java.time.Clock
+import com.polysocial.utils.MutableTestClock
+import com.polysocial.utils.chosenEvent as event
+import com.polysocial.utils.chosenEventInTwoMonths as inTwoMonths
+import com.polysocial.utils.chosenEventLastWeek as lastWeek
+import com.polysocial.utils.chosenEventTomorrow as tomorrow
+import com.polysocial.utils.readableChosenEvent
 import java.time.Duration
-import java.time.Instant
-import java.time.ZoneId
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitCancellation
@@ -69,32 +72,14 @@ class MyEventsViewModelTest {
       }
 
   /** A clock the tests move forward, starting at [TEST_NOW]. */
-  private val clock =
-      object : Clock() {
-        var instant: Instant = TEST_NOW
-
-        override fun instant() = instant
-
-        override fun getZone(): ZoneId = ZoneId.of("Europe/Zurich")
-
-        override fun withZone(zone: ZoneId) = throw UnsupportedOperationException()
-      }
+  private val clock = MutableTestClock(TEST_NOW)
   private var online = true
   private val network =
       object : NetworkMonitor {
         override fun isOnline() = online
       }
 
-  private fun event(id: String, startsIn: Duration) =
-      validEvent(title = "Event $id", startTime = TEST_NOW.plus(startsIn)).copy(id = id)
-
-  private val tomorrow = event("tomorrow", Duration.ofDays(1))
-  private val inTwoMonths = event("inTwoMonths", Duration.ofDays(60))
-  private val lastWeek = event("lastWeek", Duration.ofDays(-7))
-
-  /** A private event the student may read (they organize it, are a member or were approved). */
-  private fun readable(id: String, startsIn: Duration) =
-      event(id, startsIn).copy(isPrivate = true, allowedUids = listOf("organizer", STUDENT))
+  private fun readable(id: String, startsIn: Duration) = readableChosenEvent(id, startsIn, STUDENT)
 
   private fun choose(vararg chosen: Event) {
     fakeEvents.seed(*chosen)
@@ -178,7 +163,7 @@ class MyEventsViewModelTest {
     val viewModel = createViewModel()
     assertEquals(listOf(endsSoon), viewModel.events.upcoming)
 
-    clock.instant = TEST_NOW.plusSeconds(120)
+    clock.now = TEST_NOW.plusSeconds(120)
     viewModel.refresh()
 
     assertEquals(listOf(endsSoon), viewModel.events.past)
@@ -391,7 +376,7 @@ class MyEventsViewModelTest {
     scheduler.runCurrent()
     assertEquals(listOf(endsSoon), viewModel.events.upcoming)
 
-    clock.instant = TEST_NOW.plusSeconds(60)
+    clock.now = TEST_NOW.plusSeconds(60)
     scheduler.advanceTimeBy(MyEventsViewModel.REFRESH_INTERVAL.inWholeMilliseconds)
     scheduler.runCurrent()
 

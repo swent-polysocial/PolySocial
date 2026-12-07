@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared Kotlin test fixtures, #502).
 // Contributors: Claude Opus 5.5 (wrote these tests, #359); Konstantinos Perdikeas (directed,
 // reviewed and owns them).
 package com.polysocial.ui.friend
@@ -5,10 +6,10 @@ package com.polysocial.ui.friend
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.friend.FakeFriendRepository
-import com.polysocial.model.friend.Friendship
 import com.polysocial.model.friend.FriendshipActionResult
 import com.polysocial.model.friend.FriendshipStatus
 import com.polysocial.model.friend.SendFriendRequestResult
+import com.polysocial.model.friend.testFriendship
 import com.polysocial.model.qr.friendQrPayload
 import com.polysocial.model.user.FakePublicProfileRepository
 import com.polysocial.model.user.PublicProfile
@@ -38,14 +39,7 @@ class ScanFriendViewModelTest {
   private fun code(uid: String) = friendQrPayload(uid)!!
 
   private fun request(from: String, status: FriendshipStatus = FriendshipStatus.PENDING) =
-      Friendship(
-          id = "alice~lea",
-          uids = listOf("alice", "lea"),
-          requestedBy = from,
-          status = status,
-          createdAt = created,
-          acceptedAt = null,
-      )
+      testFriendship("alice", "lea", from, status, createdAt = created)
 
   private fun card(button: FriendButton, error: FriendActionError? = null) =
       ScanFriendUiState.Card(lea, button, busy = false, error = error)

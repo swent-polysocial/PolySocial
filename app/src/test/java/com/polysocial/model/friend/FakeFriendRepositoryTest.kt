@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared Kotlin test fixtures, #502).
 // Contributors: Claude Opus 5.5 (wrote these tests, #357); Konstantinos Perdikeas (directed,
 // reviewed and owns them).
 // Contributors: Claude (Opus 5.5, Anthropic) (tests of seedAcceptedFriendship, #428).
@@ -30,14 +31,7 @@ class FakeFriendRepositoryTest {
   private suspend fun myFriendships() = repository.observeFriendships().first()
 
   private fun pending(requestedBy: String = "bob", createdAt: Instant = now) =
-      Friendship(
-          id = "alice~bob",
-          uids = listOf("alice", "bob"),
-          requestedBy = requestedBy,
-          status = FriendshipStatus.PENDING,
-          createdAt = createdAt,
-          acceptedAt = null,
-      )
+      testFriendship("alice", "bob", requestedBy, createdAt = createdAt)
 
   private fun accepted(requestedBy: String = "bob") =
       pending(requestedBy).copy(status = FriendshipStatus.ACCEPTED, acceptedAt = later)
