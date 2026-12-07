@@ -9,7 +9,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.storage.FirebaseStorage
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
-import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.FakeNetworkMonitor
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -27,11 +27,6 @@ import org.junit.runner.RunWith
 class ProfilePhotoModuleTest {
   @get:Rule val folder = TemporaryFolder()
 
-  private val online =
-      object : NetworkMonitor {
-        override fun isOnline() = true
-      }
-
   private fun cache() = ProfilePhotoCache(File(folder.root, "profile_photos"))
 
   @Test
@@ -41,7 +36,7 @@ class ProfilePhotoModuleTest {
             Provider { mockk<FirebaseFirestore>() },
             Provider { mockk<FirebaseStorage>() },
             FakeAuthRepository(),
-            online,
+            FakeNetworkMonitor(),
             cache(),
         )
 
@@ -65,7 +60,7 @@ class ProfilePhotoModuleTest {
             Provider { current },
             Provider { storage },
             FakeAuthRepository(AuthUser("u1", "u1@epfl.ch", true)),
-            online,
+            FakeNetworkMonitor(),
             cache(),
         )
     repository.removePhoto()
