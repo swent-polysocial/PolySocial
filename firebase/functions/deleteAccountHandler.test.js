@@ -32,6 +32,8 @@ const {
   profilePhotoPath,
 } = require("./deleteAccountHandler");
 const { appUsernameRules } = require("../appProfileOptions");
+const { MAX_BATCH_WRITES } = require("./registrations");
+const { fakeStorage } = require("./testing/fakeStorage");
 const { numbered } = require("./testing/paths");
 
 const UID = "student-uid-1";
@@ -105,8 +107,9 @@ function backendError(code) {
  * registrations (paths `events/{eventId}/attendees/{uid}`, also other students') with their events'
  * `attendeeCount` (`events`, by path), one-to-one chats (`chats`, by path, with their `uids`; their
  * messages in `messages` under `chats/{pairId}/messages/{id}`), other accounts' deletion markers
- * (`deletedUids`) and delete-for-me markers (`hidden`, by path, also other students'), a fake
- * Auth, and a fake Cloud Storage holding profile photos (`photos`, by path, #453).
+ * (`deletedUids`) and delete-for-me markers (`hidden`, by path, also other students'), album
+ * photo documents (`albumPhotos`, by path, with their data, #425), a fake Auth, and a fake Cloud
+ * Storage holding the files `photos` (by path: profile photos, #453, and album files, #425).
  * A transaction's writes are applied together at its end, or none of them when one fails, as in
  * Firestore. `calls` records every operation in order; a failure set in `fail`
  * makes that operation throw (once, when `once`; only after it succeeded `after` times, if set).
@@ -135,8 +138,10 @@ function fakeBackend({
   beforeAnonymise = () => {},
   // Username documents by path, with their data (#448).
   usernames = {},
-  // Profile photo files by path (#453).
+  // Files in the default bucket by path: profile photos (#453) and album files (#425).
   photos = [PHOTO, OTHER_PHOTO],
+  // Album photo documents by path, with their data (#425).
+  albumPhotos = {},
 } = {}) {
   const calls = [];
   const fail = {};
@@ -154,7 +159,7 @@ function fakeBackend({
     deletedUids: new Set(deletedUids),
     hidden,
     usernames: { ...usernames },
-    photos: new Set(photos),
+    albumPhotos: { ...albumPhotos },
   };
   const failIfAsked = (operation) => {
     const error = fail[operation];
@@ -187,6 +192,7 @@ function fakeBackend({
     if (path.startsWith("chats/")) return "chat-messages-commit";
     if (path.startsWith("users/")) return "hidden-commit";
     if (path.includes("/checkIns/")) return "check-ins-commit";
+    if (path.includes("/photos/")) return "photos-commit";
     return "commit";
   };
   const db = {
@@ -270,6 +276,22 @@ function fakeBackend({
           return query;
         }};
       }
+      // The collection-group query `photos where uploaderId == <uid>` (#425), with a limit.
+      if (group === "photos") {
+        calls.push("collectionGroup:photos");
+        return { where(field, op, value) {
+          assert.deepEqual([field, op], ["uploaderId", "=="]);
+          const query = { limit(size) { assert.equal(size, 500); return query; }, async get() {
+            calls.push(`query:photos uploaderId == ${value}`); failIfAsked("photos-query");
+            const docs = Object.entries(state.albumPhotos)
+              .filter(([, data]) => data.uploaderId === value)
+              .slice(0, 500)
+              .map(([path, data]) => ({ ref: db.doc(path), get: (field) => data[field] }));
+            return { docs, empty: docs.length === 0 };
+          }};
+          return query;
+        }};
+      }
       if (group === "groups") {
       return {
         where(field, operator, uid) {
@@ -330,6 +352,7 @@ function fakeBackend({
             delete state.friendships[path];
             delete state.messages[path];
             delete state.hidden[path];
+            delete state.albumPhotos[path];
           }
         },
       };
@@ -411,22 +434,12 @@ function fakeBackend({
       state.authUserExists = false;
     },
   };
-  // The default bucket (#453). As in the Admin SDK, deleting a missing file fails with HTTP 404,
-  // unless `ignoreNotFound` is set.
-  const storage = {
-    bucket() {
-      return {
-        file: (path) => ({
-          async delete(options = {}) {
-            calls.push(`deleteFile:${path}`);
-            failIfAsked("file-delete");
-            if (!state.photos.has(path) && options.ignoreNotFound !== true) throw backendError(404);
-            state.photos.delete(path);
-          },
-        }),
-      };
-    },
-  };
+  // The default bucket (#453, #425), recording its calls with the others.
+  const { storage, files } = fakeStorage(photos, (operation, failure) => {
+    calls.push(operation);
+    failIfAsked(failure);
+  });
+  state.photos = files;
   // Records every log entry, at any level, so a test can check exactly what was logged.
   const logs = [];
   const logger = {};
@@ -538,7 +551,7 @@ test("a profile turned into an association's after the marker is refused by the 
   assert.equal(backend.state.authUserExists, true);
 });
 
-test("marked deleted, then check-ins, profiles, the photo, registrations, friendships and chats, then Auth", async () => {
+test("marked deleted, then check-ins, profiles, the photo, registrations, friendships, chats and album, then Auth", async () => {
   const backend = fakeBackend();
   assert.deepEqual(await call(backend), { deleted: true });
   assert.deepEqual(backend.calls, [
@@ -558,6 +571,8 @@ test("marked deleted, then check-ins, profiles, the photo, registrations, friend
     ...CHAT_CALLS,
     "query:messages",
     "query:memberships",
+    "collectionGroup:photos",
+    `query:photos uploaderId == ${UID}`,
     `deleteUser:${UID}`,
   ]);
   assert.equal(backend.state.profile, null);
@@ -877,6 +892,127 @@ test("a bucket that can't be found fails the photo step, logged by its name", as
   assert.equal(backend.state.authUserExists, true);
 });
 
+// ---- Album photos (#425) ----
+
+/** An upload ID as the rules accept it (22 base64url characters), told apart by `n`. */
+function uploadIdOf(n) {
+  return `upload-${n}`.padEnd(22, "x");
+}
+
+/** The files of the upload `uploadId` of the photo `photoId` of `eventId`, as the app writes them. */
+function albumFiles(eventId, photoId, uploadId) {
+  return ["full.jpg", "thumb.jpg"].map((name) => `albums/${eventId}/${photoId}/${uploadId}/${name}`);
+}
+
+/** Another student's album photo, which deleting the student must keep with its files. */
+const OTHER_ALBUM_PHOTO = "events/e1/photos/student-uid-2_0";
+const OTHER_ALBUM_FILES = albumFiles("e1", "student-uid-2_0", uploadIdOf(3));
+
+/**
+ * The student's two album photos, a ready one and one whose upload stopped after its thumbnail,
+ * in two events, and another student's, with their files and the profile photos.
+ */
+function albumData() {
+  return {
+    albumPhotos: {
+      [`events/e1/photos/${UID}_0`]: { uploaderId: UID, uploadId: uploadIdOf(1), status: "ready" },
+      [`events/e2/photos/${UID}_3`]: { uploaderId: UID, uploadId: uploadIdOf(2), status: "uploading" },
+      [OTHER_ALBUM_PHOTO]: { uploaderId: "student-uid-2", uploadId: uploadIdOf(3), status: "ready" },
+    },
+    photos: [
+      PHOTO,
+      OTHER_PHOTO,
+      ...albumFiles("e1", `${UID}_0`, uploadIdOf(1)),
+      albumFiles("e2", `${UID}_3`, uploadIdOf(2))[1],
+      ...OTHER_ALBUM_FILES,
+    ],
+  };
+}
+
+// The marker makes the rules refuse the student a new photo document and a new file (#423), so the
+// query after it finds every photo that can still exist; each photo's files go before its
+// document, and all before the Auth user (Lucas's review of #566).
+test("the student's album photos lose their upload's files, then their documents, before Auth", async () => {
+  const backend = fakeBackend(albumData());
+  assert.deepEqual(await call(backend), { deleted: true });
+  assert.deepEqual(Object.keys(backend.state.albumPhotos), [OTHER_ALBUM_PHOTO]);
+  assert.deepEqual([...backend.state.photos], [OTHER_PHOTO, ...OTHER_ALBUM_FILES]);
+  const start = backend.calls.indexOf("collectionGroup:photos");
+  assert.ok(backend.calls.indexOf(`set:deletedAccounts/${UID}`) < start);
+  assert.deepEqual(backend.calls.slice(start), [
+    "collectionGroup:photos",
+    `query:photos uploaderId == ${UID}`,
+    `listFiles:albums/e1/${UID}_0/${uploadIdOf(1)}/`,
+    `listFiles:albums/e2/${UID}_3/${uploadIdOf(2)}/`,
+    `deleteFile:${albumFiles("e1", `${UID}_0`, uploadIdOf(1))[0]}`,
+    `deleteFile:${albumFiles("e1", `${UID}_0`, uploadIdOf(1))[1]}`,
+    `deleteFile:${albumFiles("e2", `${UID}_3`, uploadIdOf(2))[1]}`,
+    `commit:events/e1/photos/${UID}_0,events/e2/photos/${UID}_3`,
+    `query:photos uploaderId == ${UID}`,
+    `deleteUser:${UID}`,
+  ]);
+  assert.deepEqual(backend.logs, []);
+});
+
+test("a failed album step keeps the Auth user and the documents, and a retry finishes", async () => {
+  // The first file deletion is the profile photo's, so the album's is the second.
+  for (const [operation, after, code] of [
+    ["photos-query", 0, 14], ["file-list", 0, 503], ["file-delete", 1, 503], ["photos-commit", 0, 14],
+  ]) {
+    const backend = fakeBackend(albumData());
+    backend.fail[operation] = { error: backendError(code), once: true, after };
+    await assertHttpsError(call(backend), "unavailable", undefined);
+    assert.deepEqual(backend.logs, [
+      ["error", "deleteAccount step failed", { step: "delete-album-photos", code }],
+    ], operation);
+    assert.equal(Object.keys(backend.state.albumPhotos).length, 3, operation);
+    assert.equal(backend.state.authUserExists, true, operation);
+
+    assert.deepEqual(await call(backend), { deleted: true }, operation);
+    assert.deepEqual(Object.keys(backend.state.albumPhotos), [OTHER_ALBUM_PHOTO], operation);
+    assert.deepEqual([...backend.state.photos], [OTHER_PHOTO, ...OTHER_ALBUM_FILES], operation);
+    assert.equal(backend.state.authUserExists, false, operation);
+  }
+});
+
+// The rules never store such a document. Its upload's folder is unknown, and guessing the slot's
+// whole folder is what #421's PO review ruled out: the document goes, a file of it would wait for
+// the bucket's lifecycle rule.
+test("a photo document without its upload folder is deleted, touching no file, with a warning", async () => {
+  const stray = `albums/e1/${UID}_1/${uploadIdOf(6)}/full.jpg`;
+  const backend = fakeBackend({
+    albumPhotos: {
+      [`events/e1/photos/${UID}_1`]: { uploaderId: UID },
+      [`events/e1/photos/${UID}_2`]: { uploaderId: UID, uploadId: 42 },
+      [`events/e1/photos/${UID}_4`]: { uploaderId: UID, uploadId: "too-short" },
+      [`users/${UID}/photos/p`]: { uploaderId: UID, uploadId: uploadIdOf(5) },
+    },
+    photos: [OTHER_PHOTO, stray],
+  });
+  assert.deepEqual(await call(backend), { deleted: true });
+  assert.deepEqual(backend.state.albumPhotos, {});
+  assert.ok(!backend.calls.some((c) => c.startsWith("listFiles:")));
+  assert.deepEqual([...backend.state.photos], [OTHER_PHOTO, stray]);
+  const warning = ["warn", "deleteAccount photo without its upload folder", { code: "invalid-photo" }];
+  assert.deepEqual(backend.logs, [warning, warning, warning, warning]);
+  assert.equal(backend.state.authUserExists, false);
+});
+
+test("more album photos than a query page holds are all deleted, with their files", async () => {
+  const albumPhotos = {};
+  const photos = [OTHER_PHOTO];
+  for (const event of numbered("e", MAX_BATCH_WRITES + 1)) {
+    albumPhotos[`events/${event}/photos/${UID}_0`] = { uploaderId: UID, uploadId: uploadIdOf(event) };
+    photos.push(...albumFiles(event, `${UID}_0`, uploadIdOf(event)));
+  }
+  const backend = fakeBackend({ albumPhotos, photos });
+  assert.deepEqual(await call(backend), { deleted: true });
+  assert.deepEqual(backend.state.albumPhotos, {});
+  assert.deepEqual([...backend.state.photos], [OTHER_PHOTO]);
+  const pages = backend.calls.filter((c) => c.startsWith("commit:") && c.includes("/photos/"));
+  assert.deepEqual(pages.map((c) => c.split(",").length), [MAX_BATCH_WRITES, 1]);
+});
+
 // The marker is what the Security Rules check to refuse recreating the profiles with the deleted
 // user's still-valid ID token, so it holds no personal data: only its document ID, the UID.
 test("the deletion marker holds nothing but its UID as document ID", async () => {
@@ -934,7 +1070,7 @@ test("an account without a profile (never verified) can delete itself", async ()
   assert.equal(backend.state.authUserExists, false);
 });
 
-test("only the user's profiles, marker, registrations, check-ins, friendships, chats and markers are touched, and events' counters", async () => {
+test("only the user's profiles, marker, registrations, check-ins, friendships, chats, markers and album are touched, and events' counters", async () => {
   const backend = fakeBackend();
   await call(backend);
   const collections = backend.calls.filter((c) => c.startsWith("collection"));
@@ -952,6 +1088,7 @@ test("only the user's profiles, marker, registrations, check-ins, friendships, c
     `collection:users/${UID}/hiddenGroupChats`,
     `collection:users/${UID}/readChats`,
     `collection:users/${UID}/readGroupChats`,
+    "collectionGroup:photos",
   ]);
   // Events are read and written only by the registrations' transactions, for their attendeeCount,
   // and under them only the student's own check-ins are deleted (#472), before the profile (#425).
@@ -1497,6 +1634,7 @@ function everyKindOfData() {
       "events/e1/groups/g1/messages/g": { senderId: UID, text: "Text of g", createdAt: 1 },
     },
     hidden: manyMarkers(),
+    ...albumData(),
   };
 }
 

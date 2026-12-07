@@ -1,13 +1,16 @@
 // Contributors: Claude
 "use strict";
 
-const { deleteOrphans, runTriggerWork } = require("./registrations");
+const { deleteAllMatching, deleteOrphans, runTriggerWork } = require("./registrations");
 
 /**
  * An upload ID as the Security Rules accept it on a photo document (#423): 22 base64url
  * characters, 128 random bits the phone draws for each new upload.
  */
 const UPLOAD_ID_PATTERN = /^[A-Za-z0-9_-]{22}$/;
+
+/** A photo document's path, `events/{eventId}/photos/{photoId}`, with its two IDs. */
+const PHOTO_PATH = /^events\/([^/]+)\/photos\/([^/]+)$/;
 
 /**
  * The Storage folder of one upload of the photo `photoId` of `eventId`,
@@ -32,6 +35,38 @@ function uploadFolder(eventId, photoId, uploadId) {
 async function deleteFolder(storage, folder) {
   const [files] = await storage.bucket().getFiles({ prefix: folder });
   await Promise.all(files.map((file) => file.delete({ ignoreNotFound: true })));
+}
+
+/**
+ * Deletes the files of every album photo the user `uid` uploaded, then the photo documents, for
+ * `deleteAccount` (#425): the collection-group query `photos where uploaderId == <uid>` (its
+ * index is in firestore.indexes.json), with [deleteAllMatching], 500 at a time, querying again
+ * until none is left. For each photo, the files of its own upload's folder go first, then the
+ * document, in one batch per page, so every file is gone before `deleteAccount` deletes the Auth
+ * user and reports success (Lucas's review of #566); the `deletePhotoFiles` trigger each deleted
+ * document fires then finds nothing. A failure leaves the documents of the page whose files it
+ * was deleting, so a retry finds them again and finishes.
+ *
+ * It must run after the deletion marker: from then on the Firestore rules refuse the student a
+ * new photo document and the `ready` update, and the Storage rules refuse a new file (#423), so
+ * the query finds every photo that can still exist and no file can be written behind it. A photo
+ * document whose path or upload ID isn't one the rules write has no folder anyone could know: it
+ * is deleted, with a warning that holds no ID.
+ *
+ * @param {object} db Firestore (Admin SDK).
+ * @param {{bucket: function(): object}} storage Cloud Storage (Admin SDK).
+ * @param {string} uid the deleted account's UID.
+ * @param {{warn: function(string, object): void}} logger where a malformed photo is reported.
+ */
+function deleteUserPhotos(db, storage, uid, logger) {
+  const photos = db.collectionGroup("photos").where("uploaderId", "==", uid);
+  return deleteAllMatching(db, photos, (page) => Promise.all(page.map((photo) => {
+    const ids = PHOTO_PATH.exec(photo.ref.path);
+    const folder = ids && uploadFolder(ids[1], ids[2], photo.get("uploadId"));
+    if (folder) return deleteFolder(storage, folder);
+    logger.warn("deleteAccount photo without its upload folder", { code: "invalid-photo" });
+    return null;
+  })));
 }
 
 /**
@@ -92,5 +127,6 @@ function deletePhotosOfDeletedEvent({ eventId, deleted, db, logger }) {
 module.exports = {
   deleteFilesOfDeletedPhoto,
   deletePhotosOfDeletedEvent,
+  deleteUserPhotos,
   uploadFolder,
 };
