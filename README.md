@@ -83,12 +83,47 @@ How the privacy notice, the one-off location read and the startup routing behave
 ## Tech stack
 
 - **Kotlin** and **Jetpack Compose** (Material 3), **MVVM** with `StateFlow` UI state; dependency injection with **Hilt**
-- **Firebase:** Authentication, Cloud Firestore (with offline persistence), Cloud Storage for photos, Cloud Functions (account deletion, registrations deleted with their event, and a daily cleanup of unverified accounts), Local Emulator Suite for tests
+- **Firebase:** Authentication, Cloud Firestore (with offline persistence), Cloud Storage for photos, Cloud Functions (see [Cloud Functions](#cloud-functions)), Local Emulator Suite for tests
 - **Maps:** Mapbox Maps SDK and its Compose extension; **Nominatim / OpenStreetMap** for geocoding
-- **Device:** GPS (one-off location), CameraX + ML Kit for QR codes, WorkManager for reminders
-- **Quality:** JUnit, Robolectric, Kaspresso, JaCoCo coverage, SonarCloud, ktfmt, GitHub Actions CI
+- **Device:** GPS (one-off location), CameraX + ML Kit to scan QR codes and ZXing to draw them, WorkManager for reminders
+- **Quality:** JUnit, Robolectric, Kaspresso, MockK, JaCoCo coverage, SonarCloud, ktfmt, GitHub Actions CI
 
-The design of the app is on the wiki's **[Architecture Diagram](https://github.com/swent-polysocial/PolySocial/wiki/Architecture-Diagram)** page: layers, navigation, data model, Security Rules and design decisions.
+## Architecture
+
+![PolySocial architecture: one row per feature, from the screens to the services they reach](docs/images/architecture-overview.png)
+
+Every feature has the same layers (MVVM, as in Android's [app architecture guide](https://developer.android.com/topic/architecture)):
+
+**Compose screen → ViewModel → repository or service interface → Firebase, Mapbox, Nominatim or the device**
+
+- A **screen** shows its ViewModel's UI state and forwards the user's actions to it. It never reads data itself.
+- A **ViewModel** (`@HiltViewModel`) holds the screen's state in one `StateFlow` (loading, empty, success or error) and calls repositories and pure logic.
+- **Pure logic** imports nothing from Android or Firebase, so it is unit-tested without a device: group matching, event filtering and validation, QR payload parsing, check-in windows, reminder times.
+- A **repository or service** is a Kotlin interface with one real implementation and fakes for the tests; Hilt injects it. Only these implementations use Firebase, HTTP or location APIs. The Mapbox renderer is the one exception on the UI side: it draws ViewModel state and never queries data.
+- Offline data comes from Firestore's own persisted cache; there is no local database.
+
+**Packages** under `app/src/main/java/com/polysocial/`:
+
+| Package | What it holds |
+|---|---|
+| `ui/navigation` | The app shell: app bar, bottom bar (Events, Map, Chats, Profile) and the `NavHost`, with one back stack per tab |
+| `ui/<feature>` | Screens and their ViewModels: `auth` and `login`, `start` (startup routing), `event` (`list`, `detail`, `create`, `checkin`, `entrance`), `map`, `group`, `chat`, `friend`, `profile`, `association` (with the association accounts' own shell) |
+| `ui/common`, `ui/theme` | Shared UI parts (loading and error states, form parts, chips, sheets) and the Material 3 theme |
+| `model/<feature>` | The feature's data classes, its repository interfaces and their Firebase implementations, its pure logic and its Hilt modules (`…Module.kt`) |
+| `model/firebase` | The Firebase instances and the session guard, which keeps one account from reading another's offline cache |
+| `resources/C.kt` | Test tags |
+
+`MainActivity` hosts the Compose app (the sign-in flow, then the app shell) and `PolySocialApp` starts Hilt. Tests live in `app/src/test` (JVM and Robolectric), `app/src/androidTest` (device tests; `emulator/` runs against the Firebase emulators) and `app/src/sharedTest` (fakes both use).
+
+**Key components:**
+
+- **Repositories** (`model/<feature>/…Repository.kt`): `AuthRepository`, `UserProfileRepository` (the private `users/{uid}`), `PublicProfileRepository` and `UsernameRepository` (what other students see), `EventRepository`, `RegistrationRepository` ("I'm going", within the event's capacity), `GroupRepository`, `MessageRepository` (group chats), `OneToOneChatRepository`, `FriendRepository`, `CheckInRepository`, `PhotoRepository` (the album, in Cloud Storage), `AssociationRepository` and `AccountDeletionRepository`, which calls the `deleteAccount` function.
+- **Group matching** (`model/group/GroupMatching.kt`): `rankGroups` ranks an event's groups for a student by shared interests, friends, section and year. It is a deterministic heuristic in plain Kotlin, unit-tested without Firebase.
+- **Device and external services**, each behind an interface: `LocationService` (one location read when asked, never tracking), `GeocodingService` (Nominatim), `ReminderScheduler` (WorkManager), `NetworkMonitor`, `PhotoPreparer` (resizes and compresses photos before upload) and `QrScanner` (CameraX and ML Kit, whose codes the pure `QrPayload` parser checks). `MapEventSource` feeds the map that `MapboxRenderer` draws.
+- **Cloud Functions** (`firebase/functions`): `deleteAccount`, triggers that delete what a cancelled event or an emptied group leaves behind, `syncFriendLists`, and the daily `deleteUnverifiedAccounts`. See [Cloud Functions](#cloud-functions).
+- **Security Rules:** `firebase/firestore/firestore.rules` and `firebase/storage/storage.rules` deny everything by default and decide who reads and writes what. Their tests run against the Firebase emulators (see [Running and testing](#running-and-testing)).
+
+Navigation, each feature slice, the data model, the Security Rules table and the design decisions are on the wiki's **[Architecture Diagram](https://github.com/swent-polysocial/PolySocial/wiki/Architecture-Diagram)** page (source: [`docs/Architecture-Diagram.md`](docs/Architecture-Diagram.md)). The decisions in force and the known traps are in [`CONTEXT.md`](CONTEXT.md).
 
 ## Setup
 
