@@ -106,9 +106,10 @@ async function deleteUserRegistrations(db, uid) {
 /**
  * Deletes every check-in of the user `uid`, across events (#472): the collection-group query
  * `checkIns where uid == <uid>`, with the index #467 deployed, in batches until none is left. A
- * check-in has no counter to lower, so a plain batch is enough. `deleteAccount` runs it after the
- * profile transaction, whose deletion marker makes the rules refuse any new check-in, so none can
- * be written behind it; deleting one that is already gone is not an error, so a retry finishes.
+ * check-in has no counter to lower, so a plain batch is enough. `deleteAccount` runs it right
+ * after writing its deletion marker, which makes the rules refuse any new check-in, so none can be
+ * written behind it, and before deleting the profile (#425), so no deleted student keeps one;
+ * deleting one that is already gone is not an error, so a retry finishes.
  */
 function deleteUserCheckIns(db, uid) {
   return deleteAllMatching(db, db.collectionGroup("checkIns").where("uid", "==", uid));

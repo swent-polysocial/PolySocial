@@ -61,22 +61,31 @@ const TRANSIENT_CODES = new Set([
 ]);
 
 /**
- * Deletes the signed-in user's account: first their private profile `users/{uid}` and their public
- * profile `publicProfiles/{uid}` (#229), together, with their username (#448), then their profile
- * photo (#453), then their
- * registrations for events (#275), then their check-ins (#472), then their friend requests and
- * friendships (#357), then their
- * place in their one-to-one chats, their delete-for-me markers (#429) and their read markers
- * (#458, see chats.js), then their
- * messages' author links and group memberships (#241), then their Firebase Auth user.
- * Returns `{ deleted: true }` only once all are gone. The same
- * transaction writes the deletion marker `deletedAccounts/{uid}`: the deleted user's ID token stays
- * valid until it expires (up to an hour), and the Security Rules refuse to recreate either profile
- * under a marked UID, so another of the user's devices can't bring the public profile back after
- * the deletion (#229 review). They refuse a new registration under a marked UID too, which is why
- * the registrations are deleted after the marker is written: none can be added once they are
- * deleted. The same holds for check-ins and friendships: the rules refuse a check-in or a request
- * from a marked UID.
+ * Deletes the signed-in user's account, in this order (#425, after the PO's second review of #421):
+ * 1. the deletion marker `deletedAccounts/{uid}`, in a first transaction of its own that refuses
+ *    an association, as the profile's does;
+ * 2. their check-ins (#472), in batches until none is left;
+ * 3. their private profile `users/{uid}` and their public profile `publicProfiles/{uid}` (#229),
+ *    together, with their username (#448), in one transaction that writes the marker again (a
+ *    no-op);
+ * 4. their profile photo (#453), their registrations for events (#275), their friend requests and
+ *    friendships (#357), their place in their one-to-one chats, their delete-for-me markers (#429)
+ *    and their read markers (#458, see chats.js), then their messages' author links and group
+ *    memberships (#241);
+ * 5. their Firebase Auth user.
+ * Returns `{ deleted: true }` only once all are gone.
+ *
+ * The marker comes first because the deleted user's ID token stays valid until it expires (up to
+ * an hour), and the Security Rules refuse under a marked UID what that token could otherwise
+ * still write: either profile, so another of the user's devices can't bring the public profile
+ * back (#229 review), a registration, a check-in, a friend request, a photo document or an album
+ * file (#423). So each step that deletes one of those runs after the marker, and none can be added
+ * behind it. The check-ins go before the profile: the album's Storage rules read a student's
+ * check-in, and an organizer's profile, to let them see photos, so once `users/{uid}` is gone no
+ * check-in of the student is left or can be written, and their token reads no album (a student's
+ * check-ins have no upper bound, so they can't go in the profile's transaction). A run stopped
+ * before the profile leaves an account that isn't deleted yet (profile, Auth user, some
+ * check-ins), which the PO accepted.
  *
  * Refuses, before deleting anything:
  * - a call without a signed-in user (`unauthenticated`);
@@ -87,10 +96,11 @@ const TRANSIENT_CODES = new Set([
  *   `accountType` is a student's, so an account that never got a profile can delete itself.
  *
  * Each step is idempotent, so the client can simply call again after a failure: a profile already
- * deleted is not an error, and neither is an Auth user that no longer exists. The association check
- * and the profile deletion run in one transaction, so a profile created in between can't escape the
- * check. Events the user created are kept (the deletion policy, #201); each event the user was
- * going to only counts one student less, its `attendeeCount` lowered with the registration (#405).
+ * deleted is not an error, and neither is an Auth user that no longer exists. The marker's
+ * transaction and the profile's each check the association with what they write, so a profile
+ * written as an association's in between can't escape the check. Events the user created are kept
+ * (the deletion policy, #201); each event the user was going to only counts one student less, its
+ * `attendeeCount` lowered with the registration (#405).
  * Group membership cleanup mirrors leaveGroup; the deletion marker prevents rejoining while it
  * runs. Message text and time are retained, with an empty senderId instead of the account link.
  * The chats step runs before the messages step, so a chat nobody is left in loses its messages
@@ -129,10 +139,11 @@ async function deleteAccountHandler({ auth, db, adminAuth, storage, now, logger 
   }
   const uid = auth.uid;
 
+  await callBackend("write-deletion-marker", logger, () => writeDeletionMarker(db, uid));
+  await callBackend("delete-check-ins", logger, () => deleteUserCheckIns(db, uid));
   await callBackend("delete-profile", logger, () => deleteStudentProfile(db, uid));
   await callBackend("delete-profile-photo", logger, () => deleteProfilePhoto(storage, uid));
   await callBackend("delete-registrations", logger, () => deleteUserRegistrations(db, uid));
-  await callBackend("delete-check-ins", logger, () => deleteUserCheckIns(db, uid));
   await callBackend("delete-friendships", logger, () => deleteUserFriendships(db, uid));
   await callBackend("leave-chats", logger, () => leaveUserChats(db, uid));
   await callBackend("anonymise-messages", logger, () => anonymiseMessages(db, uid));
@@ -214,10 +225,37 @@ function isRecentSignIn(token, nowMillis) {
 }
 
 /**
+ * Writes the empty deletion marker `deletedAccounts/{uid}`, which the Security Rules check, unless
+ * the account is an association's, in one transaction (#425): an association is refused before
+ * anything is written or deleted, and a profile written as an association's in between can't
+ * escape the check. It holds no data besides its ID. Writing it again is a no-op, so a retry
+ * succeeds.
+ */
+async function writeDeletionMarker(db, uid) {
+  const profile = db.collection("users").doc(uid);
+  await db.runTransaction(async (transaction) => {
+    refuseAssociation(await transaction.get(profile));
+    transaction.set(db.collection("deletedAccounts").doc(uid), {});
+  });
+}
+
+/** Throws the association refusal if `profile` (a `users/{uid}` snapshot) is an association's. */
+function refuseAssociation(profile) {
+  if (profile.exists && profile.get("accountType") === "association") {
+    throw new HttpsError(
+      "failed-precondition",
+      "Association accounts are deleted by the PolySocial team.",
+      DETAILS.ASSOCIATION,
+    );
+  }
+}
+
+/**
  * Deletes `users/{uid}` and the student's public profile `publicProfiles/{uid}` (#229) unless the
  * account is an association's, in one transaction, so no public copy outlives the account. The
- * transaction also writes the empty marker `deletedAccounts/{uid}`, which the Security Rules check,
- * so neither profile can be written again for this UID. It holds no data besides its ID.
+ * transaction also writes the marker `deletedAccounts/{uid}` again ([writeDeletionMarker] wrote
+ * it first), so neither profile can be written again for this UID even if the marker were ever
+ * missing.
  *
  * The same transaction frees the student's username, `usernames/{name}` (#448), so someone else can
  * claim it at once (Sprint 6 PO, #445). Only the profile says which name it is, so freeing it with
@@ -228,13 +266,7 @@ async function deleteStudentProfile(db, uid) {
   const profile = db.collection("users").doc(uid);
   await db.runTransaction(async (transaction) => {
     const snapshot = await transaction.get(profile);
-    if (snapshot.exists && snapshot.get("accountType") === "association") {
-      throw new HttpsError(
-        "failed-precondition",
-        "Association accounts are deleted by the PolySocial team.",
-        DETAILS.ASSOCIATION,
-      );
-    }
+    refuseAssociation(snapshot);
     const name = snapshot.exists ? snapshot.get("username") : undefined;
     const username = isUsername(name) ? db.collection("usernames").doc(name) : null;
     // Read before any write, as a transaction requires.
