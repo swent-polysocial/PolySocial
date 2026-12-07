@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; adapted the shared chip surface, #302).
 // Contributors: Claude (the chip surface and interest labels shared from the profile step's
 // interests screen, after review, #230).
 package com.polysocial.ui.common
@@ -7,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 import com.polysocial.R
@@ -16,13 +18,17 @@ import com.polysocial.ui.theme.Border
 import com.polysocial.ui.theme.Ink
 
 /**
- * The pill of a Figma choice chip: filled with Ink when [selected], white with a 1 dp Border
+ * The pill of a Figma choice chip: filled with Ink when [selected], [offFill] with a 1 dp Border
  * outline otherwise, clipped to [shape]. Each chip keeps its own size, padding, content and touch
  * target, which differ from frame to frame.
  */
-fun Modifier.choiceChipSurface(selected: Boolean, shape: Shape): Modifier =
+fun Modifier.choiceChipSurface(
+    selected: Boolean,
+    shape: Shape,
+    offFill: Color = Bg,
+): Modifier =
     clip(shape)
-        .background(if (selected) Ink else Bg)
+        .background(if (selected) Ink else offFill)
         .then(if (selected) Modifier else Modifier.border(1.dp, Border, shape))
 
 /**

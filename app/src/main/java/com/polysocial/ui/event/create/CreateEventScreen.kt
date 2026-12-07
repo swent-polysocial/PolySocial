@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; reused the shared chip surface, #302).
 // Contributors: Claude (drafted the Create Event screen and restyled it from the Figma, section 04,
 // following the Log in and profile screens; opens the location picker, #111; Edit event, #131;
 // its field label, failure banner and button shared through ui/common, #251; the organizer row,
@@ -100,6 +101,7 @@ import com.polysocial.ui.common.FieldLabel
 import com.polysocial.ui.common.LoadingState
 import com.polysocial.ui.common.PRIMARY_BUTTON_HEIGHT
 import com.polysocial.ui.common.PrimaryButton
+import com.polysocial.ui.common.choiceChipSurface
 import com.polysocial.ui.common.secondaryTextStyle
 import com.polysocial.ui.theme.Accent
 import com.polysocial.ui.theme.AccentText
@@ -708,9 +710,7 @@ private fun CategoryChip(
 ) {
   Box(
       Modifier.height(36.dp)
-          .clip(CircleShape)
-          .background(if (selected) Ink else Bg)
-          .then(if (selected) Modifier else Modifier.border(1.dp, Border, CircleShape))
+          .choiceChipSurface(selected, CircleShape)
           .selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect)
           // 14 dp rather than Figma's 16: the rendered font is slightly wider, and 16 would push
           // Party onto the second row, where Figma only has Other.

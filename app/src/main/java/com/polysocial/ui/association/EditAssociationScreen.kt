@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; reused the shared chip surface, #302).
 // Contributors: Claude (the pending association's Edit details screen, from the Figma
 // "Association · pending · Edit details" frames, #127; TalkBack labels and errors, keyboard
 // padding, after a review, #127; the failure banner reuses the shared ErrorBanner, after review).
@@ -65,6 +66,7 @@ import com.polysocial.R
 import com.polysocial.model.association.Association
 import com.polysocial.model.association.AssociationType
 import com.polysocial.ui.common.ErrorBanner
+import com.polysocial.ui.common.choiceChipSurface
 import com.polysocial.ui.theme.Accent
 import com.polysocial.ui.theme.AccentText
 import com.polysocial.ui.theme.Bg
@@ -351,9 +353,7 @@ private fun TypeChip(
 ) {
   Box(
       Modifier.heightIn(min = 36.dp)
-          .clip(CircleShape)
-          .background(if (selected) Ink else Bg)
-          .then(if (selected) Modifier else Modifier.border(1.dp, Border, CircleShape))
+          .choiceChipSurface(selected, CircleShape)
           .selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect)
           .padding(horizontal = 14.dp, vertical = 8.dp)
           .testTag(EditAssociationTags.type(type)),
