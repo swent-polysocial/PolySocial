@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared Kotlin test setup, #502).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude (wrote these tests of the association's manage event, #131).
 // Contributors: Claude (Opus 5.5, Anthropic) passed the detail fake groups and profiles, #233.
@@ -48,6 +49,7 @@ import com.polysocial.model.reminder.FakeReminderScheduler
 import com.polysocial.model.user.FakePublicProfileRepository
 import com.polysocial.ui.theme.PolySocialTheme
 import com.polysocial.utils.MainDispatcherRule
+import com.polysocial.utils.settleCompose
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -130,13 +132,8 @@ class ManageEventScreenTest {
   }
 
   /** Lets the screen and the ViewModel finish, like EventDetailScreenTest's settle. */
-  private fun settle() {
-    repeat(2) {
-      composeTestRule.waitForIdle()
-      mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle()
-    }
-    composeTestRule.waitForIdle()
-  }
+  private fun settle() =
+      settleCompose(composeTestRule) { mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle() }
 
   /** The number on the Going tile, which the tile merges into itself while it is tappable. */
   private fun goingCount() =
