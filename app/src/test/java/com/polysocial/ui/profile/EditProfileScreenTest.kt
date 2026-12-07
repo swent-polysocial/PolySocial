@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -305,5 +306,71 @@ class EditProfileScreenTest {
     composeTestRule.onNodeWithTag(EditProfileTags.BACK).performClick()
 
     assertEquals(listOf("back"), calls)
+  }
+
+  @Test
+  fun thePhotoRow_saysOnlyItsActionAndFigmasHint_16dpAboveSectionAndYear() {
+    show(EditProfileState.Editing(profile))
+
+    composeTestRule
+        .onNodeWithTag(EditPhotoTags.ROW)
+        .assertTextEquals("TS", "Add photo", "Optional · visible to other students")
+    val row = composeTestRule.onNodeWithTag(EditPhotoTags.ROW).getBoundsInRoot()
+    val section =
+        composeTestRule
+            .onNodeWithText(string(R.string.profile_section), useUnmergedTree = true)
+            .getBoundsInRoot()
+    assertEquals(16f, (section.top - row.bottom).value, 0.5f)
+  }
+
+  @Test
+  fun whileThePhotoIsRemoved_theRowSaysSo_andCantBeTapped() {
+    show(
+        EditProfileState.Editing(
+            profile,
+            photo = EditPhotoState(hasPhoto = true, busy = EditPhotoState.Busy.REMOVING),
+        )
+    )
+
+    composeTestRule.onNodeWithText(string(R.string.edit_profile_photo_removing)).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(EditPhotoTags.BUSY, useUnmergedTree = true).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(EditPhotoTags.ROW).assertIsNotEnabled()
+  }
+
+  @Test
+  fun whileTheFormSaves_thePhotoRowAndItsTryAgainWait() {
+    show(
+        EditProfileState.Editing(
+            profile,
+            interests = setOf("music"),
+            saving = true,
+            photo =
+                EditPhotoState(
+                    hasPhoto = true,
+                    problem = EditPhotoState.Problem.FAILED,
+                    retry = EditPhotoState.Retry.Remove,
+                ),
+        )
+    )
+
+    composeTestRule.onNodeWithTag(EditPhotoTags.ROW).assertIsNotEnabled()
+    composeTestRule.onNodeWithTag(EditPhotoTags.TRY_AGAIN).assertIsNotEnabled()
+  }
+
+  @Test
+  fun aFailureWithNothingToTryAgain_offersNoTryAgain() {
+    show(
+        EditProfileState.Editing(
+            profile,
+            photo = EditPhotoState(problem = EditPhotoState.Problem.FAILED),
+        )
+    )
+
+    composeTestRule.onNodeWithTag(EditPhotoTags.PROBLEM).assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(string(R.string.edit_profile_photo_save_failed))
+        .assertIsDisplayed()
+    composeTestRule.onNodeWithTag(EditPhotoTags.TRY_AGAIN).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(EditPhotoTags.ROW).assertIsEnabled()
   }
 }
