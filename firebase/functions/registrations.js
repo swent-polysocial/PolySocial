@@ -24,12 +24,15 @@ const MAX_BATCH_WRITES = 500;
 /**
  * Deletes every document `query` matches, MAX_BATCH_WRITES at a time, and reads again until none
  * is left, so documents written in between are deleted too. Deleting a document that is already
- * gone is not an error, so a retry after a failure finishes the job.
+ * gone is not an error, so a retry after a failure finishes the job. `beforeDelete(documents)`
+ * runs on each page before its batch, so what a document leads to (an album photo's files, #425)
+ * goes first, and a failure there keeps the documents for the retry to find.
  */
-async function deleteAllMatching(db, query) {
+async function deleteAllMatching(db, query, beforeDelete = async () => {}) {
   for (;;) {
     const snapshot = await query.limit(MAX_BATCH_WRITES).get();
     if (snapshot.empty) return;
+    await beforeDelete(snapshot.docs);
     const batch = db.batch();
     for (const document of snapshot.docs) batch.delete(document.ref);
     await batch.commit();

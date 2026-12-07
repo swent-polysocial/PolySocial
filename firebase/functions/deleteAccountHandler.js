@@ -19,6 +19,7 @@ const { HttpsError } = require("firebase-functions/v2/https");
 const { leaveUserChats } = require("./chats");
 const { deleteUserCheckIns, deleteUserRegistrations, MAX_BATCH_WRITES } = require("./registrations");
 const { deleteUserFriendships } = require("./friendships");
+const { deleteUserPhotos } = require("./photos");
 
 /**
  * Region (Zurich) of the deleteAccount callable and of the scheduled deleteUnverifiedAccounts
@@ -72,7 +73,8 @@ const TRANSIENT_CODES = new Set([
  *    friendships (#357), their place in their one-to-one chats, their delete-for-me markers (#429)
  *    and their read markers (#458, see chats.js), then their messages' author links and group
  *    memberships (#241);
- * 5. their Firebase Auth user.
+ * 5. their album photos, each one's files, then its document (#425, see photos.js);
+ * 6. their Firebase Auth user.
  * Returns `{ deleted: true }` only once all are gone.
  *
  * The marker comes first because the deleted user's ID token stays valid until it expires (up to
@@ -85,7 +87,9 @@ const TRANSIENT_CODES = new Set([
  * check-in of the student is left or can be written, and their token reads no album (a student's
  * check-ins have no upper bound, so they can't go in the profile's transaction). A run stopped
  * before the profile leaves an account that isn't deleted yet (profile, Auth user, some
- * check-ins), which the PO accepted.
+ * check-ins), which the PO accepted. The album photos only need the marker; their step comes last
+ * so the earlier steps keep the order the PO approved, and before the Auth user, so their files
+ * are gone when it reports success (Lucas's review of #566).
  *
  * Refuses, before deleting anything:
  * - a call without a signed-in user (`unauthenticated`);
@@ -148,6 +152,7 @@ async function deleteAccountHandler({ auth, db, adminAuth, storage, now, logger 
   await callBackend("leave-chats", logger, () => leaveUserChats(db, uid));
   await callBackend("anonymise-messages", logger, () => anonymiseMessages(db, uid));
   await callBackend("delete-group-memberships", logger, () => deleteGroupMemberships(db, uid, logger));
+  await callBackend("delete-album-photos", logger, () => deleteUserPhotos(db, storage, uid, logger));
   await callBackend("delete-auth-user", logger, () => deleteAuthUser(adminAuth, uid));
   return { deleted: true };
 }
