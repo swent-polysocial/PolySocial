@@ -37,7 +37,7 @@ import com.polysocial.model.location.LocationResult
 import com.polysocial.model.network.NetworkMonitor
 import com.polysocial.ui.theme.PolySocialTheme
 import com.polysocial.utils.MainDispatcherRule
-import com.polysocial.utils.recordingMultiplePermissions
+import com.polysocial.utils.recordingPermissionNames
 import com.polysocial.utils.respondCoarse
 import java.time.Clock
 import java.time.ZoneId
@@ -75,7 +75,7 @@ class EventsRouteTest {
 
   private val location = FakeLocationService(permissionGranted = false)
   private val lifecycle = ControlledLifecycleOwner()
-  private val registry = recordingMultiplePermissions()
+  private val registry = recordingPermissionNames()
   private var showRationale = false
   private lateinit var viewModel: EventsViewModel
 
@@ -286,6 +286,4 @@ class EventsRouteTest {
     val registry = LifecycleRegistry.createUnsafe(this)
     override val lifecycle: Lifecycle = registry
   }
-
-  /** Records the permission dialogs instead of showing them; [respond] answers the last one. */
 }

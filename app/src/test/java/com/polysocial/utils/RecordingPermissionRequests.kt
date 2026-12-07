@@ -9,7 +9,7 @@ import androidx.core.app.ActivityOptionsCompat
 
 /** Records permission launches and answers the last request with a test-controlled result. */
 internal class RecordingPermissionRequests<I, O>(
-    private val readInput: (ActivityResultContract<*, *>, Any?) -> I,
+    private val readInputs: (ActivityResultContract<*, *>, Any?) -> List<I>,
     private val onRequest: () -> Unit = {},
 ) : ActivityResultRegistry() {
   val launches = mutableListOf<I>()
@@ -21,7 +21,7 @@ internal class RecordingPermissionRequests<I, O>(
       input: I,
       options: ActivityOptionsCompat?,
   ) {
-    launches += readInput(contract, input)
+    launches += readInputs(contract, input)
     onRequest()
     lastRequestCode = requestCode
   }
@@ -35,24 +35,35 @@ internal class RecordingPermissionRequests<I, O>(
 /** Records a single-permission request and returns a Boolean result. */
 internal fun recordingSinglePermission() =
     RecordingPermissionRequests<String, Boolean>(
-        readInput = { contract, input ->
+        readInputs = { contract, input ->
           check(contract is ActivityResultContracts.RequestPermission)
-          input as String
+          listOf(input as String)
         }
     )
 
 /** Records a multiple-permission request and returns a map of grants. */
 internal fun recordingMultiplePermissions(onRequest: () -> Unit = {}) =
     RecordingPermissionRequests<List<String>, Map<String, Boolean>>(
-        readInput = { contract, input ->
-          check(contract is ActivityResultContracts.RequestMultiplePermissions)
-          (input as Array<*>).map { it as String }
-        },
+        readInputs = { contract, input -> listOf(multiplePermissionNames(contract, input)) },
         onRequest = onRequest,
     )
 
+/** Records each permission name across multiple-permission launches. */
+internal fun recordingPermissionNames() =
+    RecordingPermissionRequests<String, Map<String, Boolean>>(
+        readInputs = ::multiplePermissionNames
+    )
+
+private fun multiplePermissionNames(
+    contract: ActivityResultContract<*, *>,
+    input: Any?,
+): List<String> {
+  check(contract is ActivityResultContracts.RequestMultiplePermissions)
+  return (input as Array<*>).map { it as String }
+}
+
 /** Sends the coarse location result, with an explicit fine denial for the Map callback. */
-internal fun RecordingPermissionRequests<List<String>, Map<String, Boolean>>.respondCoarse(
+internal fun <I> RecordingPermissionRequests<I, Map<String, Boolean>>.respondCoarse(
     granted: Boolean,
     denyFine: Boolean = false,
 ) {
