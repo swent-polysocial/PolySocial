@@ -4,12 +4,13 @@
 "use strict";
 
 // Setup shared by the emulator tests that delete documents in the Firestore emulator and wait for
-// a deletion trigger running in the Functions emulator. This folder isn't deployed (firebase.json's
-// functions "ignore").
+// a deletion trigger running in the Functions emulator, and the album photos they store with their
+// files (#425). This folder isn't deployed (firebase.json's functions "ignore").
 const { after, before, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const { deleteApp, initializeApp } = require("firebase-admin/app");
 const { getFirestore } = require("firebase-admin/firestore");
+const { albumFiles } = require("./paths");
 
 // A "demo-" project never reaches a real Firebase project.
 const PROJECT_ID = "demo-polysocial";
@@ -126,10 +127,34 @@ async function pathsIn(db, collectionId) {
   return snapshot.docs.map((document) => document.ref.path).sort();
 }
 
+/**
+ * Stores the album photo `photoId` of `eventId` by `uploaderId` in Firestore `db`, as the app
+ * writes it (#424), and its files `names` (by default `full.jpg` and `thumb.jpg`) under its
+ * upload's folder in the default bucket of Cloud Storage `storage`. Returns the files' paths.
+ */
+async function seedAlbumPhoto(db, storage, eventId, photoId, uploaderId, uploadId, names) {
+  await db.doc(`events/${eventId}/photos/${photoId}`).set({
+    uploaderId, uploadId, createdAt: new Date(), status: "ready", expiresAt: new Date(),
+  });
+  const paths = albumFiles(eventId, photoId, uploadId, names);
+  for (const path of paths) {
+    await storage.bucket().file(path).save(Buffer.from("fictional jpeg"), { contentType: "image/jpeg" });
+  }
+  return paths;
+}
+
+/** The sorted paths of every file under `prefix` in the default bucket of Cloud Storage `storage`. */
+async function filesIn(storage, prefix = "albums/") {
+  const [files] = await storage.bucket().getFiles({ prefix });
+  return files.map((file) => file.name).sort();
+}
+
 module.exports = {
   BUCKET,
   emulatorEnv,
+  filesIn,
   pathsIn,
+  seedAlbumPhoto,
   setBackgroundTriggers,
   useTriggerEmulators,
   waitFor,

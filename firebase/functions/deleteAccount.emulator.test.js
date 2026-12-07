@@ -31,7 +31,15 @@ const {
   deleteAccountHandler,
   profilePhotoPath,
 } = require("./deleteAccountHandler");
-const { BUCKET, pathsIn, setBackgroundTriggers, waitFor } = require("./testing/triggerEmulator");
+const {
+  BUCKET,
+  filesIn,
+  pathsIn,
+  seedAlbumPhoto,
+  setBackgroundTriggers,
+  waitFor,
+} = require("./testing/triggerEmulator");
+const { uploadIdOf } = require("./testing/paths");
 
 // A "demo-" project never reaches a real Firebase project.
 const PROJECT_ID = "demo-polysocial";
@@ -842,46 +850,20 @@ test("an association is refused and keeps its profile and Auth user", async () =
   assert.equal(await authUserExists(uid), true);
 });
 
-/** An upload ID as the rules accept it (22 base64url characters), told apart by `n`. */
-function uploadIdOf(n) {
-  return `upload-${n}`.padEnd(22, "x");
-}
-
-/**
- * Stores the album photo `photoId` of `eventId` by `uploaderId`, as the app writes it (#424),
- * and its `files` (`full.jpg`, `thumb.jpg`) under its upload's folder. Returns the files' paths.
- */
-async function seedAlbumPhoto(eventId, photoId, uploaderId, uploadId, files = ["full.jpg", "thumb.jpg"]) {
-  await db.doc(`events/${eventId}/photos/${photoId}`).set({
-    uploaderId, uploadId, createdAt: new Date(), status: "ready", expiresAt: new Date(),
-  });
-  const paths = files.map((name) => `albums/${eventId}/${photoId}/${uploadId}/${name}`);
-  for (const path of paths) {
-    await storage.bucket().file(path).save(Buffer.from("fictional jpeg"), { contentType: "image/jpeg" });
-  }
-  return paths;
-}
-
-/** The sorted paths of every album file stored. */
-async function albumFiles() {
-  const [files] = await storage.bucket().getFiles({ prefix: "albums/" });
-  return files.map((file) => file.name).sort();
-}
-
 // The callable reports success only once every file is gone (Lucas's review of #566): the
 // triggers are off in this file, so deleteAccount deleted them itself.
 test("once deleteAccount has returned, none of the student's album files exist (#425)", async () => {
   const uid = await seedUser("student@epfl.ch", { accountType: "student" });
   const other = await seedUser("other@epfl.ch", { accountType: "student" });
-  await seedAlbumPhoto("e1", `${uid}_0`, uid, uploadIdOf(1));
+  await seedAlbumPhoto(db, storage, "e1", `${uid}_0`, uid, uploadIdOf(1));
   // An upload that stopped after its thumbnail.
-  await seedAlbumPhoto("e2", `${uid}_4`, uid, uploadIdOf(2), ["thumb.jpg"]);
-  const kept = await seedAlbumPhoto("e1", `${other}_0`, other, uploadIdOf(3));
+  await seedAlbumPhoto(db, storage, "e2", `${uid}_4`, uid, uploadIdOf(2), ["thumb.jpg"]);
+  const kept = await seedAlbumPhoto(db, storage, "e1", `${other}_0`, other, uploadIdOf(3));
   const idToken = await signIn("student@epfl.ch");
 
   assert.equal((await callDeleteAccount(idToken)).status, 200);
 
-  assert.deepEqual(await albumFiles(), kept.sort());
+  assert.deepEqual(await filesIn(storage), kept.sort());
   assert.deepEqual(await pathsIn(db, "photos"), [`events/e1/photos/${other}_0`]);
   assert.equal(await authUserExists(uid), false);
   // Nothing is left, which isn't an error.
@@ -897,7 +879,7 @@ test("an association's call writes no marker and deletes nothing (#425)", async 
   });
   await seedCheckIns(uid, ["e1"]);
   await seedRegistration("e1", uid);
-  const files = await seedAlbumPhoto("e1", `${uid}_0`, uid, uploadIdOf(4));
+  const files = await seedAlbumPhoto(db, storage, "e1", `${uid}_0`, uid, uploadIdOf(4));
   const idToken = await signIn("club@example.org");
 
   const { status, body } = await callDeleteAccount(idToken);
@@ -909,7 +891,7 @@ test("an association's call writes no marker and deletes nothing (#425)", async 
   assert.equal(await checkInsOf(uid), 1);
   assert.equal(await documentExists(`events/e1/attendees/${uid}`), true);
   assert.equal(await documentExists(`events/e1/photos/${uid}_0`), true);
-  assert.deepEqual(await albumFiles(), files.sort());
+  assert.deepEqual(await filesIn(storage), files.sort());
   assert.equal(await authUserExists(uid), true);
 });
 
