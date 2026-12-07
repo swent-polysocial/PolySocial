@@ -39,7 +39,7 @@ const {
   setBackgroundTriggers,
   waitFor,
 } = require("./testing/triggerEmulator");
-const { uploadIdOf } = require("./testing/paths");
+const { albumFiles, uploadIdOf } = require("./testing/paths");
 
 // A "demo-" project never reaches a real Firebase project.
 const PROJECT_ID = "demo-polysocial";
@@ -423,30 +423,54 @@ test("a run stopped after one batch of check-ins keeps the profile, and Retry de
 });
 
 /**
- * Checks `uid` in at `eventId` by location through the Firestore emulator's REST API with
- * `idToken`, so the Security Rules apply, as the app writes it (#467): `expiresAt` is the
- * event's `endTime` + 30 days, `checkedInAt` the server's time. Returns the HTTP status: 200 when
- * stored, 403 when the rules refuse it.
+ * Writes the document `path` with the strings and times `fields` and the server's time in
+ * `serverTimeField` through the Firestore emulator's REST API with `idToken`, so the Security
+ * Rules apply. Returns the HTTP status: 200 when stored, 403 when the rules refuse it.
  */
-async function checkInThroughRules(idToken, eventId, uid, endTime) {
+async function writeThroughRules(idToken, path, fields, serverTimeField) {
   const base = `projects/${PROJECT_ID}/databases/(default)/documents`;
-  const expiresAt = new Date(endTime.getTime() + 30 * 24 * 60 * 60 * 1000);
   const response = await fetch(`http://${FIRESTORE_HOST}/v1/${base}:commit`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
     body: JSON.stringify({ writes: [{
-      update: {
-        name: `${base}/events/${eventId}/checkIns/${uid}`,
-        fields: {
-          uid: { stringValue: uid },
-          method: { stringValue: "location" },
-          expiresAt: { timestampValue: expiresAt.toISOString() },
-        },
-      },
-      updateTransforms: [{ fieldPath: "checkedInAt", setToServerValue: "REQUEST_TIME" }],
+      update: { name: `${base}/${path}`, fields: restFields(fields) },
+      updateTransforms: [{ fieldPath: serverTimeField, setToServerValue: "REQUEST_TIME" }],
     }] }),
   });
   return response.status;
+}
+
+/** 30 days after `endTime`: a check-in's or an album photo's `expiresAt` (#467, #423). */
+function thirtyDaysAfter(endTime) {
+  return new Date(endTime.getTime() + 30 * 24 * 60 * 60 * 1000);
+}
+
+/**
+ * Checks `uid` in at `eventId` by location through the Security Rules with `idToken`, as the app
+ * writes it (#467): `expiresAt` is the event's `endTime` + 30 days, `checkedInAt` the server's
+ * time. Returns the HTTP status: 200 when stored, 403 when the rules refuse it.
+ */
+function checkInThroughRules(idToken, eventId, uid, endTime) {
+  return writeThroughRules(idToken, `events/${eventId}/checkIns/${uid}`, {
+    uid, method: "location", expiresAt: thirtyDaysAfter(endTime),
+  }, "checkedInAt");
+}
+
+/**
+ * Stores the fictional public event `eventId` of another organizer, started 10 minutes ago and
+ * ending at `endTime`, so a student can check in and add album photos now.
+ */
+function seedOngoingEvent(eventId, endTime) {
+  return db.doc(`events/${eventId}`).set({
+    title: "Fictional study session",
+    createdBy: "fictional-organizer",
+    organizerIds: ["fictional-organizer"],
+    allowedUids: ["fictional-organizer"],
+    allowedSections: [],
+    isPrivate: false,
+    startTime: new Date(Date.now() - 10 * 60 * 1000),
+    endTime,
+  });
 }
 
 // The marker is written in its own first transaction, and the check-ins' query starts after it
@@ -458,16 +482,7 @@ test("a check-in committed just before the marker is deleted, one written after 
   const token = await signIn("student@epfl.ch");
   const endTime = new Date(Date.now() + 60 * 60 * 1000);
   for (const eventId of ["before", "after"]) {
-    await db.doc(`events/${eventId}`).set({
-      title: "Fictional study session",
-      createdBy: "fictional-organizer",
-      organizerIds: ["fictional-organizer"],
-      allowedUids: ["fictional-organizer"],
-      allowedSections: [],
-      isPrivate: false,
-      startTime: new Date(Date.now() - 10 * 60 * 1000),
-      endTime,
-    });
+    await seedOngoingEvent(eventId, endTime);
     await seedRegistration(eventId, uid);
   }
   const statuses = {};
@@ -928,6 +943,81 @@ for (const [stop, failing, filesLeft] of [
   });
 }
 
+/**
+ * Adds the album photo `photoId` of `eventId` for `uid` through the Security Rules with `idToken`,
+ * as the app writes it before uploading (#424): its upload ID, `status` uploading, `expiresAt` the
+ * event's `endTime` + 30 days, `createdAt` the server's time. Returns the HTTP status.
+ */
+function addPhotoThroughRules(idToken, eventId, photoId, uid, uploadId, endTime) {
+  return writeThroughRules(idToken, `events/${eventId}/photos/${photoId}`, {
+    uploaderId: uid, uploadId, status: "uploading", expiresAt: thirtyDaysAfter(endTime),
+  }, "createdAt");
+}
+
+/**
+ * Uploads a small JPEG to `path` through the Storage emulator's Firebase API with `idToken`, so
+ * the Storage rules apply, as the app's SDK does (a multipart upload). Returns the HTTP status:
+ * 200 when stored, 403 when the rules refuse it.
+ */
+async function uploadThroughRules(idToken, path) {
+  const boundary = "fictional-boundary";
+  const body = Buffer.from(
+    `--${boundary}\r\nContent-Type: application/json; charset=utf-8\r\n\r\n` +
+      `${JSON.stringify({ name: path, contentType: "image/jpeg" })}\r\n` +
+      `--${boundary}\r\nContent-Type: image/jpeg\r\n\r\nfictional jpeg\r\n--${boundary}--`,
+  );
+  const response = await fetch(
+    `http://${STORAGE_HOST}/v0/b/${BUCKET}/o?name=${encodeURIComponent(path)}`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Firebase ${idToken}`,
+        "Content-Type": `multipart/related; boundary=${boundary}`,
+        "X-Goog-Upload-Protocol": "multipart",
+      },
+      body,
+    },
+  );
+  await response.arrayBuffer();
+  return response.status;
+}
+
+// The marker is written in the first transaction, and the album step queries long after it: a
+// photo added and uploaded before the marker is found and deleted with its file, and from the
+// marker on the rules refuse the deleted user's still-valid token a new photo and a file for the
+// photo it already has (#423), so nothing can be left behind (#425). The check-in is still there
+// right after the marker, so only the marker refuses them.
+test("an album photo added before the marker is deleted, a photo or file added after it is refused (#425)", async () => {
+  const uid = await seedUser("student@epfl.ch", { accountType: "student" });
+  const token = await signIn("student@epfl.ch");
+  const endTime = new Date(Date.now() + 60 * 60 * 1000);
+  await seedOngoingEvent("e1", endTime);
+  await seedCheckIns(uid, ["e1"]);
+  const [full, thumb] = albumFiles("e1", `${uid}_0`, uploadIdOf("before"));
+  const statuses = {};
+  // Just before the marker's transaction, then just after it, before the check-ins' step.
+  const racing = watchTransactions({
+    before: async (n) => {
+      if (n !== 1) return;
+      statuses.photoBefore =
+          await addPhotoThroughRules(token, "e1", `${uid}_0`, uid, uploadIdOf("before"), endTime);
+      statuses.fileBefore = await uploadThroughRules(token, full);
+    },
+    after: async (n) => {
+      if (n !== 1) return;
+      statuses.photoAfter =
+          await addPhotoThroughRules(token, "e1", `${uid}_1`, uid, uploadIdOf("after"), endTime);
+      statuses.fileAfter = await uploadThroughRules(token, thumb);
+    },
+  });
+
+  assert.deepEqual(await deleteAs(uid, racing), { deleted: true });
+
+  assert.deepEqual(statuses, { photoBefore: 200, fileBefore: 200, photoAfter: 403, fileAfter: 403 });
+  assert.deepEqual(await pathsIn(db, "photos"), []);
+  assert.deepEqual(await filesIn(storage), []);
+});
+
 // A student without a username can recreate their profile as an association's while their
 // check-in stays (#566, point 13): the first transaction refuses it before anything is written.
 test("an association's call writes no marker and deletes nothing (#425)", async () => {
@@ -964,15 +1054,18 @@ test("a call without a signed-in user is refused and deletes nothing", async () 
   assert.equal(await authUserExists(uid), true);
 });
 
-/** The fields of a Firestore REST document holding these strings and string lists. */
+/** The fields of a Firestore REST document holding these strings, string lists and times. */
 function restFields(fields) {
   return Object.fromEntries(
-    Object.entries(fields).map(([key, value]) => [
-      key,
-      Array.isArray(value)
-        ? { arrayValue: { values: value.map((item) => ({ stringValue: item })) } }
-        : { stringValue: value },
-    ]),
+    Object.entries(fields).map(([key, value]) => {
+      if (value instanceof Date) return [key, { timestampValue: value.toISOString() }];
+      return [
+        key,
+        Array.isArray(value)
+          ? { arrayValue: { values: value.map((item) => ({ stringValue: item })) } }
+          : { stringValue: value },
+      ];
+    }),
   );
 }
 
