@@ -351,7 +351,7 @@ class PrivacyScreenTest {
     rule.onNodeWithTag(C.Tag.privacy_chats).performScrollTo().assertIsDisplayed()
     rule.onNodeWithText(text(R.string.privacy_chats_body)).assertIsDisplayed()
     rule.onNodeWithTag(C.Tag.privacy_full_notice).performScrollTo().performClick()
-    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 6 December 2026")
+    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 7 December 2026")
   }
 
   @Test
@@ -528,6 +528,48 @@ class PrivacyScreenTest {
   }
 
   @Test
+  fun summaryAndNoticeSayWhatTheProfilePhotoKeeps_whoSeesIt_andWhenItIsDeleted() {
+    openFromProfile()
+    rule
+        .onNodeWithText(text(R.string.privacy_profile_body))
+        .performScrollTo()
+        .says(
+            "your optional profile photo, even on a private profile",
+            "A profile photo is resized on your phone, without its location or other details, " +
+                "before it is uploaded.",
+        )
+    rule.onNodeWithTag(C.Tag.privacy_full_notice).performScrollTo().performClick()
+    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 7 December 2026")
+    rule
+        .onNodeWithText(text(R.string.privacy_notice_account_body))
+        .says(
+            "resized on your phone to at most 512 × 512 pixels and saved again as a JPEG of at " +
+                "most 500 KB, which drops its location, camera details and time taken",
+            "only that copy is uploaded, to Firebase Cloud Storage",
+            "Any verified EPFL student can view it, even on a private profile; associations " +
+                "cannot.",
+            "Removing it in Edit profile deletes it, and deleting your account deletes it too.",
+        )
+    rule
+        .onNodeWithText(text(R.string.privacy_notice_device_body))
+        .says(
+            "Profile photos you have viewed are cached on this device",
+            "A photo is deleted from it when the app next shows that profile without the photo or " +
+                "finds the account deleted",
+            "logging out, deleting your account or signing in with another account clears them all",
+            "kept in the app's cache until it is resized, then deleted; if the app closes first, " +
+                "it is deleted the next time you take one, or when you log out or delete your " +
+                "account",
+        )
+    rule
+        .onNodeWithText(text(R.string.privacy_notice_deletion_body))
+        .says("your private and public profiles, your profile photo,")
+    rule
+        .onNodeWithText(text(R.string.privacy_notice_services_body))
+        .says("Google Firebase processes account, profile, profile photo,")
+  }
+
+  @Test
   fun summaryAndNoticeSayWhatUnsendingAGroupMessageErases_andWhileWhoCan() {
     openFromProfile()
     rule
@@ -557,7 +599,7 @@ class PrivacyScreenTest {
                 "there.",
             "Deleting your account doesn't erase a group message's text; only unsending does.",
         )
-    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 6 December 2026")
+    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 7 December 2026")
   }
 
   @Test
