@@ -1227,7 +1227,6 @@ class ChatsViewModelTest {
     assertEquals(emptyList<String>(), viewModel.listedPairs())
   }
 
-  /** A clock tests move by hand, in Lausanne. */
   private companion object {
     const val ME = "me"
 

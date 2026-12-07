@@ -31,11 +31,11 @@ import com.polysocial.model.event.toFirestoreMap
 import com.polysocial.model.event.validEvent
 import com.polysocial.model.network.snapshotNetworkMonitor
 import com.polysocial.model.registration.ATTENDEES_COLLECTION
+import com.polysocial.utils.MutableTestClock
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
-import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
@@ -82,14 +82,9 @@ class FirestoreCheckInRepositoryTest {
   private val auth = FakeAuthRepository(AuthUser("student", "student@epfl.ch", true))
   private var online = true
   private val network = snapshotNetworkMonitor { online }
-  private var now = start
 
   private val clock =
-      object : Clock() {
-        override fun instant() = now
-
-        override fun getZone() = ZoneOffset.UTC
-
+      object : MutableTestClock(start, ZoneOffset.UTC) {
         override fun withZone(zone: java.time.ZoneId) = this
       }
 
@@ -185,7 +180,7 @@ class FirestoreCheckInRepositoryTest {
   @Test
   fun checkIn_alreadyCheckedIn_isCheckedIn_withoutWritingAgain_evenAfterTheWindow() = runTest {
     stubStored(storedEvent, checkedIn = true, registered = true)
-    now = end + Duration.ofHours(1)
+    clock.now = end + Duration.ofHours(1)
 
     assertEquals(CheckInResult.CheckedIn, repository.checkIn("event-1"))
     noWrite()
@@ -219,13 +214,13 @@ class FirestoreCheckInRepositoryTest {
 
   @Test
   fun checkIn_followsTheWindowAtTheClocksTime() = runTest {
-    now = start - Duration.ofMinutes(30) - Duration.ofNanos(1)
+    clock.now = start - Duration.ofMinutes(30) - Duration.ofNanos(1)
     assertEquals(CheckInResult.OutsideWindow, repository.checkIn("event-1"))
-    now = end
+    clock.now = end
     assertEquals(CheckInResult.OutsideWindow, repository.checkIn("event-1"))
     noWrite()
 
-    now = start - Duration.ofMinutes(30)
+    clock.now = start - Duration.ofMinutes(30)
     assertEquals(CheckInResult.CheckedIn, repository.checkIn("event-1"))
   }
 
@@ -246,7 +241,7 @@ class FirestoreCheckInRepositoryTest {
   @Test
   fun checkIn_readsTheRegistrationBeforeTheWindow() = runTest {
     stubStored(storedEvent, checkedIn = false, registered = false)
-    now = end + Duration.ofHours(1)
+    clock.now = end + Duration.ofHours(1)
 
     assertEquals(CheckInResult.NotRegistered, repository.checkIn("event-1"))
     noWrite()
@@ -785,7 +780,7 @@ class FirestoreCheckInRepositoryTest {
     assertEquals(CheckInResult.NotRegistered, repository.checkInWithCode("event-1", TOKEN))
 
     stubStored(storedEvent, checkedIn = false, registered = true)
-    now = end
+    clock.now = end
     assertEquals(CheckInResult.OutsideWindow, repository.checkInWithCode("event-1", TOKEN))
     noWrite()
 
