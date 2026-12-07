@@ -195,6 +195,13 @@ sealed interface Sender {
  * listed unfiltered), with the note and Retry. [askDeleteForMe], [deleteForMe] and
  * [closeDeleteForMe] run the action ([deleteForMeState]).
  *
+ * Delete for me in group chats (#442): the group chats the student deleted for themselves are left
+ * out too, from their markers ([MessageRepository.observeHiddenGroupChats], found by
+ * [hiddenGroupChatId]) with [isChatHidden] and no friendship, so a chat comes back with any newer
+ * message. The markers are part of the group chats' read: the first list waits for them, and if
+ * they fail or don't answer in time, the group chats fail as a whole, as when the groups can't be
+ * read. Leaving a group deletes its marker, so a group rejoined is listed again at once.
+ *
  * Unread chats (#458, Architecture Diagram 3.13): each row is unread while [isChatUnread] says so,
  * from the student's read markers ([OneToOneChatRepository.observeReadChats],
  * [MessageRepository.observeReadGroupChats]). They don't hold the list back: until a kind's markers
@@ -231,6 +238,7 @@ constructor(
   private var oneToOne: Read<OneToOneChatPreviewsResult.Success> = Read.Waiting
   private var markers: Read<HiddenChatsResult.Success> = Read.Waiting
   private var friendships: Read<Map<String, Friendship>> = Read.Waiting
+  private var groupMarkers: Read<HiddenChatsResult.Success> = Read.Waiting
 
   /** The read markers by chat ID, one-to-one and group (#458), or null until they answered. */
   private var readChats: Map<String, Instant>? = null
@@ -342,6 +350,7 @@ constructor(
     groups = Read.Waiting
     oneToOne = Read.Waiting
     markers = Read.Waiting
+    groupMarkers = Read.Waiting
     friendships = Read.Waiting
     readChats = null
     readGroupChats = null
@@ -354,6 +363,7 @@ constructor(
         if (groups == Read.Waiting) groups = Read.Failed
         if (oneToOne == Read.Waiting) oneToOne = Read.Failed
         if (markers == Read.Waiting) markers = Read.Failed
+        if (groupMarkers == Read.Waiting) groupMarkers = Read.Failed
         if (friendships == Read.Waiting) friendships = Read.Failed
         show()
       }
@@ -382,6 +392,12 @@ constructor(
                 is FriendshipsResult.Success -> Read.Done(result.friendships.associateBy { it.id })
                 FriendshipsResult.Error -> Read.Failed
               }
+          show()
+        }
+      }
+      launch {
+        messages.observeHiddenGroupChats().collect { result ->
+          groupMarkers = result.toRead() ?: return@collect
           show()
         }
       }
@@ -532,8 +548,33 @@ constructor(
     )
   }
 
-  private fun show() {
+  /**
+   * The group chats to list: waiting until the groups and their markers have both answered, failed
+   * if either failed (never listed without the markers), and otherwise without the chats the
+   * student deleted for themselves (#442).
+   */
+  private fun listedGroups(): Read<MyChatsResult.Success> {
     val groups = groups
+    val markers = groupMarkers
+    if (groups == Read.Failed || markers == Read.Failed) return Read.Failed
+    if (groups !is Read.Done || markers !is Read.Done) return Read.Waiting
+    val hiddenUpTo = markers.value.hiddenUpTo
+    return Read.Done(
+        groups.value.copy(
+            chats =
+                groups.value.chats.filterNot {
+                  isChatHidden(
+                      hiddenGroupChatId(it.group.eventId, it.group.id)?.let(hiddenUpTo::get),
+                      it.latestMessage,
+                      friendship = null,
+                  )
+                }
+        )
+    )
+  }
+
+  private fun show() {
+    val groups = listedGroups()
     val oneToOne = listedOneToOne()
     // The first list waits for both kinds, so its order doesn't change when the slower one answers.
     if (groups == Read.Waiting || oneToOne == Read.Waiting) return

@@ -29,7 +29,9 @@ import com.polysocial.model.friend.FriendshipStatus
 import com.polysocial.model.friend.FriendshipsResult
 import com.polysocial.model.friend.friendshipId
 import com.polysocial.model.group.FakeGroupRepository
+import com.polysocial.model.group.Group
 import com.polysocial.model.group.GroupRepository
+import com.polysocial.model.group.GroupWriteResult
 import com.polysocial.model.group.MyGroupsResult
 import com.polysocial.model.network.FakeNetworkMonitor
 import com.polysocial.model.user.FakePublicProfileRepository
@@ -650,12 +652,19 @@ class ChatsViewModelTest {
    */
   private fun markersGatedBy(gate: () -> CompletableDeferred<Unit>?) =
       object : OneToOneChatRepository by oneToOne {
-        override fun observeHiddenChats(): Flow<HiddenChatsResult> = flow {
-          emit(HiddenChatsResult.Loading)
-          gate()?.await()
-          emitAll(oneToOne.observeHiddenChats())
-        }
+        override fun observeHiddenChats(): Flow<HiddenChatsResult> =
+            gatedBy(gate) { oneToOne.observeHiddenChats() }
       }
+
+  /** [markers], after Loading and, if [gate] gives one, once that gate completes. */
+  private fun gatedBy(
+      gate: () -> CompletableDeferred<Unit>?,
+      markers: () -> Flow<HiddenChatsResult>,
+  ): Flow<HiddenChatsResult> = flow {
+    emit(HiddenChatsResult.Loading)
+    gate()?.await()
+    emitAll(markers())
+  }
 
   /**
    * The repository whose running markers' listeners fail, as on a listener error, once [failed].
@@ -663,16 +672,16 @@ class ChatsViewModelTest {
   private fun markersFailingWhen(failed: MutableStateFlow<Boolean>) =
       object : OneToOneChatRepository by oneToOne {
         override fun observeHiddenChats(): Flow<HiddenChatsResult> =
-            oneToOne
-                .observeHiddenChats()
-                .combine(failed) { result, fail ->
-                  if (fail) HiddenChatsResult.NetworkError else result
-                }
-                .transformWhile {
-                  emit(it)
-                  it != HiddenChatsResult.NetworkError
-                }
+            oneToOne.observeHiddenChats().failingWhen(failed)
       }
+
+  /** [this], until [failed]: then a listener error, which ends it. */
+  private fun Flow<HiddenChatsResult>.failingWhen(failed: MutableStateFlow<Boolean>) =
+      combine(failed) { result, fail -> if (fail) HiddenChatsResult.NetworkError else result }
+          .transformWhile {
+            emit(it)
+            it != HiddenChatsResult.NetworkError
+          }
 
   /**
    * The friendships' listener that, each time it starts, waits for the gate [gate] gives then, if
@@ -1345,6 +1354,243 @@ class ChatsViewModelTest {
         viewModel.allRows().map { "group/${(it as ChatRow).groupId}" },
     )
     assertEquals(emptyList<String>(), viewModel.unreadRows())
+  }
+
+  // ---- Delete for me in group chats (#442) ----
+
+  /** The party group, Léa's (its creator) and the student's, with her message at noon. */
+  private fun partyAtNoon(): Group {
+    val party = groups.seedGroup("party", listOf("lea", ME))
+    messages.seedMessage("party", party.id, "m1", "lea", "See you there", NOON)
+    return party
+  }
+
+  private fun ChatsViewModel.listedGroups() = rows().map { it.groupId }
+
+  /** The repository whose group markers' listener is gated as [markersGatedBy]'s is. */
+  private fun groupMarkersGatedBy(gate: () -> CompletableDeferred<Unit>?) =
+      object : MessageRepository by messages {
+        override fun observeHiddenGroupChats(): Flow<HiddenChatsResult> =
+            gatedBy(gate) { messages.observeHiddenGroupChats() }
+      }
+
+  /** The repository whose running group markers' listeners fail once [failed]. */
+  private fun groupMarkersFailingWhen(failed: MutableStateFlow<Boolean>) =
+      object : MessageRepository by messages {
+        override fun observeHiddenGroupChats(): Flow<HiddenChatsResult> =
+            messages.observeHiddenGroupChats().failingWhen(failed)
+      }
+
+  @Test
+  fun aGroupChatDeletedForMe_isLeftOut_untilANewerMessage_fromAnotherMemberOrTheStudent() {
+    val party = partyAtNoon()
+    groups.seedGroup("climb", listOf(ME))
+    messages.seedHiddenGroupChat("party", party.id, NOON)
+    val viewModel = viewModel()
+    runPending()
+    assertEquals(listOf("group-2"), viewModel.listedGroups())
+
+    messages.seedMessage("party", party.id, "m2", "lea", "Are you coming?", NOON.plusSeconds(60))
+    runPending()
+    assertEquals(listOf(party.id, "group-2"), viewModel.listedGroups())
+
+    // Deleted again on the student's other device, then back with their own message.
+    messages.seedHiddenGroupChat("party", party.id, NOON.plusSeconds(60))
+    runPending()
+    assertEquals(listOf("group-2"), viewModel.listedGroups())
+    messages.seedMessage("party", party.id, "m3", ME, "On my way", NOON.plusSeconds(120))
+    runPending()
+    assertEquals(listOf(party.id, "group-2"), viewModel.listedGroups())
+  }
+
+  @Test
+  fun anUnsentLatestMessage_doesntBringAGroupChatBack() {
+    val party = groups.seedGroup("party", listOf("lea", ME))
+    messages.seedMessage("party", party.id, "m1", ME, "On my way", NOON)
+    messages.seedHiddenGroupChat("party", party.id, NOON)
+    val viewModel = viewModel()
+    runPending()
+    assertEquals(emptyList<String>(), viewModel.listedGroups())
+
+    assertEquals(
+        UnsendMessageResult.Unsent,
+        runBlocking { messages.unsendMessage("party", party.id, "m1") },
+    )
+    runPending()
+
+    // Unsending empties the text and keeps the message's time, so the chat stays off.
+    assertEquals(UNSENT_MESSAGE_TEXT, messages.messagesOf("party", party.id).single().text)
+    assertEquals(emptyList<String>(), viewModel.listedGroups())
+  }
+
+  @Test
+  fun aGroupWithoutAMessage_isHiddenUpToItsCreation_andItsFirstMessageBringsItBack() {
+    val climb = groups.seedGroup("climb", listOf(ME))
+    messages.seedHiddenGroupChat("climb", climb.id, checkNotNull(climb.createdAt))
+    val viewModel = viewModel()
+    runPending()
+    assertEquals(ChatsUiState.Chats(emptyList(), isOffline = false), viewModel.state.value)
+
+    messages.seedMessage("climb", climb.id, "m1", ME, "Who's in?", NOON)
+    runPending()
+
+    assertEquals(listOf(climb.id), viewModel.listedGroups())
+  }
+
+  @Test
+  fun leavingAndRejoining_listsTheGroupChatAgainAtOnce_withoutANewMessage() {
+    groups.hiddenGroupChats = messages.hiddenGroupChats
+    groups.readableEventIds += "party"
+    val party = partyAtNoon()
+    messages.seedHiddenGroupChat("party", party.id, NOON)
+    val viewModel = viewModel()
+    runPending()
+    assertEquals(emptyList<String>(), viewModel.listedGroups())
+
+    assertEquals(
+        GroupWriteResult.Success(party.id),
+        runBlocking { groups.leaveGroup("party", party.id) },
+    )
+    runPending()
+    assertNull(messages.hiddenGroupChatUpToOf("party", party.id))
+    assertEquals(
+        GroupWriteResult.Success(party.id),
+        runBlocking { groups.joinGroup("party", party.id) },
+    )
+    runPending()
+
+    assertEquals(listOf(party.id), viewModel.listedGroups())
+    assertEquals("See you there", viewModel.rows().single().latest?.text)
+  }
+
+  @Test
+  fun offline_theCachedGroupMarkersStillLeaveADeletedGroupChatOut() {
+    val party = partyAtNoon()
+    groups.seedGroup("climb", listOf(ME))
+    messages.seedHiddenGroupChat("party", party.id, NOON)
+    groups.readFromCache = true
+    messages.readFromCache = true
+    network.online = false
+
+    val viewModel = viewModel()
+    runPending()
+
+    assertTrue((viewModel.state.value as ChatsUiState.Chats).isOffline)
+    assertEquals(listOf("group-2"), viewModel.listedGroups())
+  }
+
+  @Test
+  fun theFirstList_waitsForTheGroupMarkers_soADeletedGroupChatNeverShows() {
+    val party = partyAtNoon()
+    groups.seedGroup("climb", listOf(ME))
+    messages.seedHiddenGroupChat("party", party.id, NOON)
+    leaChatAtNoon()
+    val gate = CompletableDeferred<Unit>()
+    val viewModel = viewModel(messageRepository = groupMarkersGatedBy { gate })
+    runPending()
+    assertEquals(ChatsUiState.Loading, viewModel.state.value)
+
+    gate.complete(Unit)
+    runPending()
+
+    assertEquals(listOf("group-2"), viewModel.listedGroups())
+    assertEquals(listOf(leaChat), viewModel.listedPairs())
+  }
+
+  @Test
+  fun groupMarkersThatCantBeRead_failTheGroupChats_neverUnfiltered_andRetryRestoresThem() {
+    val party = partyAtNoon()
+    groups.seedGroup("climb", listOf(ME))
+    messages.seedHiddenGroupChat("party", party.id, NOON)
+    leaChatAtNoon()
+    messages.hiddenGroupChatsReadFailure = FakeMessageRepository.ReadFailure.NETWORK
+    val viewModel = viewModel()
+    runPending()
+
+    assertTrue((viewModel.state.value as ChatsUiState.Chats).partlyFailed)
+    assertEquals(emptyList<String>(), viewModel.listedGroups())
+    assertEquals(listOf(leaChat), viewModel.listedPairs())
+
+    messages.hiddenGroupChatsReadFailure = null
+    viewModel.retry()
+    runPending()
+
+    assertFalse((viewModel.state.value as ChatsUiState.Chats).partlyFailed)
+    assertEquals(listOf("group-2"), viewModel.listedGroups())
+    assertEquals(listOf(leaChat), viewModel.listedPairs())
+  }
+
+  @Test
+  fun groupMarkersThatDontAnswerInTime_failTheGroupChats_andRetryWaitsForThemAgain() {
+    val party = partyAtNoon()
+    leaChatAtNoon()
+    var gate = CompletableDeferred<Unit>()
+    val viewModel = viewModel(messageRepository = groupMarkersGatedBy { gate })
+    runPending()
+    assertEquals(ChatsUiState.Loading, viewModel.state.value)
+
+    mainDispatcherRule.dispatcher.scheduler.advanceTimeBy(
+        ChatsViewModel.LOAD_TIMEOUT.inWholeMilliseconds + 1
+    )
+    assertTrue((viewModel.state.value as ChatsUiState.Chats).partlyFailed)
+    assertEquals(emptyList<String>(), viewModel.listedGroups())
+    assertEquals(listOf(leaChat), viewModel.listedPairs())
+
+    gate = CompletableDeferred()
+    viewModel.retry()
+    runPending()
+    // Not the last reading's failure again: the new list waits for the markers.
+    assertEquals(ChatsUiState.Loading, viewModel.state.value)
+
+    gate.complete(Unit)
+    runPending()
+
+    assertFalse((viewModel.state.value as ChatsUiState.Chats).partlyFailed)
+    assertEquals(listOf(party.id), viewModel.listedGroups())
+    assertEquals(listOf(leaChat), viewModel.listedPairs())
+  }
+
+  @Test
+  fun groupMarkersFailingLater_takeTheGroupChatsOff_andRetryBringsThemBack() {
+    val party = partyAtNoon()
+    groups.seedGroup("climb", listOf(ME))
+    messages.seedHiddenGroupChat("party", party.id, NOON)
+    leaChatAtNoon()
+    val failed = MutableStateFlow(false)
+    val viewModel = viewModel(messageRepository = groupMarkersFailingWhen(failed))
+    runPending()
+    assertEquals(listOf("group-2"), viewModel.listedGroups())
+
+    failed.value = true
+    runPending()
+    assertTrue((viewModel.state.value as ChatsUiState.Chats).partlyFailed)
+    assertEquals(emptyList<String>(), viewModel.listedGroups())
+    assertEquals(listOf(leaChat), viewModel.listedPairs())
+
+    failed.value = false
+    viewModel.retry()
+    runPending()
+
+    assertFalse((viewModel.state.value as ChatsUiState.Chats).partlyFailed)
+    assertEquals(listOf("group-2"), viewModel.listedGroups())
+  }
+
+  @Test
+  fun groupMarkersTheRulesDeny_withNoOneToOneChat_areTheErrorState_andRetryListsTheChats() {
+    // Until #441's rules are deployed, the group markers' read is denied.
+    partyAtNoon()
+    messages.hiddenGroupChatsReadFailure = FakeMessageRepository.ReadFailure.UNEXPECTED
+    val viewModel = viewModel()
+    runPending()
+
+    assertEquals(ChatsUiState.Error, viewModel.state.value)
+
+    messages.hiddenGroupChatsReadFailure = null
+    viewModel.retry()
+    runPending()
+
+    assertFalse((viewModel.state.value as ChatsUiState.Chats).partlyFailed)
+    assertEquals(listOf("group-1"), viewModel.listedGroups())
   }
 
   private companion object {
