@@ -1832,6 +1832,87 @@ class ChatsViewModelTest {
     assertEquals(2, list.rows.size)
   }
 
+  @Test
+  fun aGroupAndAOneToOneChat_replaceEachOthersConfirmationOrNotice_andOnlyTheLastIsDeleted() {
+    val party = partyAtNoon()
+    leaChatAtNoon()
+    messages.hideFailure = HideChatResult.UnexpectedError
+    val viewModel = viewModel()
+    runPending()
+
+    viewModel.askDeleteForMe(leaChat)
+    viewModel.askDeleteGroupChatForMe("party", party.id)
+    assertEquals(DeleteForMeChat.Group("party", party.id), viewModel.deleteForMeState.value?.chat)
+    viewModel.deleteForMe()
+    runPending()
+    assertEquals(ChatDeleteForMe.Stage.FAILED, viewModel.deleteForMeState.value?.stage)
+
+    viewModel.askDeleteForMe(leaChat)
+    assertEquals(
+        ChatDeleteForMe(
+            DeleteForMeChat.OneToOne(leaChat, firstName = "Léa", accountDeleted = false),
+            upTo = NOON,
+            stage = ChatDeleteForMe.Stage.CONFIRMING,
+        ),
+        viewModel.deleteForMeState.value,
+    )
+    viewModel.deleteForMe()
+    runPending()
+
+    assertNull(viewModel.deleteForMeState.value)
+    assertEquals(NOON, oneToOne.hiddenUpToOf(leaChat))
+    assertNull(messages.hiddenGroupChatUpToOf("party", party.id))
+    assertEquals(listOf(party.id), viewModel.listedGroups())
+    assertEquals(emptyList<String>(), viewModel.listedPairs())
+  }
+
+  @Test
+  fun whileAGroupChatIsBeingDeleted_aOneToOneChatCantBeAsked_andNothingRunsTwice() {
+    val party = partyAtNoon()
+    leaChatAtNoon()
+    val answer = CompletableDeferred<Unit>()
+    var calls = 0
+    val slow =
+        object : MessageRepository by messages {
+          override suspend fun hideGroupChat(
+              eventId: String,
+              groupId: String,
+              upTo: Instant,
+          ): HideChatResult {
+            calls++
+            answer.await()
+            return messages.hideGroupChat(eventId, groupId, upTo)
+          }
+        }
+    val viewModel = viewModel(messageRepository = slow)
+    runPending()
+    viewModel.askDeleteGroupChatForMe("party", party.id)
+    viewModel.deleteForMe()
+    runPending()
+
+    viewModel.askDeleteForMe(leaChat)
+    viewModel.closeDeleteForMe()
+    viewModel.deleteForMe()
+    runPending()
+    assertEquals(
+        ChatDeleteForMe(
+            DeleteForMeChat.Group("party", party.id),
+            upTo = NOON,
+            stage = ChatDeleteForMe.Stage.DELETING,
+        ),
+        viewModel.deleteForMeState.value,
+    )
+
+    answer.complete(Unit)
+    runPending()
+
+    assertEquals(1, calls)
+    assertNull(viewModel.deleteForMeState.value)
+    assertEquals(emptyList<String>(), viewModel.listedGroups())
+    assertEquals(listOf(leaChat), viewModel.listedPairs())
+    assertNull(oneToOne.hiddenUpToOf(leaChat))
+  }
+
   private companion object {
     const val ME = "me"
 
