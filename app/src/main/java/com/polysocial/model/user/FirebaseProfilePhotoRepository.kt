@@ -80,6 +80,8 @@ class FirebaseProfilePhotoRepository(
         // Already deleted, by an earlier attempt whose time removal failed.
         if (e.errorCode != StorageException.ERROR_OBJECT_NOT_FOUND) throw e
       }
+      // The photo is gone even if the time can't be removed now: this phone forgets it too.
+      cache.forget(uid)
       val db = database()
       val profile = db.collection(USERS_COLLECTION).document(uid)
       db.runTransaction { transaction ->
@@ -110,7 +112,8 @@ class FirebaseProfilePhotoRepository(
   /**
    * Reads [uid]'s file, at most [PROFILE_PHOTO_MAX_BYTES] long (the rules' limit, so a larger file
    * is a failure, never a large allocation), and caches it as the version of [updatedAt]. A missing
-   * file is [ProfilePhotoResult.NoPhoto]: the student removed it after their profile was read.
+   * file is [ProfilePhotoResult.NoPhoto]: the student removed it after their profile was read, so
+   * any older version cached is deleted too.
    */
   private suspend fun download(uid: String, updatedAt: Instant, session: Long): ProfilePhotoResult {
     if (!network.isOnline()) return ProfilePhotoResult.NetworkError
@@ -122,9 +125,14 @@ class FirebaseProfilePhotoRepository(
         ProfilePhotoResult.Photo(jpeg)
       } catch (e: StorageException) {
         if (e.errorCode != StorageException.ERROR_OBJECT_NOT_FOUND) throw e
+        cache.forget(uid)
         ProfilePhotoResult.NoPhoto
       }
     }
+  }
+
+  override suspend fun forgetPhoto(uid: String) {
+    cache.forget(uid)
   }
 
   /**

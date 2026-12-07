@@ -94,6 +94,7 @@ interface ProfilePhotoRepository {
    * Deletes the signed-in student's profile photo, then removes [UserProfile.photoUpdatedAt] from
    * both profiles in one transaction. The file goes first, so a photo the student removed is never
    * left readable; a missing file counts as deleted, so trying again after a failure finishes it.
+   * Once the file is deleted, this device's cached copy is deleted too.
    */
   suspend fun removePhoto(): RemoveProfilePhotoResult
 
@@ -103,7 +104,17 @@ interface ProfilePhotoRepository {
    * download URL) and cached, replacing the student's older version. The cache is cleared with the
    * session (#198), and bounded: it keeps the photos of the 100 students shown most recently and
    * deletes the least recently shown first (decided by the Sprint 9 PO on 2026-12-08, #453). Show
-   * the initials for a null [PublicProfile.photoUpdatedAt] without calling this.
+   * the initials for a null [PublicProfile.photoUpdatedAt] without calling this, and call
+   * [forgetPhoto] instead. A [ProfilePhotoResult.NoPhoto] also deletes the student's cached
+   * versions.
    */
   suspend fun readPhoto(uid: String, updatedAt: Instant): ProfilePhotoResult
+
+  /**
+   * Deletes this device's cached copy of the student [uid]'s photo, if any: call it when their
+   * profile shows no photo, or can't be found any more, so a photo they removed doesn't stay on
+   * this phone until the session ends (decided by the Sprint 9 PO, #453). Best effort, and never
+   * fails: a file that can't be deleted now is deleted with the session.
+   */
+  suspend fun forgetPhoto(uid: String)
 }

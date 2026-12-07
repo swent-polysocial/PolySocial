@@ -132,4 +132,14 @@ class FakeProfilePhotoRepositoryTest {
     assertEquals(RemoveProfilePhotoResult.Removed, repository.removePhoto())
     assertTrue(repository.photos.isEmpty())
   }
+
+  @Test
+  fun forgetPhoto_isRecorded_andChangesNoStoredPhoto() = runTest {
+    repository.photos["u2"] = jpeg
+
+    repository.forgetPhoto("u2")
+
+    assertEquals(listOf("u2"), repository.forgotten)
+    assertArrayEquals(jpeg, repository.photos["u2"])
+  }
 }

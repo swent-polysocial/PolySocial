@@ -528,4 +528,49 @@ class FirebaseProfilePhotoRepositoryTest {
     assertNull(times[profile])
     assertNull(times[publicProfile])
   }
+
+  // -- forgetPhoto --
+
+  @Test
+  fun forgetPhoto_deletesThatStudentsCachedPhoto_only() = runTest {
+    cache.store("u2", time, jpeg, cache.session)
+    cache.store("u3", time, jpeg, cache.session)
+
+    repository.forgetPhoto("u2")
+
+    assertNull(cache.read("u2", time))
+    assertArrayEquals(jpeg, cache.read("u3", time))
+  }
+
+  @Test
+  fun removePhoto_deletesTheOwnCachedPhoto_evenWhenTheTimeCantBeRemovedYet() = runTest {
+    times[profile] = FieldValue.serverTimestamp()
+    times[publicProfile] = FieldValue.serverTimestamp()
+    cache.store("u1", time, jpeg, cache.session)
+    commits.addLast(failed(UNAVAILABLE))
+
+    assertEquals(RemoveProfilePhotoResult.NetworkError, repository.removePhoto())
+
+    assertNull(cache.read("u1", time))
+  }
+
+  @Test
+  fun removePhoto_whoseDeleteFails_keepsTheOwnCachedPhoto() = runTest {
+    cache.store("u1", time, jpeg, cache.session)
+    deleteFailures.addLast(storageError(-2))
+
+    assertEquals(RemoveProfilePhotoResult.NetworkError, repository.removePhoto())
+
+    assertArrayEquals(jpeg, cache.read("u1", time))
+  }
+
+  @Test
+  fun aPhotoRemovedSinceTheProfileWasRead_forgetsTheOlderVersionCached() = runTest {
+    cache.store("u2", time, jpeg, cache.session)
+    downloads(Tasks.forException(storageError(404)))
+
+    assertEquals(ProfilePhotoResult.NoPhoto, repository.readPhoto("u2", time.plusSeconds(60)))
+
+    assertNull(cache.read("u2", time))
+  }
 }
