@@ -30,7 +30,8 @@ plugins {
 }
 
 // Both test variants compile these fakes. Format them once through the unit-test tasks.
-val sharedTestSources = layout.projectDirectory.dir("src/sharedTest/java")
+val sharedTestDir = "src/sharedTest/java"
+val sharedTestSources = layout.projectDirectory.dir(sharedTestDir)
 
 tasks.named<KtfmtCheckTask>("ktfmtCheckTest") { source(sharedTestSources) }
 
@@ -132,11 +133,11 @@ android {
     java.directories.addAll(test.java.directories)
     res.directories.addAll(test.res.directories)
     resources.directories.addAll(test.resources.directories)
-    kotlin.directories.add("src/sharedTest/java")
+    kotlin.directories.add(sharedTestDir)
   }
 
   // The fakes in src/sharedTest serve both the unit tests and the instrumented tests (#136).
-  sourceSets.getByName("androidTest") { kotlin.directories.add("src/sharedTest/java") }
+  sourceSets.getByName("androidTest") { kotlin.directories.add(sharedTestDir) }
 
   sourceSets.getByName("test") {
     java.directories.clear()
