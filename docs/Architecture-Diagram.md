@@ -109,7 +109,7 @@ Arrows read "uses" or "calls". A dashed arrow is a planned or optional dependenc
 
 ![PolySocial architecture overview: UI, domain, data and external layers](images/architecture-overview.png)
 
-The source is [docs/images/architecture-overview.svg](images/architecture-overview.svg), a plain SVG kept next to the PNG. Both source and export are now versioned in the main repository; the wiki mirrors them. Edit it in any vector editor (or as text), then export the PNG again.
+The image has its own legend, not the one above: green is built on `main`, blue is in progress and yellow is an external service or the device. The source is [docs/images/architecture-overview.svg](images/architecture-overview.svg), a plain SVG kept next to the PNG. Both source and export are now versioned in the main repository; the wiki mirrors them. Edit it in any vector editor (or as text), then export the PNG again.
 
 **How to read it.**
 - Every screen that holds state has exactly one ViewModel. The app shell (app bar, bottom bar and `NavHost`, #41) has none: its only state is navigation, which the `NavController` owns, and a ViewModel copy of it could get out of sync. The ViewModel exposes a single immutable UI-state `StateFlow` with loading, empty, success and error variants, and receives user actions as function calls.
