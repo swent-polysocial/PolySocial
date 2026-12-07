@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared emulator fixtures and seeding, #502).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; real permission revalidation test, #386).
 // Contributors: Claude (association repository tests against the Firebase emulators, #126).
 package com.polysocial.emulator
@@ -48,11 +49,7 @@ class FirestoreAssociationRepositoryEmulatorTest {
    */
   private suspend fun signInAssociation(email: String, verified: Boolean = false): String {
     val uid = emulator.signInVerifiedUser(email).uid
-    emulator.createAsAdmin(
-        "users",
-        uid,
-        mapOf("uid" to uid, "accountType" to "association", "isAssociationVerified" to verified),
-    )
+    emulator.seedAssociationAccount(uid, verified)
     return uid
   }
 
