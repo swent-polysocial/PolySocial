@@ -11,6 +11,7 @@ import com.polysocial.model.photo.FakePhotoCache
 import com.polysocial.model.photo.Photo
 import com.polysocial.model.photo.PhotoFile
 import com.polysocial.model.photo.PhotoStatus
+import com.polysocial.model.user.FakeCameraPhotoFile
 import com.polysocial.model.user.ProfilePhotoCache
 import com.polysocial.model.user.PublicProfile
 import io.mockk.every
@@ -31,8 +32,8 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 
 /**
- * The session's cleanup also clears the album's photos (#424) and the profile photos (#453), with
- * the friends' cache.
+ * The session's cleanup also clears the album's photos (#424), the profile photos and the camera's
+ * photo (#453), with the friends' cache.
  */
 @RunWith(AndroidJUnit4::class)
 class LocalCachesCleanerTest {
@@ -45,6 +46,7 @@ class LocalCachesCleanerTest {
       )
   private val photos = FakePhotoCache()
   private val profilePhotos by lazy { ProfilePhotoCache(File(folder.root, "profile_photos")) }
+  private val camera = FakeCameraPhotoFile()
   private val photo =
       Photo("e1", "u1_0", "u1", "AbCdEfGhIjKlMnOpQr_-09", PhotoStatus.READY, null, Instant.MAX)
   private val profile = PublicProfile("u2", "Fictional Student", "IN", "BA1")
@@ -55,12 +57,14 @@ class LocalCachesCleanerTest {
     photos.store(photo, PhotoFile.THUMBNAIL, byteArrayOf(1), photos.session)
     profilePhotos.store("u2", Instant.EPOCH, byteArrayOf(2), profilePhotos.session)
 
-    localCachesCleaner(friends, photos, profilePhotos)()
+    localCachesCleaner(friends, photos, profilePhotos, camera)()
 
     assertFalse(friends.matches("u1", profile, listOf("u3")))
     assertFalse(photos.contains(photo, PhotoFile.THUMBNAIL))
     assertEquals(1, photos.clears)
     assertNull(profilePhotos.read("u2", Instant.EPOCH))
+    // The camera's full-size photo, left when the app closed while the camera app was open.
+    assertEquals(1, camera.deletes)
   }
 
   @Test
@@ -69,7 +73,7 @@ class LocalCachesCleanerTest {
   fun aPhotoCacheThatCantBeCleared_failsTheSessionsCleanup() = runBlocking {
     photos.failClear = true
     try {
-      localCachesCleaner(friends, photos, profilePhotos)()
+      localCachesCleaner(friends, photos, profilePhotos, camera)()
       fail("the cleanup should fail")
     } catch (expected: IOException) {
       // FirestoreSession.clear turns it into CacheClearResult.UnexpectedError, below.
@@ -78,7 +82,8 @@ class LocalCachesCleanerTest {
     val db = mockk<FirebaseFirestore>()
     every { db.terminate() } returns Tasks.forResult(null)
     every { db.clearPersistence() } returns Tasks.forResult(null)
-    val session = FirestoreSession(localCachesCleaner(friends, photos, profilePhotos)) { db }
+    val session =
+        FirestoreSession(localCachesCleaner(friends, photos, profilePhotos, camera)) { db }
     assertEquals(CacheClearResult.UnexpectedError, session.clear())
     assertTrue(session.isBlocked)
     photos.failClear = false

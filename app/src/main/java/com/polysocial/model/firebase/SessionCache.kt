@@ -13,6 +13,7 @@ package com.polysocial.model.firebase
 import com.google.firebase.FirebaseException
 import com.google.firebase.firestore.FirebaseFirestore
 import com.polysocial.model.photo.PhotoCache
+import com.polysocial.model.user.CameraPhotoFile
 import com.polysocial.model.user.ProfilePhotoCache
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -30,16 +31,19 @@ import kotlinx.coroutines.withTimeout
 /**
  * Clears the app's own caches of the account's data, the friends lists' fingerprints, then the
  * album's photos (#424), then the profile photos (#453); a failure throws, so the session's cleanup
- * reports it.
+ * reports it. Last, it deletes the camera's profile photo, left when the app closed while the
+ * camera app was open (#453).
  */
 internal fun localCachesCleaner(
     friendsCache: ProfileFriendsCache,
     photoCache: PhotoCache,
     profilePhotoCache: ProfilePhotoCache,
+    cameraPhoto: CameraPhotoFile,
 ): suspend () -> Unit = {
   withContext(Dispatchers.IO) { friendsCache.clear() }
   photoCache.clear()
   profilePhotoCache.clear()
+  withContext(Dispatchers.IO) { cameraPhoto.delete() }
 }
 
 enum class CacheClearResult {
@@ -62,7 +66,7 @@ interface SessionCache {
 /**
  * Owns the replaceable Firestore instance; persistence remains enabled between logouts. [clear]
  * also runs [clearLocalCaches], the app's own caches of the account's data: the friends lists'
- * fingerprints, the album's photos (#424) and the profile photos (#453).
+ * fingerprints, the album's photos (#424), the profile photos and the camera's photo (#453).
  */
 @Singleton
 class FirestoreSession(
@@ -75,8 +79,9 @@ class FirestoreSession(
       friendsCache: ProfileFriendsCache,
       photoCache: PhotoCache,
       profilePhotoCache: ProfilePhotoCache,
+      cameraPhoto: CameraPhotoFile,
   ) : this(
-      localCachesCleaner(friendsCache, photoCache, profilePhotoCache),
+      localCachesCleaner(friendsCache, photoCache, profilePhotoCache, cameraPhoto),
       provider = { FirebaseFirestore.getInstance() },
   )
 

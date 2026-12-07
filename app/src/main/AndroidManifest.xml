@@ -10,8 +10,9 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- Event reminders (#123). Asked on Android 13+ the first time a student turns one on. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Scanning a friend's code (#359), asked only when the scanner opens. The camera is
-         optional, so devices without one can still install the app. -->
+    <!-- Scanning a friend's code (#359), asked only when the scanner opens, and taking a profile
+         photo (#453), asked only when "Take a photo" is tapped. The camera is optional, so devices
+         without one can still install the app. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
@@ -43,6 +44,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Lets the camera app write a new profile photo to the app's cache (#453). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.camera"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/camera_photo_paths" />
+        </provider>
     </application>
 
 </manifest>
