@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude Sonnet 5 (wrote these tests of the reminder permission flow on
 // EventDetailRoute, which only EventDetailViewModel drives EventDetailScreen can't reach, after a
 // SonarCloud new-code-coverage gap on the second PR of #123).
@@ -32,7 +33,7 @@ import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.event.FakeEventRepository
 import com.polysocial.model.event.validEvent
 import com.polysocial.model.group.FakeGroupRepository
-import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import com.polysocial.model.registration.FakeRegistrationRepository
 import com.polysocial.model.reminder.FakeReminderScheduler
 import com.polysocial.model.user.FakePublicProfileRepository
@@ -84,9 +85,7 @@ class EventDetailRouteTest {
         EventDetailViewModel(
             SavedStateHandle(mapOf("eventId" to EVENT_ID)),
             events,
-            object : NetworkMonitor {
-              override fun isOnline() = true
-            },
+            snapshotNetworkMonitor { true },
             auth,
             clock,
             FakeAssociationNames(),

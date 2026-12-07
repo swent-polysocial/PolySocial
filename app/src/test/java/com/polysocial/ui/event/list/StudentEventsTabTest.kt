@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude Opus 5.5 (medium) (wrote these tests, #204).
 package com.polysocial.ui.event.list
 
@@ -20,7 +21,7 @@ import com.polysocial.R
 import com.polysocial.model.event.FakeEventRepository
 import com.polysocial.model.event.TEST_NOW
 import com.polysocial.model.event.validEvent
-import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import com.polysocial.model.registration.ChosenEventsRepository
 import com.polysocial.model.registration.FakeRegistrationRepository
 import com.polysocial.ui.theme.PolySocialTheme
@@ -46,10 +47,7 @@ class StudentEventsTabTest {
   private val registrations = FakeRegistrationRepository(currentUid = STUDENT)
   private val events = FakeEventRepository(currentUid = STUDENT)
   private val clock = Clock.fixed(TEST_NOW, ZoneId.of("Europe/Zurich"))
-  private val network =
-      object : NetworkMonitor {
-        override fun isOnline() = true
-      }
+  private val network = snapshotNetworkMonitor { true }
 
   private val tomorrow =
       validEvent(title = "Ciné-club: Dune", startTime = TEST_NOW.plus(Duration.ofDays(1)))

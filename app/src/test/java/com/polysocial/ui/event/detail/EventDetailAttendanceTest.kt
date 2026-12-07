@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude Opus 5.5 (wrote these tests of "I'm going" on the event detail, #122;
 // passed the new reminder scheduler fake, second PR of #123).
 // Contributors: Claude (Opus 5.5, Anthropic) (a full event's refusal, #373).
@@ -12,7 +13,7 @@ import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.event.FakeEventRepository
 import com.polysocial.model.event.validEvent
 import com.polysocial.model.group.FakeGroupRepository
-import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import com.polysocial.model.registration.CancelRegistrationResult
 import com.polysocial.model.registration.FakeRegistrationRepository
 import com.polysocial.model.registration.MyRegistrationsResult
@@ -52,10 +53,7 @@ class EventDetailAttendanceTest {
   private val registrations =
       FakeRegistrationRepository(currentUid = STUDENT).apply { readableEventIds += EVENT_ID }
   private val auth = FakeAuthRepository(AuthUser(STUDENT, "student@example.com", true))
-  private val network =
-      object : NetworkMonitor {
-        override fun isOnline() = true
-      }
+  private val network = snapshotNetworkMonitor { true }
   private val reminders = FakeReminderScheduler(clock)
 
   private val event =

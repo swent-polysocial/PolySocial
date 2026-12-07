@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude (Sonnet 5.5, Anthropic) wrote these tests of cancelling a registration from
 // a group, and of the sheet that asks first, #318.
 package com.polysocial.ui.event.detail
@@ -12,7 +13,7 @@ import com.polysocial.model.group.FakeGroupRepository
 import com.polysocial.model.group.GroupRepository
 import com.polysocial.model.group.GroupWriteResult
 import com.polysocial.model.group.MyGroupResult
-import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import com.polysocial.model.registration.CancelRegistrationResult
 import com.polysocial.model.registration.FakeRegistrationRepository
 import com.polysocial.model.reminder.FakeReminderScheduler
@@ -61,9 +62,7 @@ class EventDetailCancelRegistrationTest {
         EventDetailViewModel(
             SavedStateHandle(mapOf(EventDetailViewModel.EVENT_ID_ARG to EVENT)),
             events,
-            object : NetworkMonitor {
-              override fun isOnline() = online
-            },
+            snapshotNetworkMonitor { online },
             FakeAuthRepository(AuthUser(ME, "fictional.student@epfl.ch", true)),
             clock,
             FakeAssociationNames(),

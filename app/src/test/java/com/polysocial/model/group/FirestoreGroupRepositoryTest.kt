@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, #232).
 // Contributors: Claude (Fable 5.2, Anthropic) (tests of the student's groups across events, #363,
 // with more from a test audit).
@@ -24,7 +25,7 @@ import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.chat.HIDDEN_GROUP_CHATS_COLLECTION
 import com.polysocial.model.event.EVENTS_COLLECTION
-import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import com.polysocial.model.user.USERS_COLLECTION
 import io.mockk.every
 import io.mockk.mockk
@@ -64,10 +65,7 @@ class FirestoreGroupRepositoryTest {
 
   private val auth = FakeAuthRepository(AuthUser(STUDENT, "student@epfl.ch", true))
   private var online = true
-  private val network =
-      object : NetworkMonitor {
-        override fun isOnline() = online
-      }
+  private val network = snapshotNetworkMonitor { online }
 
   private val repository = FirestoreGroupRepository(db, auth, network)
 

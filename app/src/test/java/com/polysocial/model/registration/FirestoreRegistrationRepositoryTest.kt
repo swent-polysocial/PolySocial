@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude Opus 5.5 (wrote these tests, #121; the attendee count, #131).
 // Contributors: Claude (Opus 5.5, Anthropic) (listing the attendees, #370; counted registrations
 // and why one was refused, #373).
@@ -37,7 +38,7 @@ import com.polysocial.model.event.ATTENDEE_COUNT_FIELD
 import com.polysocial.model.event.EVENTS_COLLECTION
 import com.polysocial.model.event.toFirestoreMap
 import com.polysocial.model.event.validEvent
-import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -81,10 +82,7 @@ class FirestoreRegistrationRepositoryTest {
 
   private val auth = FakeAuthRepository(AuthUser("student", "student@epfl.ch", true))
   private var online = true
-  private val network =
-      object : NetworkMonitor {
-        override fun isOnline() = online
-      }
+  private val network = snapshotNetworkMonitor { online }
 
   private val repository = FirestoreRegistrationRepository(db, auth, network)
 

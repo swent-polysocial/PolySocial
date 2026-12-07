@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude (wrote these tests, #132; the association names dependency, #128).
 package com.polysocial.ui.event.list
 
@@ -20,7 +21,7 @@ import com.polysocial.model.event.FakeEventRepository
 import com.polysocial.model.event.validEvent
 import com.polysocial.model.event.withCreator
 import com.polysocial.model.location.FakeLocationService
-import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import com.polysocial.model.user.AccountType
 import com.polysocial.model.user.FakeUserProfileRepository
 import com.polysocial.model.user.ProfileResult
@@ -48,10 +49,7 @@ class EventsTabRouteTest {
   private val context = ApplicationProvider.getApplicationContext<Context>()
   private val repository = FakeEventRepository(currentUid = "association")
   private val clock = Clock.fixed(repository.now, ZoneId.of("Europe/Zurich"))
-  private val network =
-      object : NetworkMonitor {
-        override fun isOnline() = true
-      }
+  private val network = snapshotNetworkMonitor { true }
 
   private val auth = FakeAuthRepository(AuthUser("association", "test@example.com", true))
   private val profile =

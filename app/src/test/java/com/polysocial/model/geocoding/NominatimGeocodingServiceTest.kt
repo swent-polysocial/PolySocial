@@ -1,8 +1,9 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude (drafted the Nominatim client tests against a local server, #111).
 package com.polysocial.model.geocoding
 
 import com.polysocial.model.event.Coordinates
-import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
 import java.net.URLDecoder
@@ -39,10 +40,7 @@ import org.robolectric.RobolectricTestRunner
 class NominatimGeocodingServiceTest {
 
   private var online = true
-  private val network =
-      object : NetworkMonitor {
-        override fun isOnline() = online
-      }
+  private val network = snapshotNetworkMonitor { online }
 
   private val server = LocalNominatim()
 

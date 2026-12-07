@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; #450 under Lucas Pinto Ricardo's supervision and
 // approval).
 // Contributors: Claude Opus 5.5 (a fake FriendRepository for the scanner's ViewModel, #359);
@@ -77,6 +78,7 @@ import com.polysocial.model.group.GroupModule
 import com.polysocial.model.group.GroupRepository
 import com.polysocial.model.network.NetworkModule
 import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import com.polysocial.model.registration.FakeRegistrationRepository
 import com.polysocial.model.registration.RegistrationModule
 import com.polysocial.model.registration.RegistrationRepository
@@ -164,12 +166,7 @@ class DeleteAccountInjectionTest {
   @BindValue @JvmField val usernames: UsernameRepository = FakeUsernameRepository()
   @BindValue @JvmField val checkIns: CheckInRepository = FakeCheckInRepository()
   @BindValue @JvmField val associations: AssociationRepository = FakeAssociationRepository()
-  @BindValue
-  @JvmField
-  val network: NetworkMonitor =
-      object : NetworkMonitor {
-        override fun isOnline() = true
-      }
+  @BindValue @JvmField val network: NetworkMonitor = snapshotNetworkMonitor { true }
   @BindValue
   @JvmField
   val profiles: UserProfileRepository =

@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, #237).
 // Contributors: OpenAI Codex (tested successful retry and conflicting message IDs, #238).
 // Contributors: Claude (Fable 5.2, Anthropic) (tests of a group's latest message, #363, with one
@@ -24,7 +25,7 @@ import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.event.EVENTS_COLLECTION
 import com.polysocial.model.group.GROUPS_COLLECTION
-import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -60,10 +61,7 @@ class FirestoreMessageRepositoryTest {
 
   private val auth = FakeAuthRepository(AuthUser(STUDENT, "student@epfl.ch", true))
   private var online = true
-  private val network =
-      object : NetworkMonitor {
-        override fun isOnline() = online
-      }
+  private val network = snapshotNetworkMonitor { online }
 
   private val repository = FirestoreMessageRepository(db, auth, network)
 

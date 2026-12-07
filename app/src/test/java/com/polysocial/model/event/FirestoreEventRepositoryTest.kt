@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude (wrote these tests; verified association badge, #45; the upcoming-events
 // listener, #49; unexpected failures and cancellation, #182; the single-event listener and its
 // failures, #112; updating and deleting as an organizer, #130; editing a started event and keeping
@@ -33,6 +34,7 @@ import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.network.FakeNetworkMonitor
 import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import com.polysocial.model.user.AccountType
 import com.polysocial.model.user.FakePublicProfileRepository
 import com.polysocial.model.user.FakeUserProfileRepository
@@ -82,10 +84,7 @@ class FirestoreEventRepositoryTest {
 
   private val auth = FakeAuthRepository(AuthUser("creator", "creator@epfl.ch", true))
   private var online = true
-  private val network =
-      object : NetworkMonitor {
-        override fun isOnline() = online
-      }
+  private val network = snapshotNetworkMonitor { online }
 
   private val creatorProfile =
       UserProfile(

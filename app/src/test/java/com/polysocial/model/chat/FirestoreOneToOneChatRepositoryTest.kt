@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, #428; the Firestore mocks shared
 // with the group chat's tests in FirestoreChatMocks.kt).
 // Contributors: Claude (Opus 5.5, Anthropic) (tester: a rerun finding its stored message, a
@@ -21,7 +22,7 @@ import com.google.firebase.firestore.Transaction
 import com.google.firebase.firestore.TransactionOptions
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
-import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -53,10 +54,7 @@ class FirestoreOneToOneChatRepositoryTest {
 
   private val auth = FakeAuthRepository(AuthUser(ALICE, "alice@epfl.ch", true))
   private var online = true
-  private val network =
-      object : NetworkMonitor {
-        override fun isOnline() = online
-      }
+  private val network = snapshotNetworkMonitor { online }
 
   private val repository = FirestoreOneToOneChatRepository(db, auth, network)
 

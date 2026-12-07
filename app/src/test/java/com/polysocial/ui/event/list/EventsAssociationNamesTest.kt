@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; current verification tests, #386).
 // Contributors: Claude (wrote these tests, #128; additional tests from a test audit and a
 // review, #128).
@@ -10,7 +11,7 @@ import com.polysocial.model.event.FakeEventRepository
 import com.polysocial.model.event.TEST_NOW
 import com.polysocial.model.event.validEvent
 import com.polysocial.model.location.FakeLocationService
-import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import com.polysocial.ui.event.CLUB_NAME
 import com.polysocial.ui.event.CLUB_UID
 import com.polysocial.ui.event.NamesFixture
@@ -37,10 +38,7 @@ class EventsAssociationNamesTest {
 
   private val repository = FakeEventRepository()
   private val clock = Clock.fixed(TEST_NOW, ZoneId.of("Europe/Zurich"))
-  private val online =
-      object : NetworkMonitor {
-        override fun isOnline() = true
-      }
+  private val online = snapshotNetworkMonitor { true }
 
   private val party =
       associationEvent(validEvent(title = "Party", startTime = TEST_NOW.plusSeconds(3600)))

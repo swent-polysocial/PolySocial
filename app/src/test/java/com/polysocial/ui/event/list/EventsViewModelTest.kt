@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; updated the test location service for #469 under
 // Lucas Pinto Ricardo’s supervision and approval).
 // Contributors: OpenAI Codex (rationale-aware results and review regressions, #278).
@@ -16,7 +17,7 @@ import com.polysocial.model.event.validEvent
 import com.polysocial.model.location.FakeLocationService
 import com.polysocial.model.location.LocationResult
 import com.polysocial.model.location.LocationService
-import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import com.polysocial.utils.MainDispatcherRule
 import java.time.Clock
 import java.time.Duration
@@ -43,10 +44,7 @@ class EventsViewModelTest {
   private val location = FakeLocationService(permissionGranted = true)
 
   private var online = true
-  private val network =
-      object : NetworkMonitor {
-        override fun isOnline() = online
-      }
+  private val network = snapshotNetworkMonitor { online }
 
   private fun createViewModel(savedState: SavedStateHandle = SavedStateHandle()) =
       EventsViewModel(repository, network, location, clock, savedState, FakeAssociationNames())

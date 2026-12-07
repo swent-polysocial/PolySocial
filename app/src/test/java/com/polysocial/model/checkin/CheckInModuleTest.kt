@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote this test, #467).
 package com.polysocial.model.checkin
 
@@ -5,7 +6,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.event.EVENTS_COLLECTION
-import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -20,10 +21,7 @@ class CheckInModuleTest {
 
   @Test
   fun theApp_storesCheckInsInFirestore() = runTest {
-    val offline =
-        object : NetworkMonitor {
-          override fun isOnline() = false
-        }
+    val offline = snapshotNetworkMonitor { false }
 
     val repository =
         CheckInModule.checkInRepository(
@@ -50,10 +48,7 @@ class CheckInModuleTest {
           every { collection(EVENTS_COLLECTION) } throws IllegalStateException("not seeded")
         }
     var current = old
-    val online =
-        object : NetworkMonitor {
-          override fun isOnline() = true
-        }
+    val online = snapshotNetworkMonitor { true }
     val repository =
         CheckInModule.checkInRepository(
             Provider { current },

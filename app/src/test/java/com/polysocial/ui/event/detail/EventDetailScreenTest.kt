@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; current verification fixtures, #386).
 // Contributors: Claude (wrote these tests of the event detail screen, #112; Retry, #194; Edit and
 // Cancel event for organizers, #131; the association names dependency, #128).
@@ -42,7 +43,7 @@ import com.polysocial.model.event.FakeEventRepository
 import com.polysocial.model.event.validEvent
 import com.polysocial.model.event.withCreator
 import com.polysocial.model.group.FakeGroupRepository
-import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import com.polysocial.model.registration.FakeRegistrationRepository
 import com.polysocial.model.reminder.FakeReminderScheduler
 import com.polysocial.model.user.FakePublicProfileRepository
@@ -384,10 +385,7 @@ class EventDetailScreenTest {
     val repository = FakeEventRepository()
     // Online, but the event isn't cached and the server never answers this read.
     repository.readFromCache = true
-    val network =
-        object : NetworkMonitor {
-          override fun isOnline() = true
-        }
+    val network = snapshotNetworkMonitor { true }
     val clock = Clock.fixed(Instant.parse("2026-09-30T10:00:00Z"), ZoneId.of("Europe/Zurich"))
     val viewModel =
         EventDetailViewModel(
@@ -430,10 +428,7 @@ class EventDetailScreenTest {
                 endTime = Instant.parse("2026-10-02T23:00:00Z"),
             )
     )
-    val network =
-        object : NetworkMonitor {
-          override fun isOnline() = true
-        }
+    val network = snapshotNetworkMonitor { true }
     val clock = Clock.fixed(Instant.parse("2026-09-30T10:00:00Z"), ZoneId.of("Europe/Zurich"))
     val viewModel =
         EventDetailViewModel(
@@ -498,9 +493,7 @@ class EventDetailScreenTest {
         EventDetailViewModel(
             SavedStateHandle(mapOf(EventDetailViewModel.EVENT_ID_ARG to "party")),
             repository,
-            object : NetworkMonitor {
-              override fun isOnline() = true
-            },
+            snapshotNetworkMonitor { true },
             FakeAuthRepository(AuthUser("organizer", "organizer@example.com", true)),
             Clock.fixed(Instant.parse("2026-09-30T10:00:00Z"), ZoneId.of("Europe/Zurich")),
             FakeAssociationNames(),
