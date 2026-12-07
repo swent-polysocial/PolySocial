@@ -528,6 +528,19 @@ class PrivacyScreenTest {
   }
 
   @Test
+  fun theAlwaysVisibleList_namesTheProfilePhoto() {
+    val auth = FakeAuthRepository(AuthUser(profile.uid, profile.email, isEmailVerified = true))
+    showVisibility(
+        ProfileVisibilityViewModel(auth, FakeUserProfileRepository(ProfileResult.Found(profile)))
+    )
+
+    rule.onNodeWithText(text(R.string.profile_visibility_always)).assertIsDisplayed()
+    rule
+        .onNodeWithText(text(R.string.profile_visibility_fields))
+        .says("Your username, bio and profile photo are also visible if you add them.")
+  }
+
+  @Test
   fun summaryAndNoticeSayWhatTheProfilePhotoKeeps_whoSeesIt_andWhenItIsDeleted() {
     openFromProfile()
     rule
