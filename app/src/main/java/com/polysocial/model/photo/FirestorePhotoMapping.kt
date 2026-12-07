@@ -79,7 +79,7 @@ internal fun thumbnailPath(eventId: String, photoId: String, uploadId: String) =
 internal fun fullPhotoPath(eventId: String, photoId: String, uploadId: String) =
     "$ALBUMS_FOLDER/$eventId/$photoId/$uploadId/$FULL_PHOTO_FILE"
 
-/** How a [StorageException] maps onto the album's results. */
+/** How a [StorageException] maps onto the album's and the profile photo's (#453) results. */
 internal enum class StorageFailure {
   NOT_ALLOWED,
   NOT_FOUND,

@@ -6,6 +6,9 @@ package com.polysocial.model.user
 
 import com.google.firebase.FirebaseException
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.storage.StorageException
+import com.polysocial.model.photo.StorageFailure
+import com.polysocial.model.photo.storageFailureOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -28,5 +31,10 @@ internal suspend fun <T> reportFailures(offline: T, failed: T, call: suspend () 
       failed
     }
 
+/**
+ * Whether the backend couldn't be reached: Firestore is unavailable, or Cloud Storage's retries ran
+ * out or its connection failed (the profile photo, #453), so trying again may succeed.
+ */
 internal fun FirebaseException.isOffline(): Boolean =
-    this is FirebaseFirestoreException && code == FirebaseFirestoreException.Code.UNAVAILABLE
+    (this is FirebaseFirestoreException && code == FirebaseFirestoreException.Code.UNAVAILABLE) ||
+        (this is StorageException && storageFailureOf(this) == StorageFailure.NETWORK)
