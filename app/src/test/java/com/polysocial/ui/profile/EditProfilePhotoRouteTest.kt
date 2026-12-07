@@ -295,7 +295,7 @@ class EditProfilePhotoRouteTest {
   }
 
   @Test
-  fun aFailedRemoval_saysSo_withTryAgain() {
+  fun aFailedRemoval_saysSo_andTryAgainRemovesIt() {
     photos.photos["u1"] = jpeg
     photos.removeFailure = RemoveProfilePhotoResult.UnexpectedError
     show(profile.copy(photoUpdatedAt = Instant.parse("2026-12-07T09:00:00Z")))
@@ -304,7 +304,13 @@ class EditProfilePhotoRouteTest {
 
     compose.onNodeWithText(string(R.string.edit_profile_photo_remove_failed)).assertIsDisplayed()
     compose.onNodeWithText(string(R.string.edit_profile_photo_failed_body)).assertIsDisplayed()
-    compose.onNodeWithTag(EditPhotoTags.TRY_AGAIN).assertIsDisplayed()
+    photos.removeFailure = null
+    compose.onNodeWithTag(EditPhotoTags.TRY_AGAIN).performClick()
+    compose.waitForIdle()
+
+    compose.onNodeWithTag(EditPhotoTags.PROBLEM).assertDoesNotExist()
+    compose.onNodeWithText(string(R.string.edit_profile_photo_add)).assertIsDisplayed()
+    assertNull(photos.photos["u1"])
   }
 
   @Test
