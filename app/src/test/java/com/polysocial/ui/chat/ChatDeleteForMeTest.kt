@@ -36,9 +36,7 @@ class ChatDeleteForMeTest {
       accountDeleted: Boolean = false,
   ) =
       ChatDeleteForMe(
-          "lea~me",
-          firstName,
-          accountDeleted,
+          DeleteForMeChat.OneToOne("lea~me", firstName, accountDeleted),
           Instant.parse("2030-01-02T11:00:00Z"),
           stage,
       )

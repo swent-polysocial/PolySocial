@@ -279,9 +279,11 @@ constructor(
     val otherUid = preview.chat.otherUid
     _deleteForMe.value =
         ChatDeleteForMe(
-            pairId = pairId,
-            firstName = otherUid?.let { profilesById[it]?.firstName() },
-            accountDeleted = otherUid == null,
+            DeleteForMeChat.OneToOne(
+                pairId = pairId,
+                firstName = otherUid?.let { profilesById[it]?.firstName() },
+                accountDeleted = otherUid == null,
+            ),
             upTo =
                 hideChatUpTo(
                     preview.latestMessage,
@@ -314,7 +316,9 @@ constructor(
     viewModelScope.launch {
       val result =
           try {
-            oneToOneChats.hideChat(asked.pairId, asked.upTo)
+            when (val chat = asked.chat) {
+              is DeleteForMeChat.OneToOne -> oneToOneChats.hideChat(chat.pairId, asked.upTo)
+            }
           } catch (cancelled: CancellationException) {
             _deleteForMe.compareAndSet(pending, asked)
             throw cancelled
