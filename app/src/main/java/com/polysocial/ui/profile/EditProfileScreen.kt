@@ -6,7 +6,13 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (Figma review fixes, #451).
 package com.polysocial.ui.profile
 
+import android.Manifest
+import android.content.ActivityNotFoundException
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -20,12 +26,14 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.polysocial.R
 import com.polysocial.model.user.INTERESTS
@@ -37,6 +45,9 @@ import com.polysocial.ui.common.ErrorState
 import com.polysocial.ui.common.FieldLabel
 import com.polysocial.ui.common.LoadingState
 import com.polysocial.ui.common.PrimaryButton
+import com.polysocial.ui.common.ShownPhoto
+import com.polysocial.ui.common.openAppSettings
+import com.polysocial.ui.friend.hasCameraPermission
 import com.polysocial.ui.theme.Bg
 import com.polysocial.ui.theme.Border
 import com.polysocial.ui.theme.Ink
@@ -76,6 +87,7 @@ fun EditProfileRoute(onBack: () -> Unit, viewModel: EditProfileViewModel = hiltV
       back()
     }
   }
+  val photo by viewModel.photo.collectAsStateWithLifecycle()
   EditProfileScreen(
       state,
       onBack,
@@ -86,12 +98,72 @@ fun EditProfileRoute(onBack: () -> Unit, viewModel: EditProfileViewModel = hiltV
       viewModel::save,
       viewModel::bio,
       viewModel::username,
+      photo,
+      rememberPhotoActions(viewModel),
+  )
+}
+
+/**
+ * The photo row's actions (#453): the system photo picker, and the camera app once the camera
+ * permission is granted, asked only when "Take a photo" is tapped. A refused permission says so,
+ * with Open settings as on the QR scanner; back from Settings, the row checks again. Each picked or
+ * taken photo goes to [viewModel], which prepares and uploads it.
+ */
+@Composable
+private fun rememberPhotoActions(viewModel: EditProfileViewModel): EditPhotoActions {
+  val context = LocalContext.current
+  // Where the camera app saves, kept across a configuration change while it is open.
+  var cameraUri by rememberSaveable { mutableStateOf<Uri?>(null) }
+  val gallery =
+      rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) {
+        viewModel.photoPicked(it)
+      }
+  val camera =
+      rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
+        cameraUri?.let { viewModel.photoTaken(it, saved) }
+        cameraUri = null
+      }
+  val takePhoto = {
+    viewModel.cameraTarget()?.let { uri ->
+      cameraUri = uri
+      try {
+        camera.launch(uri)
+      } catch (e: ActivityNotFoundException) {
+        cameraUri = null
+        viewModel.cameraUnavailable()
+      }
+    }
+  }
+  val permission =
+      rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) takePhoto() else viewModel.cameraDenied()
+      }
+  LifecycleResumeEffect(viewModel) {
+    if (context.hasCameraPermission()) viewModel.cameraAllowed()
+    onPauseOrDispose {}
+  }
+  return EditPhotoActions(
+      onGallery = {
+        try {
+          gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        } catch (e: ActivityNotFoundException) {
+          viewModel.galleryUnavailable()
+        }
+      },
+      onCamera = {
+        if (context.hasCameraPermission()) takePhoto()
+        else permission.launch(Manifest.permission.CAMERA)
+      },
+      onRemove = viewModel::removePhoto,
+      onRetry = viewModel::retryPhoto,
+      onOpenSettings = { context.openAppSettings() },
   )
 }
 
 /**
  * Reuses onboarding's fixed-list pickers and optional interest chips, with the optional username
- * below section and year.
+ * below section and year. The optional photo ([EditPhotoRow], #453) comes first: [photo] is the one
+ * shown, and [photoActions] what its row does.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -105,6 +177,8 @@ fun EditProfileScreen(
     onSave: () -> Unit,
     onBio: (String) -> Unit,
     onUsername: (String) -> Unit,
+    photo: ShownPhoto? = null,
+    photoActions: EditPhotoActions = EditPhotoActions(),
 ) {
   val form = state as? EditProfileState.Editing
   val locked = form?.locked == true
@@ -133,6 +207,8 @@ fun EditProfileScreen(
               Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
           ) {
             Spacer(Modifier.height(24.dp))
+            EditPhotoRow(state.original.displayName, state.photo, photo, !locked, photoActions)
+            Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
               Picker(
                   R.string.profile_section,

@@ -2,4 +2,26 @@
 <!-- Contributors: Claude -->
 <resources>
     <string name="profile_photo_description">Profile photo</string>
+    <string name="edit_profile_photo_add">Add photo</string>
+    <string name="edit_profile_photo_change">Change photo</string>
+    <string name="edit_profile_photo_hint">Optional · visible to other students</string>
+    <string name="edit_profile_photo_saving">Saving photo…</string>
+    <string name="edit_profile_photo_removing">Removing photo…</string>
+    <string name="edit_profile_photo_gallery">Choose from gallery</string>
+    <string name="edit_profile_photo_camera">Take a photo</string>
+    <string name="edit_profile_photo_remove">Remove photo</string>
+    <string name="edit_profile_photo_save_failed">Couldn\'t save your photo</string>
+    <string name="edit_profile_photo_remove_failed">Couldn\'t remove your photo</string>
+    <string name="edit_profile_photo_offline">You\'re offline. Connect, then try again.</string>
+    <string name="edit_profile_photo_failed_body">Something went wrong. Try again, or go back.</string>
+    <string name="edit_profile_photo_try_again">Try again</string>
+    <string name="edit_profile_photo_invalid_title">Can\'t use this image</string>
+    <string name="edit_profile_photo_invalid_body">It couldn\'t be read as a photo. Choose another one.</string>
+    <string name="edit_profile_photo_camera_off_title">Camera access is off</string>
+    <string name="edit_profile_photo_camera_off_body">Allow camera access in Settings to take a photo, or choose one from your gallery.</string>
+    <string name="edit_profile_photo_open_settings">Open settings</string>
+    <string name="edit_profile_photo_no_camera_title">Couldn\'t open the camera</string>
+    <string name="edit_profile_photo_no_camera_body">No camera app could take a photo. Choose one from your gallery instead.</string>
+    <string name="edit_profile_photo_no_gallery_title">Couldn\'t open your photos</string>
+    <string name="edit_profile_photo_no_gallery_body">No app could show your photos. Take a photo instead.</string>
 </resources>
