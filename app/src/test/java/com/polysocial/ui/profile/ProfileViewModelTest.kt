@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; reused the session cache test double, #502).
 // Contributors: OpenAI Codex (confirmation, duplicate actions, cancellation and logout failure
 // proof, #109).
 // Contributors: Claude (reset for the next session, #127).
@@ -28,16 +29,13 @@ class ProfileViewModelTest {
   private var gate: CompletableDeferred<Unit>? = null
   private var clears = 0
   private var clearJob: Job? = null
-  private val cache =
-      object : SessionCache {
-        override suspend fun clear(): CacheClearResult {
-          clears++
-          clearJob = currentCoroutineContext().job
-          gate?.await()
-          error?.let { throw it }
-          return result
-        }
-      }
+  private val cache = FakeSessionCache {
+    clears++
+    clearJob = currentCoroutineContext().job
+    gate?.await()
+    error?.let { throw it }
+    result
+  }
   private val reminders = FakeReminderScheduler(Clock.systemUTC())
   private val vm = ProfileViewModel(auth, cache, FakeAssociationRepository(), reminders)
 

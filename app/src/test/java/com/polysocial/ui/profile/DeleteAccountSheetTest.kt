@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; reused the session cache test double, #502).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude (Opus 5.5, Anthropic) drafted the Delete account sheet tests, #207; Mohamed
 // Khellaf (reviewed and revised).
@@ -36,7 +37,7 @@ import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.auth.ReauthResult
 import com.polysocial.model.auth.SignInMethod
 import com.polysocial.model.firebase.CacheClearResult
-import com.polysocial.model.firebase.SessionCache
+import com.polysocial.model.firebase.FakeSessionCache
 import com.polysocial.model.network.snapshotNetworkMonitor
 import com.polysocial.model.privacy.PrivacyContactLauncher
 import com.polysocial.model.reminder.FakeReminderScheduler
@@ -71,12 +72,10 @@ class DeleteAccountSheetTest {
           auth,
           deletion,
           snapshotNetworkMonitor { online },
-          object : SessionCache {
-            override suspend fun clear(): CacheClearResult {
-              clears++
-              cacheGate?.await()
-              return cacheResult
-            }
+          FakeSessionCache {
+            clears++
+            cacheGate?.await()
+            cacheResult
           },
           MemoryVerificationStore(),
           FakeReminderScheduler(java.time.Clock.systemUTC()),

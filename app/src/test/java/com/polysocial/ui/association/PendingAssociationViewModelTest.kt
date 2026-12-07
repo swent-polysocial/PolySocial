@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; reused the session cache test double, #502).
 // Contributors: OpenAI Codex (preserved pending identity tests against the shared controller).
 // Contributors: Claude (wrote these tests, #127; one session after another, after a review,
 // #127).
@@ -11,8 +12,7 @@ import com.polysocial.model.association.AssociationType
 import com.polysocial.model.association.FakeAssociationRepository
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
-import com.polysocial.model.firebase.CacheClearResult
-import com.polysocial.model.firebase.SessionCache
+import com.polysocial.model.firebase.FakeSessionCache
 import com.polysocial.model.reminder.FakeReminderScheduler
 import com.polysocial.ui.profile.OrganizationUiState
 import com.polysocial.ui.profile.ProfileViewModel
@@ -43,9 +43,7 @@ private class PendingAssociationViewModel(
   private val model =
       ProfileViewModel(
           auth,
-          object : SessionCache {
-            override suspend fun clear() = CacheClearResult.Cleared
-          },
+          FakeSessionCache(),
           associations,
           FakeReminderScheduler(java.time.Clock.systemUTC()),
       )

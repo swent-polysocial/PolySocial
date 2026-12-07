@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; reused the session cache test double, #502).
 // Contributors: OpenAI Codex (Organization loading, identity, retry and shared actions, #140).
 // Contributors: Claude Opus 5.5 (passed the new reminder scheduler fake, #123's second PR review).
 package com.polysocial.ui.association
@@ -27,7 +28,7 @@ import com.polysocial.model.association.FakeAssociationRepository
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.firebase.CacheClearResult
-import com.polysocial.model.firebase.SessionCache
+import com.polysocial.model.firebase.FakeSessionCache
 import com.polysocial.model.reminder.FakeReminderScheduler
 import com.polysocial.resources.C
 import com.polysocial.ui.profile.LogoutState
@@ -99,10 +100,7 @@ class OrganizationScreenTest {
     val auth = FakeAuthRepository(AuthUser("club", "club@example.org", true))
     val repository = FakeAssociationRepository(AssociationResult.NetworkError)
     var cacheResult = CacheClearResult.UnexpectedError
-    val cache =
-        object : SessionCache {
-          override suspend fun clear() = cacheResult
-        }
+    val cache = FakeSessionCache { cacheResult }
     val model =
         ProfileViewModel(
             auth,

@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; reused the session cache test double, #502).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; #450 under Lucas Pinto Ricardo's supervision and
 // approval).
@@ -66,6 +67,7 @@ import com.polysocial.model.event.EventModule
 import com.polysocial.model.event.EventRepository
 import com.polysocial.model.event.FakeEventRepository
 import com.polysocial.model.firebase.CacheClearResult
+import com.polysocial.model.firebase.FakeSessionCache
 import com.polysocial.model.firebase.FakeSessionGuard
 import com.polysocial.model.firebase.FakeSessionOwnerStore
 import com.polysocial.model.firebase.FirebaseModule
@@ -182,13 +184,10 @@ class DeleteAccountInjectionTest {
       )
   @BindValue
   @JvmField
-  val cache: SessionCache =
-      object : SessionCache {
-        override suspend fun clear(): CacheClearResult {
-          clears++
-          return CacheClearResult.Cleared
-        }
-      }
+  val cache: SessionCache = FakeSessionCache {
+    clears++
+    CacheClearResult.Cleared
+  }
   @get:Rule(order = 0) val hilt = HiltAndroidRule(this)
   @get:Rule(order = 1) val compose = createAndroidComposeRule<MainActivity>()
 

@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; reused the session cache test double, #502).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; onboarding saved state in tests, #303).
 // Contributors: OpenAI Codex (preserve concurrent profile edits, #449).
 // Contributors: Claude (Fable 5.1, Anthropic) drafted the re-authentication stubs for #206; Mohamed
@@ -107,13 +108,10 @@ class LogoutDeviceTest {
         // App start repairs a missing public profile; this student already has one.
         override suspend fun ensurePublicProfile(uid: String) = EnsurePublicProfileResult.NotNeeded
       }
-  private val cache =
-      object : SessionCache {
-        override suspend fun clear(): CacheClearResult {
-          clears++
-          return CacheClearResult.Cleared
-        }
-      }
+  private val cache = FakeSessionCache {
+    clears++
+    CacheClearResult.Cleared
+  }
 
   private fun launch() {
     val signup = SignUpViewModel(auth, EmptyAssociationSignupStore)

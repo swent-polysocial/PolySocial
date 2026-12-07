@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; reused the session cache test double, #502).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; onboarding saved state in tests, #303).
 // Contributors: OpenAI Codex (inject Google entry state after #107 rebase).
 // Contributors: OpenAI Codex (fake-backed logout navigation and account-switch regression tests,
@@ -74,14 +75,11 @@ class LogoutFlowTest {
   private var clears = 0
   private var result = CacheClearResult.Cleared
   private var gate: CompletableDeferred<Unit>? = null
-  private val cache =
-      object : SessionCache {
-        override suspend fun clear(): CacheClearResult {
-          clears++
-          gate?.await()
-          return result
-        }
-      }
+  private val cache = FakeSessionCache {
+    clears++
+    gate?.await()
+    result
+  }
   private var exits = 0
 
   private val welcome = com.polysocial.ui.auth.WelcomeViewModel(auth)

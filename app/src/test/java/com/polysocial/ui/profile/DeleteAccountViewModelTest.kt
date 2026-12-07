@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; reused the session cache test double, #502).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude (Opus 5.5, Anthropic) drafted the account deletion flow tests, #207; Mohamed
 // Khellaf (reviewed and revised).
@@ -27,7 +28,7 @@ import com.polysocial.model.auth.SignInMethod
 import com.polysocial.model.auth.VerificationStore
 import com.polysocial.model.auth.VerificationTiming
 import com.polysocial.model.firebase.CacheClearResult
-import com.polysocial.model.firebase.SessionCache
+import com.polysocial.model.firebase.FakeSessionCache
 import com.polysocial.model.network.snapshotNetworkMonitor
 import com.polysocial.model.reminder.EventReminder
 import com.polysocial.model.reminder.FakeReminderScheduler
@@ -71,15 +72,12 @@ class DeleteAccountViewModelTest {
   private var cacheResult = CacheClearResult.Cleared
   private var clears = 0
   private var cacheGate: CompletableDeferred<Unit>? = null
-  private val cache =
-      object : SessionCache {
-        override suspend fun clear(): CacheClearResult {
-          clears++
-          events += "cache"
-          cacheGate?.await()
-          return cacheResult
-        }
-      }
+  private val cache = FakeSessionCache {
+    clears++
+    events += "cache"
+    cacheGate?.await()
+    cacheResult
+  }
 
   private val memory = MemoryVerificationStore()
   private val verification: VerificationStore =

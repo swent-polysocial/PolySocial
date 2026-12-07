@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; reused the session cache test double, #502).
 // Contributors: OpenAI Codex (adapted pending tests to the shared session controller).
 // Contributors: Claude (wrote these tests, #127; testing agent: each "not available" entry, the
 // replaced Snackbar, the logout dialog's states, leaving once saved, #127).
@@ -31,7 +32,7 @@ import com.polysocial.model.association.FakeAssociationRepository
 import com.polysocial.model.association.UpdateAssociationResult
 import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.firebase.CacheClearResult
-import com.polysocial.model.firebase.SessionCache
+import com.polysocial.model.firebase.FakeSessionCache
 import com.polysocial.model.reminder.FakeReminderScheduler
 import com.polysocial.resources.C
 import com.polysocial.ui.profile.ProfileTags
@@ -56,13 +57,10 @@ class PendingAssociationAppTest {
   private val associations = FakeAssociationRepository(AssociationResult.Found(testClub))
   private var clears = 0
   private var clearResult = CacheClearResult.Cleared
-  private val cache =
-      object : SessionCache {
-        override suspend fun clear(): CacheClearResult {
-          clears++
-          return clearResult
-        }
-      }
+  private val cache = FakeSessionCache {
+    clears++
+    clearResult
+  }
   private var loggedOut = 0
 
   private fun launch() {
@@ -489,10 +487,7 @@ class PendingAssociationAppTest {
   @Test
   fun whileTheCacheIsCleared_theDialogShowsProgress_withoutCancelOrConfirm() {
     val gate = kotlinx.coroutines.CompletableDeferred<CacheClearResult>()
-    val slowCache =
-        object : SessionCache {
-          override suspend fun clear(): CacheClearResult = gate.await()
-        }
+    val slowCache = FakeSessionCache { gate.await() }
     val logout =
         ProfileViewModel(
             auth,
