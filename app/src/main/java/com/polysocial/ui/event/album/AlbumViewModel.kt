@@ -92,13 +92,15 @@ sealed interface AlbumUiState {
  * The album of the event in the navigation arguments (#426): its `ready` photos as
  * [PhotoRepository.observePhotos] lists them, so a photo someone adds or deletes appears or goes by
  * itself. Photos still uploading are #388's. Each thumbnail is read through [CachedPhotoReader]
- * (this phone's cache first), [PARALLEL_READS] at a time; one that couldn't be read is read again
- * at the next listing while online: when the device is back online, a photo is added or deleted, or
- * on [retry].
+ * (this phone's cache first), [PARALLEL_READS] at a time, and kept while the screen comes back, so
+ * it is read once. One that couldn't be read is read again only while online, when the device comes
+ * back online, the photos listed change, or on [retry], never at each listener event.
  *
  * Like the event detail (#194), a first listing that hasn't come after [LOAD_TIMEOUT_MILLIS] shows
- * [AlbumUiState.Failed], which a later listing still replaces. Each listing from the server tells
- * [PhotoCache.keepOnly] which files to keep, so nothing deleted stays cached.
+ * [AlbumUiState.Failed], which only a listing replaces, never a return to loading. Once a listing
+ * has come, the screen shows it again at once when it comes back or retries. Each listing from the
+ * server tells [PhotoCache.keepOnly] which files to keep, again after a read that finished for a
+ * photo no longer listed, so nothing deleted stays cached.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -122,6 +124,20 @@ constructor(
   private val thumbnails = MutableStateFlow<Map<Pair<String, String>, AlbumThumbnail>>(emptyMap())
   private val reads = Semaphore(PARALLEL_READS)
 
+  // The last values seen, so the screen comes back without loading again (Back from a photo,
+  // the app in the background for more than STOP_TIMEOUT_MILLIS, or Retry).
+  private var lastListing: AlbumPhotos.Photos? = null
+  private var lastHeader: Header? = null
+  private var lastWereThere = false
+
+  /** The last server listing, to prune the cache again after a read it overtook. */
+  private var serverListing: List<Photo>? = null
+
+  /** What the last [readThumbnails] saw, to read a missing thumbnail again only when it changes. */
+  private var lastReady: List<Photo>? = null
+  private var lastOnline = false
+  private var retryMissing = false
+
   val uiState: StateFlow<AlbumUiState> =
       attempts
           .flatMapLatest { album() }
@@ -131,30 +147,38 @@ constructor(
               AlbumUiState.Loading(null),
           )
 
-  /** Retry: reads the album again, and so the thumbnails that couldn't be read while online. */
+  /** Retry: reads the album again, and the thumbnails that couldn't be read while online. */
   fun retry() {
+    retryMissing = true
     attempts.value++
   }
 
-  /** [content], or [AlbumUiState.Failed] when no listing has come in time. */
+  /**
+   * [content], or [AlbumUiState.Failed] when no listing has come in time; after that, only a
+   * listing replaces it, so a late title can't bring back a loading screen without Retry.
+   */
   private fun album(): Flow<AlbumUiState> = channelFlow {
+    var timedOut = false
     val timeout = launch {
       delay(LOAD_TIMEOUT_MILLIS)
+      timedOut = true
       send(AlbumUiState.Failed)
     }
     content().collect { state ->
       if (state !is AlbumUiState.Loading) timeout.cancel()
-      send(state)
+      if (state !is AlbumUiState.Loading || !timedOut) send(state)
     }
   }
 
   private fun content(): Flow<AlbumUiState> =
       combine(
-              photos.observePhotos(eventId).onEach(::keepOnlyListed).onStart<AlbumPhotos?> {
-                emit(null)
-              },
-              header().onStart { emit(null) },
-              wereThere().onStart { emit(false) },
+              photos
+                  .observePhotos(eventId)
+                  .onEach(::keepOnlyListed)
+                  .onEach { if (it is AlbumPhotos.Photos) lastListing = it }
+                  .onStart<AlbumPhotos?> { emit(lastListing) },
+              header().onEach { lastHeader = it }.onStart { emit(lastHeader) },
+              wereThere().onEach { lastWereThere = it }.onStart { emit(lastWereThere) },
               network.observeOnline().distinctUntilChanged(),
               ::Snapshot,
           )
@@ -197,21 +221,31 @@ constructor(
     // Only the server's listing is complete: the cache's may lack photos added meanwhile. A file
     // that couldn't be removed is removed at a later listing, or once its photo expires.
     if (album is AlbumPhotos.Photos && !album.fromCache) {
+      serverListing = album.photos
       cache.keepOnly(eventId, album.photos, clock.instant())
     }
   }
 
-  /** Starts reading each listed thumbnail not read yet, and those missing once back online. */
+  /**
+   * Starts reading each listed thumbnail not read yet, and, while online, those missing when the
+   * device came back online, the photos listed changed, or after [retry]. Only a listing prunes the
+   * thumbnails: before it, or when it fails, the ones read are kept.
+   */
   private fun readThumbnails(snapshot: Snapshot) {
+    if (snapshot.album !is AlbumPhotos.Photos) return
     val listed = snapshot.ready
     val keys = listed.map(::keyOf).toSet()
+    val rereadMissing = snapshot.online && (retryMissing || !lastOnline || listed != lastReady)
+    retryMissing = false
+    lastOnline = snapshot.online
+    lastReady = listed
     val toRead = mutableListOf<Photo>()
     thumbnails.update { current ->
       toRead.clear()
       val kept = current.filterKeys { it in keys }.toMutableMap()
       for (photo in listed) {
         val thumbnail = kept[keyOf(photo)]
-        if (thumbnail == null || (thumbnail is AlbumThumbnail.Missing && snapshot.online)) {
+        if (thumbnail == null || (thumbnail is AlbumThumbnail.Missing && rereadMissing)) {
           kept[keyOf(photo)] = AlbumThumbnail.Loading
           toRead += photo
         }
@@ -226,8 +260,14 @@ constructor(
     val thumbnail =
         if (result is PhotoBytesResult.Bytes) AlbumThumbnail.Shown(result.bytes)
         else AlbumThumbnail.Missing
-    // A photo gone from the album meanwhile is dropped again at the next listing.
-    thumbnails.update { it + (keyOf(photo) to thumbnail) }
+    var stillListed = false
+    thumbnails.update {
+      stillListed = keyOf(photo) in it
+      if (stillListed) it + (keyOf(photo) to thumbnail) else it
+    }
+    // Deleted while it was read: the listing that removed it may have pruned the cache before this
+    // read stored its thumbnail, so prune it again.
+    if (!stillListed) serverListing?.let { cache.keepOnly(eventId, it, clock.instant()) }
   }
 
   private fun stateOf(
