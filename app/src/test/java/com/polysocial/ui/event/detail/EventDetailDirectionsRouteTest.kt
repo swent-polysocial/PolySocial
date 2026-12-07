@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude (Sonnet 5.5, Anthropic) (wrote these tests of the Directions button through
 // EventDetailRoute, #391, following EventDetailRouteTest).
 package com.polysocial.ui.event.detail
@@ -19,7 +20,7 @@ import com.polysocial.model.directions.FakeDirectionsLauncher
 import com.polysocial.model.event.FakeEventRepository
 import com.polysocial.model.event.validEvent
 import com.polysocial.model.group.FakeGroupRepository
-import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import com.polysocial.model.registration.FakeRegistrationRepository
 import com.polysocial.model.reminder.FakeReminderScheduler
 import com.polysocial.model.user.FakePublicProfileRepository
@@ -54,9 +55,7 @@ class EventDetailDirectionsRouteTest {
         EventDetailViewModel(
             SavedStateHandle(mapOf("eventId" to "event-1")),
             events,
-            object : NetworkMonitor {
-              override fun isOnline() = true
-            },
+            snapshotNetworkMonitor { true },
             FakeAuthRepository(AuthUser("student", "student@example.com", true)),
             clock,
             FakeAssociationNames(),

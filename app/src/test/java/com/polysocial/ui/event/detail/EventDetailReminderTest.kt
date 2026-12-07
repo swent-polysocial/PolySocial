@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude Opus 5.5 (wrote these tests of the "Remind me" toggle, second PR of #123).
 // Contributors: Claude Opus 5.5 (tests for a failed cancellation and a stale initial read racing
 // a user action, #123's second PR review).
@@ -15,7 +16,7 @@ import com.polysocial.model.event.Event
 import com.polysocial.model.event.FakeEventRepository
 import com.polysocial.model.event.validEvent
 import com.polysocial.model.group.FakeGroupRepository
-import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import com.polysocial.model.registration.FakeRegistrationRepository
 import com.polysocial.model.reminder.EventReminder
 import com.polysocial.model.reminder.FakeReminderScheduler
@@ -53,10 +54,7 @@ class EventDetailReminderTest {
         seedRegistration(EVENT_ID, STUDENT)
       }
   private val auth = FakeAuthRepository(AuthUser(STUDENT, "student@example.com", true))
-  private val network =
-      object : NetworkMonitor {
-        override fun isOnline() = true
-      }
+  private val network = snapshotNetworkMonitor { true }
   private val reminders = FakeReminderScheduler(clock)
 
   private val event =

@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude (Opus 5.5, Anthropic) (the album repository's unit tests, #424);
 // Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.photo
@@ -39,7 +40,7 @@ import com.polysocial.model.checkin.checkInWindow
 import com.polysocial.model.event.EVENTS_COLLECTION
 import com.polysocial.model.event.toFirestoreMap
 import com.polysocial.model.event.validEvent
-import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -142,10 +143,7 @@ class FirestorePhotoRepositoryTest {
 
   private val auth = FakeAuthRepository(AuthUser("u1", "u1@epfl.ch", true))
   private var online = true
-  private val network =
-      object : NetworkMonitor {
-        override fun isOnline() = online
-      }
+  private val network = snapshotNetworkMonitor { online }
   private val clock = Clock.fixed(now, ZoneOffset.UTC)
 
   private val repository = FirestorePhotoRepository({ db }, { storage }, auth, network, clock)

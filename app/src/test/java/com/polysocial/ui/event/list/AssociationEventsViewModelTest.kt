@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude (wrote these tests, #132; keeping the split current, #132 review).
 package com.polysocial.ui.event.list
 
@@ -5,7 +6,7 @@ import com.polysocial.model.event.FakeEventRepository
 import com.polysocial.model.event.TEST_NOW
 import com.polysocial.model.event.validEvent
 import com.polysocial.model.event.withCreator
-import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import com.polysocial.utils.MainDispatcherRule
 import java.time.Clock
 import java.time.Duration
@@ -36,10 +37,7 @@ class AssociationEventsViewModelTest {
         override fun withZone(zone: ZoneId) = throw UnsupportedOperationException()
       }
   private var online = true
-  private val network =
-      object : NetworkMonitor {
-        override fun isOnline() = online
-      }
+  private val network = snapshotNetworkMonitor { online }
 
   private fun own(id: String, startsIn: Duration) =
       validEvent(startTime = TEST_NOW.plus(startsIn))

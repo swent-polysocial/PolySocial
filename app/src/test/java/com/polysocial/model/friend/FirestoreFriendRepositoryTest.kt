@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude Opus 5.5 (wrote these tests, #357; a request changed between the read and
 // the commit, from Lucas Pinto Ricardo's review); Konstantinos Perdikeas (directed, reviewed and
 // owns them).
@@ -23,7 +24,7 @@ import com.google.firebase.firestore.Transaction
 import com.google.firebase.firestore.TransactionOptions
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
-import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -56,10 +57,7 @@ class FirestoreFriendRepositoryTest {
 
   private val auth = FakeAuthRepository(AuthUser("alice", "alice@epfl.ch", true))
   private var online = true
-  private val network =
-      object : NetworkMonitor {
-        override fun isOnline() = online
-      }
+  private val network = snapshotNetworkMonitor { online }
 
   private val repository = FirestoreFriendRepository(db, auth, network)
 

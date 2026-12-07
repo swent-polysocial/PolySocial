@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude Opus 5.5 (medium) (wrote these tests, #204).
 // Contributors: Claude (Opus 5.5, Anthropic) tested private events in My events (split, count,
 // partial failures, Retry, loading and timeout), #320.
@@ -10,7 +11,7 @@ import com.polysocial.model.event.FakeEventRepository
 import com.polysocial.model.event.PrivateEventsResult
 import com.polysocial.model.event.TEST_NOW
 import com.polysocial.model.event.validEvent
-import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import com.polysocial.model.registration.CancelRegistrationResult
 import com.polysocial.model.registration.ChosenEventsRepository
 import com.polysocial.model.registration.FakeRegistrationRepository
@@ -80,10 +81,7 @@ class MyEventsViewModelTest {
         override fun withZone(zone: ZoneId) = throw UnsupportedOperationException()
       }
   private var online = true
-  private val network =
-      object : NetworkMonitor {
-        override fun isOnline() = online
-      }
+  private val network = snapshotNetworkMonitor { online }
 
   private fun event(id: String, startsIn: Duration) =
       validEvent(title = "Event $id", startTime = TEST_NOW.plus(startsIn)).copy(id = id)

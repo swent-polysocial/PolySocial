@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude (Opus 5.5, Anthropic) wrote these tests of the Find a group screen, #233,
 // and the refusal, place, starting and initials cases after review; the friend reason, #497.
 package com.polysocial.ui.group
@@ -30,7 +31,7 @@ import com.polysocial.model.event.validEvent
 import com.polysocial.model.friend.FakeFriendRepository
 import com.polysocial.model.group.FakeGroupRepository
 import com.polysocial.model.group.GroupWriteResult
-import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.network.snapshotNetworkMonitor
 import com.polysocial.model.user.FakePublicProfileRepository
 import com.polysocial.model.user.PublicProfile
 import com.polysocial.ui.event.detail.EventDetailViewModel
@@ -87,9 +88,7 @@ class FindGroupScreenTest {
             profiles,
             FakeFriendRepository(currentUid = ME),
             FakeAuthRepository(AuthUser(ME, "fictional.student@epfl.ch", true)),
-            object : NetworkMonitor {
-              override fun isOnline() = online
-            },
+            snapshotNetworkMonitor { online },
             Clock.fixed(Instant.parse("2026-10-01T10:00:00Z"), ZoneId.of("Europe/Zurich")),
         )
     rule.setContent {
