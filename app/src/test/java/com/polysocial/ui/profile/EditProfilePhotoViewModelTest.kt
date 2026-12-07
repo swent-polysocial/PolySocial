@@ -14,6 +14,7 @@ import com.polysocial.model.user.FakeUsernameRepository
 import com.polysocial.model.user.PROFILE_PHOTO_MAX_BYTES
 import com.polysocial.model.user.PrepareProfilePhotoResult
 import com.polysocial.model.user.ProfilePhotoPreparer
+import com.polysocial.model.user.ProfilePhotoRepository
 import com.polysocial.model.user.ProfilePhotoResult
 import com.polysocial.model.user.ProfileResult
 import com.polysocial.model.user.RemoveProfilePhotoResult
@@ -52,12 +53,13 @@ class EditProfilePhotoViewModelTest {
   private fun viewModel(
       stored: UserProfile = profile,
       prepare: ProfilePhotoPreparer = preparer,
+      repository: ProfilePhotoRepository = photos,
   ): EditProfileViewModel =
       EditProfileViewModel(
               auth,
               FakeUserProfileRepository(ProfileResult.Found(stored)),
               FakeUsernameRepository("u1"),
-              photos,
+              repository,
               prepare,
               camera,
           )
@@ -471,5 +473,66 @@ class EditProfilePhotoViewModelTest {
     assertEquals(1, camera.deletes)
     assertEquals(emptyList<ByteArray>(), photos.setPhotos)
     assertNull(vm.photoState().busy)
+  }
+
+  @Test
+  fun anotherAccount_neverRemovesThePhoto() {
+    photos.photos["u1"] = jpeg
+    val vm = viewModel(withPhoto)
+    auth.user = AuthUser("u2", "b@epfl.ch", isEmailVerified = true)
+    photos.currentUid = "u2"
+    photos.photos["u2"] = byteArrayOf(8)
+
+    vm.removePhoto()
+    settle()
+
+    assertEquals(Problem.FAILED, vm.photoState().problem)
+    assertArrayEquals(byteArrayOf(8), photos.photos["u2"])
+    assertTrue(vm.photoState().hasPhoto)
+  }
+
+  @Test
+  fun whileTheFormSaves_thePhotoIsNeitherRemovedNorTriedAgain() {
+    photos.photos["u1"] = jpeg
+    photos.removeFailure = RemoveProfilePhotoResult.NetworkError
+    val vm = viewModel(withPhoto)
+    vm.removePhoto()
+    settle()
+    assertEquals(Retry.Remove, vm.photoState().retry)
+    photos.removeFailure = null
+
+    vm.section("EL")
+    vm.save()
+    vm.retryPhoto()
+    vm.removePhoto()
+    assertNull(vm.photoState().busy)
+    settle()
+
+    assertTrue(vm.form().saved)
+    assertArrayEquals(jpeg, photos.photos["u1"])
+  }
+
+  @Test
+  fun anExceptionWhileRemoving_offersTryAgain_whichRemovesIt() {
+    photos.photos["u1"] = jpeg
+    var broken = true
+    val throwing =
+        object : ProfilePhotoRepository by photos {
+          override suspend fun removePhoto(): RemoveProfilePhotoResult =
+              if (broken) throw IllegalStateException("storage") else photos.removePhoto()
+        }
+    val vm = viewModel(withPhoto, repository = throwing)
+
+    vm.removePhoto()
+    settle()
+    assertEquals(Problem.FAILED, vm.photoState().problem)
+    assertNull(vm.photoState().busy)
+
+    broken = false
+    vm.retryPhoto()
+    settle()
+
+    assertEquals(EditPhotoState(hasPhoto = false), vm.photoState())
+    assertNull(photos.photos["u1"])
   }
 }
