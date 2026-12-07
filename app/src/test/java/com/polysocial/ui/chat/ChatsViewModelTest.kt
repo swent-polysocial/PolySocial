@@ -697,9 +697,7 @@ class ChatsViewModelTest {
 
     assertEquals(
         ChatDeleteForMe(
-            leaChat,
-            firstName = "Léa",
-            accountDeleted = false,
+            DeleteForMeChat.OneToOne(leaChat, firstName = "Léa", accountDeleted = false),
             upTo = NOON,
             stage = ChatDeleteForMe.Stage.CONFIRMING,
         ),
@@ -815,9 +813,7 @@ class ChatsViewModelTest {
     viewModel.askDeleteForMe(tomChat)
     assertEquals(
         ChatDeleteForMe(
-            tomChat,
-            firstName = null,
-            accountDeleted = true,
+            DeleteForMeChat.OneToOne(tomChat, firstName = null, accountDeleted = true),
             upTo = NOON.minusSeconds(60),
             stage = ChatDeleteForMe.Stage.CONFIRMING,
         ),
@@ -922,7 +918,10 @@ class ChatsViewModelTest {
     runPending()
 
     assertEquals(ChatDeleteForMe.Stage.DELETING, viewModel.deleteForMeState.value?.stage)
-    assertEquals(leaChat, viewModel.deleteForMeState.value?.pairId)
+    assertEquals(
+        leaChat,
+        (viewModel.deleteForMeState.value?.chat as? DeleteForMeChat.OneToOne)?.pairId,
+    )
     assertEquals(1, calls)
 
     answer.complete(HideChatResult.NetworkError)
