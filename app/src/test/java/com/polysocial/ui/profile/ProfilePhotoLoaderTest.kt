@@ -128,6 +128,32 @@ class ProfilePhotoLoaderTest {
   }
 
   @Test
+  fun aNewVersionWhoseFileIsGone_showsTheInitials_notTheOlderPhoto() = runTest {
+    val loader = loader()
+    loader.show(lea)
+    runCurrent()
+
+    photos.photos.remove("lea")
+    loader.show(lea.copy(photoUpdatedAt = second))
+    runCurrent()
+
+    assertNull(loader.photo.value)
+  }
+
+  @Test
+  fun aNewVersionThatFailsToRead_showsTheInitials_notTheOlderPhoto() = runTest {
+    val loader = loader()
+    loader.show(lea)
+    runCurrent()
+
+    photos.readFailure = ProfilePhotoResult.NetworkError
+    loader.show(lea.copy(photoUpdatedAt = second))
+    runCurrent()
+
+    assertNull(loader.photo.value)
+  }
+
+  @Test
   fun aRemovedPhoto_showsTheInitialsAtOnce() = runTest {
     val loader = loader()
     loader.show(lea)

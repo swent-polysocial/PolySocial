@@ -3,6 +3,9 @@ package com.polysocial.ui.common
 
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
@@ -28,13 +31,22 @@ import org.robolectric.annotation.GraphicsMode
 class StudentAvatarTest {
   @get:Rule val compose = createComposeRule()
 
+  /** The photo the avatar is given; a test changes it once the avatar is shown. */
+  private var shown by mutableStateOf<ShownPhoto?>(null)
+
   private fun show(photo: ShownPhoto?) {
+    shown = photo
     compose.setContent {
       PolySocialTheme {
-        StudentAvatar(photo, Modifier.size(60.dp)) { Text("LM", Modifier.testTag(INITIALS)) }
+        StudentAvatar(shown, Modifier.size(60.dp)) { Text("LM", Modifier.testTag(INITIALS)) }
       }
     }
   }
+
+  private fun waitForThePhoto() =
+      compose.waitUntil(5_000) {
+        compose.onAllNodes(hasTestTag(C.Tag.profile_photo)).fetchSemanticsNodes().isNotEmpty()
+      }
 
   @Test
   fun withoutAPhoto_showsTheInitials() {
@@ -48,11 +60,20 @@ class StudentAvatarTest {
   fun aPhoto_replacesTheInitialsOnceDecoded() {
     show(ShownPhoto(twoColorJpeg(8, 8)))
 
-    compose.waitUntil(5_000) {
-      compose.onAllNodes(hasTestTag(C.Tag.profile_photo)).fetchSemanticsNodes().isNotEmpty()
-    }
+    waitForThePhoto()
     compose.onNodeWithTag(C.Tag.profile_photo).assertIsDisplayed()
     compose.onNodeWithTag(INITIALS).assertDoesNotExist()
+  }
+
+  @Test
+  fun aPhotoTakenAway_bringsBackTheInitials() {
+    show(ShownPhoto(twoColorJpeg(8, 8)))
+    waitForThePhoto()
+
+    shown = null
+
+    compose.onNodeWithTag(INITIALS).assertIsDisplayed()
+    compose.onNodeWithTag(C.Tag.profile_photo).assertDoesNotExist()
   }
 
   @Test
