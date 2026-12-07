@@ -86,10 +86,11 @@ class FakeEventRepository(
 
   /**
    * The signed-in student's section, which decides the events restricted to sections that
-   * [getUpcomingPublicEvents] and [getEvent] show them (#369). Null, the default, is a student whose
-   * section can't be read: only the events open to every section. An organizer reads their event
-   * whatever their section, like the Security Rules. Changing it makes [getUpcomingPublicEvents]
-   * emit again, like the repository following the student's section live (#552).
+   * [getUpcomingPublicEvents] and [getEvent] show them (#369). Null, the default, is a student
+   * whose section can't be read: only the events open to every section. An organizer reads their
+   * event whatever their section, like the Security Rules. Changing it makes
+   * [getUpcomingPublicEvents] emit again, like the repository following the student's section live
+   * (#552).
    */
   var viewerSection: String? = null
     set(value) {
@@ -216,9 +217,7 @@ class FakeEventRepository(
     if (uid == null || ownEventsFailure) return flowOf(OwnEventsResult.Error)
     return changes.map {
       OwnEventsResult.Events(
-          events
-              .filter { it.createdBy == uid && it.isAssociationEvent }
-              .sortedBy { it.startTime },
+          events.filter { it.createdBy == uid && it.isAssociationEvent }.sortedBy { it.startTime },
           readFromCache,
       )
     }
@@ -268,5 +267,4 @@ class FakeEventRepository(
       allowedSections.isEmpty() ||
           (viewerSection != null && viewerSection in allowedSections) ||
           (currentUid != null && currentUid in organizerIds)
-
 }

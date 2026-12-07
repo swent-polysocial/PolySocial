@@ -57,8 +57,8 @@ class FakePublicProfileRepository(
 
   private fun read(uid: String): PublicProfileResult =
       when (failure) {
-      Failure.Offline -> PublicProfileResult.NetworkError
-      Failure.Unexpected -> PublicProfileResult.UnexpectedError
+        Failure.Offline -> PublicProfileResult.NetworkError
+        Failure.Unexpected -> PublicProfileResult.UnexpectedError
         null -> profiles[uid]?.let { PublicProfileResult.Found(it) } ?: PublicProfileResult.NotFound
       }
 

@@ -25,21 +25,19 @@ import kotlinx.coroutines.flow.map
  * check the time against the server's. Each student's markers are their own, as the rules let them
  * read only theirs.
  *
- * Like the Security Rules, only a group's members (see [setMembers] and [membersOf]) read, send
- * and unsend their own messages: anyone else's [observeMessages] ends with
+ * Like the Security Rules, only a group's members (see [setMembers] and [membersOf]) read, send and
+ * unsend their own messages: anyone else's [observeMessages] ends with
  * [MessagesResult.UnexpectedError], and their [sendMessage] and [unsendMessage] return an
- * `UnexpectedError`. [observeMessages] reads
- * [currentUid], [readFailure] and the members when its collection starts, as the real listener
- * reads the user and is checked by the rules then, and keeps emitting for that user: changing
- * [currentUid] later doesn't affect a running collection, so a ViewModel test can't simulate an
- * account change with it. [observeLatestMessage] follows the same checks and emits the last of
- * those messages, with its own results.
+ * `UnexpectedError`. [observeMessages] reads [currentUid], [readFailure] and the members when its
+ * collection starts, as the real listener reads the user and is checked by the rules then, and
+ * keeps emitting for that user: changing [currentUid] later doesn't affect a running collection, so
+ * a ViewModel test can't simulate an account change with it. [observeLatestMessage] follows the
+ * same checks and emits the last of those messages, with its own results.
  *
- * The messages are kept in a [FakeMessageStore], which sets their order, IDs and server times.
- * Each fake has its own store, whose server times start at the same instant, so a test of a list
- * merging group and one-to-one chats newest first seeds their messages with explicit times
- * ([seedMessage]) rather than sending them.
- * [observeMessages] emits only when its own group changes.
+ * The messages are kept in a [FakeMessageStore], which sets their order, IDs and server times. Each
+ * fake has its own store, whose server times start at the same instant, so a test of a list merging
+ * group and one-to-one chats newest first seeds their messages with explicit times ([seedMessage])
+ * rather than sending them. [observeMessages] emits only when its own group changes.
  *
  * @property currentUid the signed-in student, or null when nobody is signed in.
  */
@@ -53,7 +51,9 @@ class FakeMessageRepository(var currentUid: String? = "test-student") : MessageR
   /** When set, unsending returns this result instead of writing, like a failed transaction. */
   var unsendFailure: UnsendMessageResult? = null
 
-  /** When set, the observe flows emit Loading, then this failure and end, like a failed listener. */
+  /**
+   * When set, the observe flows emit Loading, then this failure and end, like a failed listener.
+   */
   var readFailure: ReadFailure? = null
 
   /** The `fromCache` flag the observe flows report, to simulate reading from the offline cache. */

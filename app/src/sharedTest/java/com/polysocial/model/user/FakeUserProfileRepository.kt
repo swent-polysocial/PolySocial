@@ -59,7 +59,10 @@ class FakeUserProfileRepository(
     return createProfileResult
   }
 
-  override suspend fun updateProfile(profile: UserProfile, original: UserProfile?): UpdateProfileResult {
+  override suspend fun updateProfile(
+      profile: UserProfile,
+      original: UserProfile?,
+  ): UpdateProfileResult {
     updatedProfiles += profile
     updateOriginals += original
     return updateProfileResult

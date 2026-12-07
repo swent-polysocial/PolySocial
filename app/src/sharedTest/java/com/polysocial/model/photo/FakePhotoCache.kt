@@ -8,8 +8,8 @@ import java.time.Instant
 /**
  * In-memory [PhotoCache] for tests, following its contract: [keepOnly] also removes every event's
  * expired photos, and each [clear], even a failed one, starts a new [session] whose older stores
- * cache nothing. [failWrites] makes [store] return false, and [failClear] makes [clear] throw,
- * like a full or broken disk.
+ * cache nothing. [failWrites] makes [store] return false, and [failClear] makes [clear] throw, like
+ * a full or broken disk.
  */
 class FakePhotoCache : PhotoCache {
   /** The cached files and their photo's expiry, by photo, upload and file. */

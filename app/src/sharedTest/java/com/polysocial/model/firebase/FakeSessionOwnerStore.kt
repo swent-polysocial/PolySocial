@@ -2,7 +2,9 @@
 // and revised).
 package com.polysocial.model.firebase
 
-/** In-memory [SessionOwnerStore] for tests, starting with [uid] stored (`null`: a fresh install). */
+/**
+ * In-memory [SessionOwnerStore] for tests, starting with [uid] stored (`null`: a fresh install).
+ */
 class FakeSessionOwnerStore(var uid: String? = null) : SessionOwnerStore {
   /** When set, [read] and [write] throw it, like storage that can't be read or written. */
   var failure: RuntimeException? = null

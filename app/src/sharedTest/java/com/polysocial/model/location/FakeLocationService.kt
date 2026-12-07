@@ -1,4 +1,5 @@
-// Contributors: OpenAI Codex (GPT-6.2 Sol, high; #469 under Lucas Pinto Ricardo’s supervision and approval).
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; #469 under Lucas Pinto Ricardo’s supervision and
+// approval).
 // Contributors: OpenAI Codex (rationale-aware results and review regressions, #278).
 // Contributors: OpenAI Codex (deterministic location fake for #51 tests).
 // Contributors: OpenAI Codex (completed denial history for #278).
@@ -43,6 +44,7 @@ class FakeLocationService(
     requestCount++
     return result
   }
+
   override suspend fun currentPreciseLocation(): PreciseLocationResult {
     preciseRequestCount++
     return preciseResult

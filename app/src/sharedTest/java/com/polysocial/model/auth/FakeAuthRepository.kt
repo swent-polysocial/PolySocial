@@ -4,7 +4,8 @@
 // added the logIn gate); OpenAI Codex (GPT-6.1 Sol, medium; extended the existing fake to
 // the sign-up contract with submission controls and added verification controls for #31);
 // OpenAI Codex (account-neutral recovery fake for #164).
-// Contributors: Claude (Fable 5.1, Anthropic) drafted the re-authentication controls for #206; Mohamed Khellaf (reviewed and revised).
+// Contributors: Claude (Fable 5.1, Anthropic) drafted the re-authentication controls for #206;
+// Mohamed Khellaf (reviewed and revised).
 package com.polysocial.model.auth
 
 import android.content.Context
@@ -49,7 +50,12 @@ class FakeAuthRepository(var user: AuthUser? = null) : AuthRepository {
   var lastSignUpPassword: String? = null
     private set
 
-  override suspend fun signUp(fullName: String, email: String, password: String, accountType: AccountType): SignUpResult {
+  override suspend fun signUp(
+      fullName: String,
+      email: String,
+      password: String,
+      accountType: AccountType,
+  ): SignUpResult {
     signUpCalls++
     lastSignUpAccountType = accountType
     lastSignUpFullName = fullName
