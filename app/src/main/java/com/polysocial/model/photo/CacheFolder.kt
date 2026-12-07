@@ -1,0 +1,86 @@
+// Contributors: Claude
+package com.polysocial.model.photo
+
+import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * A folder of the app's cache, [root], whose files belong to the signed-in account's session:
+ * shared by the album's photos ([FilePhotoCache], #424) and the profile photos (#453). Files are
+ * written whole (to a temporary file first, so a file is never read half-written, and a failed
+ * write deletes it), read back, and all deleted by [clear] with the session's Firestore cache.
+ * [store] and [clear] take turns, so a store of an old session can't recreate the folder after
+ * [clear] deleted it. Android may also delete the cache folder when storage runs low.
+ *
+ * @param writeFile writes a temporary file; a test makes it fail halfway.
+ */
+internal class CacheFolder(
+    val root: File,
+    private val writeFile: (File, ByteArray) -> Unit = File::writeBytes,
+) {
+  /** Guards [current] and orders [store] and [clear]. */
+  private val lock = Any()
+  private var current = 0L
+
+  /**
+   * The current session: each [clear] starts a new one, even when it fails, so a download the old
+   * account started can't put its file back once the cleanup has begun (#581 review).
+   */
+  val session: Long
+    get() = synchronized(lock) { current }
+
+  /** The folder of [key] under [root], named by its SHA-256, so any key makes a valid name. */
+  fun folderOf(key: String): File = File(root, sha256(key))
+
+  /** The bytes of [file], or null when it isn't cached or can't be read. */
+  suspend fun read(file: File): ByteArray? =
+      withContext(Dispatchers.IO) {
+        try {
+          file.takeIf { it.isFile }?.readBytes()
+        } catch (e: IOException) {
+          null
+        }
+      }
+
+  /**
+   * Writes [bytes] to [file], a file in one of [root]'s folders, read in [session]; false when it
+   * couldn't be written or [clear] ran since [session] began.
+   */
+  suspend fun store(file: File, bytes: ByteArray, session: Long): Boolean =
+      withContext(Dispatchers.IO) {
+        synchronized(lock) { session == current && write(file, bytes) }
+      }
+
+  private fun write(file: File, bytes: ByteArray): Boolean {
+    val folder = file.parentFile ?: return false
+    var temporary: File? = null
+    return try {
+      if (!folder.isDirectory && !folder.mkdirs()) return false
+      // Assigned before writing, so a write that fails halfway still deletes the partial file.
+      temporary = File.createTempFile("photo", ".tmp", folder)
+      writeFile(temporary, bytes)
+      temporary.renameTo(file)
+    } catch (e: IOException) {
+      false
+    } finally {
+      temporary?.takeIf { it.exists() }?.delete()
+    }
+  }
+
+  /** Deletes every file and starts a new [session]. Throws an [IOException] when it can't. */
+  suspend fun clear() =
+      withContext(Dispatchers.IO) {
+        synchronized(lock) {
+          current++
+          if (!root.deleteRecursively()) throw IOException("Could not clear ${root.name}")
+        }
+      }
+
+  private fun sha256(value: String): String =
+      MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") {
+        "%02x".format(it)
+      }
+}

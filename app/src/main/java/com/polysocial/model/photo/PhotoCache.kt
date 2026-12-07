@@ -6,7 +6,6 @@ import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.IOException
-import java.security.MessageDigest
 import java.time.Clock
 import java.time.Instant
 import javax.inject.Inject
@@ -60,67 +59,38 @@ interface PhotoCache {
 /**
  * [PhotoCache] in the app's cache folder, `album_photos/<event>/<photo>.<upload
  * ID>.<expiry>.<file>`, where `<event>` is the event ID's SHA-256 (any ID makes a valid folder
- * name) and `<expiry>` the photo's expiry in epoch seconds. Writes go to a temporary file first, so
- * a file is never read half-written, and a failed write deletes it. [store] and [clear] take turns,
- * so a store of an old session can't recreate the folder after [clear] deleted it. Android may also
- * delete the cache folder when storage runs low.
+ * name) and `<expiry>` the photo's expiry in epoch seconds. Its files are written, read, cleared
+ * and tied to the session by a [CacheFolder], shared with the profile photos (#453).
  *
  * @param writeFile writes a temporary file; a test makes it fail halfway.
  */
 @Singleton
 class FilePhotoCache(
     private val root: File,
-    private val writeFile: (File, ByteArray) -> Unit = File::writeBytes,
+    writeFile: (File, ByteArray) -> Unit = File::writeBytes,
 ) : PhotoCache {
   @Inject constructor(@ApplicationContext context: Context) : this(File(context.cacheDir, FOLDER))
 
-  /** Guards [current] and orders [store] and [clear]. */
-  private val lock = Any()
-  private var current = 0L
+  private val files = CacheFolder(root, writeFile)
 
   override val session: Long
-    get() = synchronized(lock) { current }
+    get() = files.session
 
   override suspend fun read(photo: Photo, file: PhotoFile): ByteArray? =
-      withContext(Dispatchers.IO) {
-        try {
-          fileOf(photo, file).takeIf { it.isFile }?.readBytes()
-        } catch (e: IOException) {
-          null
-        }
-      }
+      files.read(fileOf(photo, file))
 
   override suspend fun store(
       photo: Photo,
       file: PhotoFile,
       bytes: ByteArray,
       session: Long,
-  ): Boolean =
-      withContext(Dispatchers.IO) {
-        synchronized(lock) { session == current && write(photo, file, bytes) }
-      }
-
-  private fun write(photo: Photo, file: PhotoFile, bytes: ByteArray): Boolean {
-    val folder = folderOf(photo.eventId)
-    var temporary: File? = null
-    return try {
-      if (!folder.isDirectory && !folder.mkdirs()) return false
-      // Assigned before writing, so a write that fails halfway still deletes the partial file.
-      temporary = File.createTempFile("photo", ".tmp", folder)
-      writeFile(temporary, bytes)
-      temporary.renameTo(fileOf(photo, file))
-    } catch (e: IOException) {
-      false
-    } finally {
-      temporary?.takeIf { it.exists() }?.delete()
-    }
-  }
+  ): Boolean = files.store(fileOf(photo, file), bytes, session)
 
   override suspend fun keepOnly(eventId: String, photos: Collection<Photo>, now: Instant): Boolean =
       withContext(Dispatchers.IO) {
         val kept =
             photos.flatMap { photo -> PhotoFile.entries.map { fileOf(photo, it).name } }.toSet()
-        val listed = folderOf(eventId).listFiles().orEmpty().filter { it.name !in kept }
+        val listed = files.folderOf(eventId).listFiles().orEmpty().filter { it.name !in kept }
         val expired =
             root
                 .listFiles()
@@ -130,29 +100,16 @@ class FilePhotoCache(
         (listed + expired).distinct().map { it.delete() || !it.exists() }.all { it }
       }
 
-  override suspend fun clear() =
-      withContext(Dispatchers.IO) {
-        synchronized(lock) {
-          current++
-          if (!root.deleteRecursively()) throw IOException("Could not clear the photo cache")
-        }
-      }
-
-  private fun folderOf(eventId: String) = File(root, sha256(eventId))
+  override suspend fun clear() = files.clear()
 
   private fun fileOf(photo: Photo, file: PhotoFile) =
       File(
-          folderOf(photo.eventId),
+          files.folderOf(photo.eventId),
           "${photo.id}.${photo.uploadId}.${photo.expiresAt.epochSecond}.${file.name.lowercase()}",
       )
 
   /** The expiry in a cached file's name, or null for any other file. */
   private fun expiryOf(file: File): Long? = file.name.split('.').getOrNull(2)?.toLongOrNull()
-
-  private fun sha256(value: String): String =
-      MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") {
-        "%02x".format(it)
-      }
 
   private companion object {
     const val FOLDER = "album_photos"
