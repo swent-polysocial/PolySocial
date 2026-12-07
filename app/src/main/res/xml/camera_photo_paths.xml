@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Contributors: Claude -->
+<!-- The only folder the camera's FileProvider shares: where the camera app writes a new profile
+     photo (#453), deleted once it is prepared. -->
+<paths>
+    <cache-path name="camera" path="camera/" />
+</paths>
