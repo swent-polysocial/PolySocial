@@ -31,7 +31,7 @@ const {
   deleteAccountHandler,
   profilePhotoPath,
 } = require("./deleteAccountHandler");
-const { setBackgroundTriggers, waitFor } = require("./testing/triggerEmulator");
+const { BUCKET, setBackgroundTriggers, waitFor } = require("./testing/triggerEmulator");
 
 // A "demo-" project never reaches a real Firebase project.
 const PROJECT_ID = "demo-polysocial";
@@ -39,8 +39,6 @@ const PROJECT_ID = "demo-polysocial";
 const FIRESTORE_HOST = process.env.FIRESTORE_EMULATOR_HOST;
 const AUTH_HOST = process.env.FIREBASE_AUTH_EMULATOR_HOST;
 const STORAGE_HOST = process.env.FIREBASE_STORAGE_EMULATOR_HOST;
-// The default bucket the Functions emulator gives deleteAccount for a demo project.
-const BUCKET = `${PROJECT_ID}.appspot.com`;
 const FUNCTIONS_ORIGIN = "http://127.0.0.1:5001";
 const DELETE_ACCOUNT_URL = `${FUNCTIONS_ORIGIN}/${PROJECT_ID}/${REGION}/deleteAccount`;
 const PASSWORD = "fictional-password";

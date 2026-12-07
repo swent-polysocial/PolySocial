@@ -13,6 +13,8 @@ const { getFirestore } = require("firebase-admin/firestore");
 
 // A "demo-" project never reaches a real Firebase project.
 const PROJECT_ID = "demo-polysocial";
+// The demo project's default bucket, the one the Functions emulator gives the functions (#453).
+const BUCKET = `${PROJECT_ID}.appspot.com`;
 const FUNCTIONS_ORIGIN = "http://127.0.0.1:5001";
 // How long a trigger may take to run in the emulator.
 const TIMEOUT_MS = 15_000;
@@ -67,7 +69,8 @@ async function clearFirestore() {
 
 /**
  * Registers the test file's hooks: before its tests, checks that the Functions emulator answers
- * and makes an Admin app named `appName` on the Firestore emulator; before each test, clears
+ * and makes an Admin app named `appName` on the Firestore emulator, whose default bucket is
+ * BUCKET (on the Storage emulator, when it runs); before each test, clears
  * Firestore with [clearFirestore]; after them, deletes the app. Fails at once, with the command to
  * run, outside `firebase emulators:exec`. Returns a function giving the app's Firestore once the
  * tests run.
@@ -85,7 +88,7 @@ function useTriggerEmulators(appName) {
         { cause: error },
       );
     }
-    app = initializeApp({ projectId: PROJECT_ID }, appName);
+    app = initializeApp({ projectId: PROJECT_ID, storageBucket: BUCKET }, appName);
     db = getFirestore(app);
   });
   after(async () => {
@@ -123,4 +126,12 @@ async function pathsIn(db, collectionId) {
   return snapshot.docs.map((document) => document.ref.path).sort();
 }
 
-module.exports = { pathsIn, setBackgroundTriggers, useTriggerEmulators, waitFor, waitUntil };
+module.exports = {
+  BUCKET,
+  emulatorEnv,
+  pathsIn,
+  setBackgroundTriggers,
+  useTriggerEmulators,
+  waitFor,
+  waitUntil,
+};
