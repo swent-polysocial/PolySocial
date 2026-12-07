@@ -16,6 +16,7 @@ import com.google.firebase.FirebaseOptions
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.storage.FirebaseStorage
 import com.polysocial.model.photo.FilePhotoCache
+import com.polysocial.model.user.ProfilePhotoCache
 import io.mockk.*
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -69,7 +70,11 @@ class FirebaseModuleTest {
     assertSame(
         FirebaseFirestore.getInstance(),
         FirebaseModule.firestore(
-            FirestoreSession(ProfileFriendsCache(context), FilePhotoCache(context))
+            FirestoreSession(
+                ProfileFriendsCache(context),
+                FilePhotoCache(context),
+                ProfilePhotoCache(context),
+            )
         ),
     )
   }

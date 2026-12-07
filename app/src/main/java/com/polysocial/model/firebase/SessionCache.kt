@@ -10,6 +10,7 @@ package com.polysocial.model.firebase
 import com.google.firebase.FirebaseException
 import com.google.firebase.firestore.FirebaseFirestore
 import com.polysocial.model.photo.PhotoCache
+import com.polysocial.model.user.ProfilePhotoCache
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -24,15 +25,18 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 /**
- * Clears the app's own caches of the account's data, the friends lists' fingerprints then the
- * album's photos (#424); a failure throws, so the session's cleanup reports it.
+ * Clears the app's own caches of the account's data, the friends lists' fingerprints, then the
+ * album's photos (#424), then the profile photos (#453); a failure throws, so the session's cleanup
+ * reports it.
  */
 internal fun localCachesCleaner(
     friendsCache: ProfileFriendsCache,
     photoCache: PhotoCache,
+    profilePhotoCache: ProfilePhotoCache,
 ): suspend () -> Unit = {
   withContext(Dispatchers.IO) { friendsCache.clear() }
   photoCache.clear()
+  profilePhotoCache.clear()
 }
 
 enum class CacheClearResult {
@@ -55,7 +59,7 @@ interface SessionCache {
 /**
  * Owns the replaceable Firestore instance; persistence remains enabled between logouts. [clear]
  * also runs [clearLocalCaches], the app's own caches of the account's data: the friends lists'
- * fingerprints and the album's photos (#424).
+ * fingerprints, the album's photos (#424) and the profile photos (#453).
  */
 @Singleton
 class FirestoreSession(
@@ -66,7 +70,11 @@ class FirestoreSession(
   constructor(
       friendsCache: ProfileFriendsCache,
       photoCache: PhotoCache,
-  ) : this(localCachesCleaner(friendsCache, photoCache), { FirebaseFirestore.getInstance() })
+      profilePhotoCache: ProfilePhotoCache,
+  ) : this(
+      localCachesCleaner(friendsCache, photoCache, profilePhotoCache),
+      { FirebaseFirestore.getInstance() },
+  )
 
   private val stateLock = Any()
   private val cleanupLock = Mutex()
