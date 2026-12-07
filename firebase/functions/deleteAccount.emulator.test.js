@@ -306,20 +306,7 @@ test("a deletion stopped at the check-ins keeps the Auth user, and a retry delet
   }
   await seedRegistration("e1", uid);
   // The marker and the profile use transactions, so the first batch is the check-ins'.
-  let commits = 0;
-  const failingDb = new Proxy(db, { get(target, key) {
-    if (key === "batch") return () => {
-      const batch = target.batch();
-      const commit = batch.commit.bind(batch);
-      batch.commit = async () => {
-        if (++commits === 1) throw Object.assign(new Error("Fictional failure"), { code: 14 });
-        return commit();
-      };
-      return batch;
-    };
-    const value = Reflect.get(target, key);
-    return typeof value === "function" ? value.bind(target) : value;
-  } });
+  const failingDb = failingBatchCommit(1);
   const logs = [];
 
   await assert.rejects(deleteAccountHandler({
@@ -411,20 +398,7 @@ test("a run stopped after one batch of check-ins keeps the profile, and Retry de
   const token = await signIn("student@epfl.ch");
   await seedCheckIns(uid, Array.from({ length: 501 }, (_, i) => `e${i}`));
   // The marker and the profile use transactions, so the first two batches are the check-ins'.
-  let commits = 0;
-  const failingDb = new Proxy(db, { get(target, key) {
-    if (key === "batch") return () => {
-      const batch = target.batch();
-      const commit = batch.commit.bind(batch);
-      batch.commit = async () => {
-        if (++commits === 2) throw Object.assign(new Error("Fictional failure"), { code: 14 });
-        return commit();
-      };
-      return batch;
-    };
-    const value = Reflect.get(target, key);
-    return typeof value === "function" ? value.bind(target) : value;
-  } });
+  const failingDb = failingBatchCommit(2);
 
   await assert.rejects(deleteAs(uid, failingDb), { code: "unavailable" });
 
@@ -667,6 +641,31 @@ function failingCollectionGroup(group) {
         return (name) => {
           if (name === group) throw lostConnection();
           return target.collectionGroup(name);
+        };
+      }
+      const value = Reflect.get(target, key);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
+/**
+ * The emulator's Firestore, with the commit of its `n`th batch (from 1) failing as a lost
+ * connection, and every other call passed through.
+ */
+function failingBatchCommit(n) {
+  let commits = 0;
+  return new Proxy(db, {
+    get(target, key) {
+      if (key === "batch") {
+        return () => {
+          const batch = target.batch();
+          const commit = batch.commit.bind(batch);
+          batch.commit = async () => {
+            if (++commits === n) throw lostConnection();
+            return commit();
+          };
+          return batch;
         };
       }
       const value = Reflect.get(target, key);
@@ -966,20 +965,7 @@ test("chat cleanup covers former/orphaned groups and resumes after a partially c
   }
   const other = db.doc("events/shared/groups/g1/messages/other");
   await other.set({senderId: "fictional-other", text: "Reply", createdAt});
-  let commits = 0;
-  const failingDb = new Proxy(db, {get(target, key) {
-    if (key === "batch") return () => {
-      const batch = target.batch();
-      const commit = batch.commit.bind(batch);
-      batch.commit = async () => {
-        if (++commits === 2) throw Object.assign(new Error("Fictional failure"), {code: 14});
-        return commit();
-      };
-      return batch;
-    };
-    const value = Reflect.get(target, key);
-    return typeof value === "function" ? value.bind(target) : value;
-  }});
+  const failingDb = failingBatchCommit(2);
   await assert.rejects(deleteAccountHandler({
     auth: {uid, token: {auth_time: 1_000_000}}, db: failingDb, adminAuth: auth, storage,
     now: () => 1_000_000_000, logger: {error() {}},
