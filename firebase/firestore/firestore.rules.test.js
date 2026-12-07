@@ -7648,9 +7648,10 @@ test("under a deletion marker, a student reads, creates and moves none of their 
 });
 
 // Each of them named in a chat and listed in a group stored without the rules: no read marker of
-// either kind, not even of its own chat or group.
+// either kind, not even of its own chat or group, and no delete of its own group one once out of
+// it.
 for (const [name, uid, db, seed] of NOT_ACTIVE_STUDENTS) {
-  test(`${name} reads and writes no read marker, not even of its own chat or group`, async () => {
+  test(`${name} reads, writes and deletes no read marker, not even of its own chat or group`, async () => {
     await seed();
     const pairId = pairOf(uid, "u2");
     await seedFriends(uid, "u2");
@@ -7668,6 +7669,11 @@ for (const [name, uid, db, seed] of NOT_ACTIVE_STUDENTS) {
       await assertFails(updateDoc(doc(db(), path), upTo(LATER_MILLIS, "readUpTo")));
       assert.equal(await storedUpToMillisAt(path, "readUpTo"), SEEN_MILLIS);
     }
+    // Out of the group, still no delete of its own group read marker.
+    const groupPath = readGroupMarkerPath(uid, "e1~g1");
+    await seedGroup("e1", "g1", ["u2"]);
+    await assertFails(deleteDoc(doc(db(), groupPath)));
+    assert.equal(await storedUpToMillisAt(groupPath, "readUpTo"), SEEN_MILLIS);
   });
 }
 
