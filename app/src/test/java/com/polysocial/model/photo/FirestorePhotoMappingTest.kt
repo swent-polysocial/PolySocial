@@ -5,7 +5,6 @@ package com.polysocial.model.photo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FieldValue
-import com.google.firebase.storage.StorageException
 import java.io.IOException
 import java.time.Instant
 import org.junit.Assert.assertEquals
@@ -89,10 +88,6 @@ class FirestorePhotoMappingTest {
     assertEquals("albums/e1/u1_0/$uploadId/thumb.jpg", thumbnailPath("e1", "u1_0", uploadId))
     assertEquals("albums/e1/u1_0/$uploadId/full.jpg", fullPhotoPath("e1", "u1_0", uploadId))
   }
-
-  /** The exception Storage throws after an HTTP [code] answer, or a failure [cause] (code 0). */
-  private fun storageError(code: Int, cause: Throwable? = null) =
-      StorageException.fromExceptionAndHttpCode(cause, code)!!
 
   @Test
   fun storageFailures_areClassified() {
