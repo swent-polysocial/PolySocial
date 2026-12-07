@@ -351,7 +351,7 @@ class PrivacyScreenTest {
     rule.onNodeWithTag(C.Tag.privacy_chats).performScrollTo().assertIsDisplayed()
     rule.onNodeWithText(text(R.string.privacy_chats_body)).assertIsDisplayed()
     rule.onNodeWithTag(C.Tag.privacy_full_notice).performScrollTo().performClick()
-    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 9 December 2026")
+    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 10 December 2026")
   }
 
   @Test
@@ -552,7 +552,7 @@ class PrivacyScreenTest {
                 "before it is uploaded.",
         )
     rule.onNodeWithTag(C.Tag.privacy_full_notice).performScrollTo().performClick()
-    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 9 December 2026")
+    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 10 December 2026")
     rule
         .onNodeWithText(text(R.string.privacy_notice_account_body))
         .says(
@@ -613,7 +613,7 @@ class PrivacyScreenTest {
                 "there.",
             "Deleting your account doesn't erase a group message's text; only unsending does.",
         )
-    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 9 December 2026")
+    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 10 December 2026")
   }
 
   @Test
@@ -648,6 +648,36 @@ class PrivacyScreenTest {
         .says(
             "your friend requests and friendships, the records of chats you deleted for yourself,"
         )
+  }
+
+  @Test
+  fun summaryAndNoticeSayWhatDeletingAGroupChatForYourselfKeeps_andThatLeavingRemovesIt() {
+    openFromProfile()
+    rule
+        .onNodeWithText(text(R.string.privacy_chats_body))
+        .performScrollTo()
+        .says(
+            "Deleting a group chat for yourself stores a record, for your account only",
+            "of that chat and the time of its latest message (or of the group's creation, if it " +
+                "has no message yet)",
+            "the other members aren't told",
+            "It comes back with a new message, and leaving the group removes the record, so the " +
+                "chat is back on your list if you rejoin.",
+        )
+    rule.onNodeWithTag(C.Tag.privacy_full_notice).performScrollTo().performClick()
+    rule
+        .onNodeWithTag(C.Tag.privacy_notice_chats)
+        .performScrollTo()
+        .says(
+            "Deleting a group chat for yourself deletes no message",
+            "it stores, for your account only, that chat and the time of its latest message, or " +
+                "of the group's creation if it has no message yet",
+            "changes nothing for the other members, who aren't told",
+            "The chat leaves your list until a new message arrives.",
+            "until you delete the chat again or delete your account, which removes it; leaving " +
+                "the group removes it too, so the chat is back on your list if you rejoin.",
+        )
+    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 10 December 2026")
   }
 
   @Test
