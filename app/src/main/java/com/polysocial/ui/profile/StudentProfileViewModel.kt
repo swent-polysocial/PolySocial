@@ -178,6 +178,7 @@ constructor(
     viewModelScope.launch {
       val loaded = profiles.getPublicProfileWithCache(uid, PROFILE_READ_TIMEOUT_MILLIS).toUiState()
       if (!refresh || loaded != StudentProfileUiState.CouldNotLoad) state.value = loaded
+      if (loaded == StudentProfileUiState.NotFound) photoLoader.gone(uid)
       val profile = (state.value as? StudentProfileUiState.Found)?.profile ?: return@launch
       photoLoader.show(profile)
       card.value = card.value?.copy(profile = profile) ?: cards?.cardFor(profile)

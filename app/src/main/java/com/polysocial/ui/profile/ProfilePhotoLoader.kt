@@ -37,25 +37,35 @@ class ProfilePhotoLoader(
   private var read: Job? = null
 
   /**
-   * Shows [profile]'s photo: without one, the initials at once; otherwise its version, once read.
-   * While a new version of the same student's photo is read, the previous one stays; a failed read
-   * shows the initials, and showing that version again reads it again. A version already read, or
-   * being read, isn't read twice.
+   * Shows [profile]'s photo: without one, the initials at once, and this device forgets any copy of
+   * it ([ProfilePhotoRepository.forgetPhoto]), so a removed photo doesn't stay cached here;
+   * otherwise its version, once read. While a new version of the same student's photo is read, the
+   * previous one stays; a failed read shows the initials, and showing that version again reads it
+   * again. A version already read, or being read, isn't read twice.
    */
-  fun show(profile: PublicProfile) {
-    val next = profile.uid to profile.photoUpdatedAt
+  fun show(profile: PublicProfile) = show(profile.uid, profile.photoUpdatedAt)
+
+  /**
+   * Shows the initials for the student [uid] whose profile is gone (the server found none), and
+   * forgets any copy of their photo on this device, as for a profile without a photo.
+   */
+  fun gone(uid: String) = show(uid, null)
+
+  private fun show(uid: String, updatedAt: Instant?) {
+    val next = uid to updatedAt
     if (next == version && !failed) return
     read?.cancel()
-    if (next.first != version?.first) state.value = null
+    if (uid != version?.first) state.value = null
     version = next
     failed = false
-    val updatedAt = profile.photoUpdatedAt
     if (updatedAt == null) {
       state.value = null
+      // Not [read]: showing another version next doesn't stop it, and at worst downloads again.
+      scope.launch { photos.forgetPhoto(uid) }
       return
     }
     read = scope.launch {
-      val result = photos.readPhoto(profile.uid, updatedAt)
+      val result = photos.readPhoto(uid, updatedAt)
       failed =
           result == ProfilePhotoResult.NetworkError || result == ProfilePhotoResult.UnexpectedError
       state.value = result.toShownPhoto()

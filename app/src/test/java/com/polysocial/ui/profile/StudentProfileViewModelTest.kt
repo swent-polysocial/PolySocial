@@ -635,4 +635,29 @@ class StudentProfileViewModelTest {
         assertNull(vm.photo.value)
         assertEquals(emptyList<Pair<String, Instant>>(), photos.reads)
       }
+
+  @Test
+  fun aStudentWithoutAPhoto_orWithoutAProfile_isForgottenOnThisDevice() =
+      runTest(main.dispatcher) {
+        viewModel()
+        runCurrent()
+        assertEquals(listOf("lea"), photos.forgotten)
+
+        val gone = viewModel(uid = "gone")
+        runCurrent()
+
+        assertEquals(StudentProfileUiState.NotFound, gone.uiState.value)
+        assertEquals(listOf("lea", "gone"), photos.forgotten)
+      }
+
+  @Test
+  fun aProfileThatCouldNotLoad_forgetsNoPhoto() =
+      runTest(main.dispatcher) {
+        profiles.failure = FakePublicProfileRepository.Failure.Offline
+
+        viewModel()
+        runCurrent()
+
+        assertEquals(emptyList<String>(), photos.forgotten)
+      }
 }
