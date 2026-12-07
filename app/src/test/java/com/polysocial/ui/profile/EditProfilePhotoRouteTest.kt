@@ -13,10 +13,12 @@ import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -87,6 +89,10 @@ class EditProfilePhotoRouteTest {
     val answers = mutableMapOf<Class<*>, Any?>()
     val missing = mutableSetOf<Class<*>>()
 
+    /** Contracts whose app stays open until the test calls [answer], instead of answering. */
+    val held = mutableSetOf<Class<*>>()
+    private val open = mutableMapOf<Class<*>, Int>()
+
     override fun <I, O> onLaunch(
         requestCode: Int,
         contract: ActivityResultContract<I, O>,
@@ -95,13 +101,20 @@ class EditProfilePhotoRouteTest {
     ) {
       if (contract.javaClass in missing) throw ActivityNotFoundException()
       launches += contract.javaClass to input
-      dispatchResult(requestCode, answers[contract.javaClass])
+      if (contract.javaClass in held) open[contract.javaClass] = requestCode
+      else dispatchResult(requestCode, answers[contract.javaClass])
+    }
+
+    /** The app [held] open for [contract] closes with [result]. */
+    fun answer(contract: Class<*>, result: Any?) {
+      dispatchResult(checkNotNull(open.remove(contract)) { "$contract isn't open" }, result)
     }
   }
 
   private fun string(id: Int) = app.getString(id)
 
-  private fun show(stored: UserProfile = profile) {
+  /** Shows the route; with [restoration], through it, so a test can recreate the screen. */
+  private fun show(stored: UserProfile = profile, restoration: StateRestorationTester? = null) {
     val viewModel =
         EditProfileViewModel(
             FakeAuthRepository(AuthUser("u1", "a@epfl.ch", isEmailVerified = true)),
@@ -115,13 +128,14 @@ class EditProfilePhotoRouteTest {
         object : ActivityResultRegistryOwner {
           override val activityResultRegistry = system
         }
-    compose.setContent {
+    val content: @Composable () -> Unit = {
       PolySocialTheme {
         CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) {
           EditProfileRoute(onBack = {}, viewModel = viewModel)
         }
       }
     }
+    if (restoration == null) compose.setContent(content) else restoration.setContent(content)
   }
 
   private fun choose(tag: String) {
@@ -343,5 +357,24 @@ class EditProfilePhotoRouteTest {
     gate.complete(Unit)
     waitForThePhoto()
     compose.onNodeWithTag(EditPhotoTags.BUSY, useUnmergedTree = true).assertDoesNotExist()
+  }
+
+  @Test
+  fun aPhotoTakenWhileTheScreenIsRecreated_isStillSaved() {
+    grantCamera()
+    preparer.results[camera.uri!!] = PrepareProfilePhotoResult.Prepared(jpeg)
+    system.held += ActivityResultContracts.TakePicture::class.java
+    val restoration = StateRestorationTester(compose)
+    show(restoration = restoration)
+    choose(EditPhotoTags.CAMERA)
+
+    // The phone turns while the camera app is open: Edit profile is drawn again from its saved
+    // state, then the camera app answers.
+    restoration.emulateSavedInstanceStateRestore()
+    system.answer(ActivityResultContracts.TakePicture::class.java, true)
+    waitForThePhoto()
+
+    assertArrayEquals(jpeg, photos.photos["u1"])
+    assertEquals(1, camera.deletes)
   }
 }
