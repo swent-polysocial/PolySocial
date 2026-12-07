@@ -2,6 +2,7 @@
 package com.polysocial.ui.profile
 
 import android.net.Uri
+import androidx.lifecycle.ViewModelStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
@@ -434,5 +435,41 @@ class EditProfilePhotoViewModelTest {
 
     assertNull(vm.photo.value)
     assertTrue(vm.photoState().hasPhoto)
+  }
+
+  @Test
+  fun aCameraThatSavedNoUsablePhoto_asksForAnother_andDeletesItsFile() {
+    val vm = viewModel()
+    val target = vm.cameraTarget()!!
+
+    vm.photoTaken(target, saved = true)
+    settle()
+
+    assertEquals(listOf(target), preparer.prepared)
+    assertEquals(Problem.INVALID_IMAGE, vm.photoState().problem)
+    assertEquals(1, camera.deletes)
+    assertEquals(emptyList<ByteArray>(), photos.setPhotos)
+  }
+
+  @Test
+  fun leavingEditProfileWhileATakenPhotoIsPrepared_sendsNothing_andDeletesTheCamerasFile() {
+    val vm = viewModel()
+    val target = vm.cameraTarget()!!
+    preparer.results[target] = PrepareProfilePhotoResult.Prepared(jpeg)
+    val gate = CompletableDeferred<Unit>()
+    preparer.gate = gate
+    vm.photoTaken(target, saved = true)
+    settle()
+
+    ViewModelStore().apply {
+      put("edit_profile", vm)
+      clear()
+    }
+    gate.complete(Unit)
+    settle()
+
+    assertEquals(1, camera.deletes)
+    assertEquals(emptyList<ByteArray>(), photos.setPhotos)
+    assertNull(vm.photoState().busy)
   }
 }
