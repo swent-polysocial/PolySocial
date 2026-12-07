@@ -1,4 +1,4 @@
-// Contributors: OpenAI Codex (GPT-6.2 Sol, high; reused the session cache test double, #502).
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; consolidated shared Kotlin test helpers, #502).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; reused the shared verification test store, #330).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; isolated check-in test injection for #469 under
 // Lucas Pinto Ricardo’s supervision and approval).
@@ -99,22 +99,7 @@ class AssociationOnboardingDeviceTest {
   @BindValue @JvmField val network: NetworkMonitor = FakeNetworkMonitor()
   @BindValue @JvmField val verificationStore: VerificationStore = MemoryVerificationStore()
   @BindValue @JvmField val verificationClock: VerificationClock = VerificationClock { 1000 }
-  @BindValue
-  @JvmField
-  val signupStore: AssociationSignupStore =
-      object : AssociationSignupStore {
-        private val emails = mutableSetOf<String>()
-
-        override suspend fun remember(email: String) {
-          emails += email.trim().lowercase()
-        }
-
-        override suspend fun contains(email: String) = email.trim().lowercase() in emails
-
-        override suspend fun clear(email: String) {
-          emails -= email.trim().lowercase()
-        }
-      }
+  @BindValue @JvmField val signupStore: AssociationSignupStore = MemoryAssociationSignupStore()
   @BindValue
   @JvmField
   val cache: SessionCache = FakeSessionCache {

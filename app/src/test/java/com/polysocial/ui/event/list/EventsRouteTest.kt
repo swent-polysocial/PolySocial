@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared test doubles, #502).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: OpenAI Codex (rationale-aware results and review regressions, #278).
 // Contributors: Claude (the distance filter's location permission on the Events tab, and reading it
@@ -10,8 +11,6 @@ import android.provider.Settings
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
-import androidx.activity.result.contract.ActivityResultContract
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -22,7 +21,6 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.core.app.ActivityOptionsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -40,6 +38,8 @@ import com.polysocial.model.location.LocationResult
 import com.polysocial.model.network.snapshotNetworkMonitor
 import com.polysocial.ui.theme.PolySocialTheme
 import com.polysocial.utils.MainDispatcherRule
+import com.polysocial.utils.recordingMultiplePermissions
+import com.polysocial.utils.respondCoarse
 import java.time.Clock
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
@@ -76,7 +76,7 @@ class EventsRouteTest {
 
   private val location = FakeLocationService(permissionGranted = false)
   private val lifecycle = ControlledLifecycleOwner()
-  private val registry = RecordingPermissionRegistry()
+  private val registry = recordingMultiplePermissions()
   private var showRationale = false
   private lateinit var viewModel: EventsViewModel
 
@@ -147,7 +147,7 @@ class EventsRouteTest {
     assertTrue(location.permissionRequested)
     location.permissionGranted = true
     location.result = LocationResult.Available(onCampus.location)
-    composeTestRule.runOnIdle { registry.respond(granted = true) }
+    composeTestRule.runOnIdle { registry.respondCoarse(granted = true) }
     settle()
     composeTestRule.onAllNodesWithTag(EventsTags.LOCATION_OFF).assertCountEquals(0)
 
@@ -165,7 +165,7 @@ class EventsRouteTest {
     show()
 
     composeTestRule.onNodeWithTag(EventsTags.TURN_ON_LOCATION).performClick()
-    composeTestRule.runOnIdle { registry.respond(granted = false) }
+    composeTestRule.runOnIdle { registry.respondCoarse(granted = false) }
     settle()
 
     composeTestRule.onNodeWithTag(EventsTags.LOCATION_OFF).assertIsDisplayed()
@@ -204,7 +204,7 @@ class EventsRouteTest {
   fun turnOn_afterDismissal_requestsPermissionAgainWithoutOpeningSettings() {
     show()
     composeTestRule.onNodeWithTag(EventsTags.TURN_ON_LOCATION).performClick()
-    composeTestRule.runOnIdle { registry.respond(granted = false) }
+    composeTestRule.runOnIdle { registry.respondCoarse(granted = false) }
     settle()
     composeTestRule.onNodeWithTag(EventsTags.TURN_ON_LOCATION).performClick()
     assertEquals(2, registry.launches.size)
@@ -260,7 +260,7 @@ class EventsRouteTest {
     // leaves Android's rationale false while still reporting a false grant result.
     show(usePlatformRationale = true)
     composeTestRule.onNodeWithTag(EventsTags.TURN_ON_LOCATION).performClick()
-    composeTestRule.runOnIdle { registry.respond(granted = false) }
+    composeTestRule.runOnIdle { registry.respondCoarse(granted = false) }
     settle()
     composeTestRule.onNodeWithTag(EventsTags.TURN_ON_LOCATION).performClick()
     assertEquals(2, registry.launches.size)
@@ -274,7 +274,7 @@ class EventsRouteTest {
   fun interruptedRequest_canBeRetriedWithoutRecordingARefusal() {
     show()
     composeTestRule.onNodeWithTag(EventsTags.TURN_ON_LOCATION).performClick()
-    composeTestRule.runOnIdle { registry.interrupt() }
+    composeTestRule.runOnIdle { registry.respond(emptyMap()) }
     settle()
     composeTestRule.onNodeWithTag(EventsTags.TURN_ON_LOCATION).performClick()
     assertEquals(2, registry.launches.size)
@@ -287,28 +287,4 @@ class EventsRouteTest {
   }
 
   /** Records the permission dialogs instead of showing them; [respond] answers the last one. */
-  private class RecordingPermissionRegistry : ActivityResultRegistry() {
-    val launches = mutableListOf<String>()
-    private var requestCode: Int? = null
-
-    override fun <I, O> onLaunch(
-        requestCode: Int,
-        contract: ActivityResultContract<I, O>,
-        input: I,
-        options: ActivityOptionsCompat?,
-    ) {
-      check(contract is ActivityResultContracts.RequestMultiplePermissions)
-      launches += (input as Array<*>).map { it as String }
-      this.requestCode = requestCode
-    }
-
-    fun respond(granted: Boolean) {
-      val code = checkNotNull(requestCode) { "No permission request was launched." }
-      dispatchResult(code, mapOf(Manifest.permission.ACCESS_COARSE_LOCATION to granted))
-    }
-
-    fun interrupt() {
-      dispatchResult(checkNotNull(requestCode), emptyMap<String, Boolean>())
-    }
-  }
 }
