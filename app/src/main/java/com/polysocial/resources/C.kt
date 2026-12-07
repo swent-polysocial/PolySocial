@@ -74,6 +74,7 @@ object C {
     const val student_profile_loading = "student_profile_loading"
     const val student_profile_error = "student_profile_error"
     const val student_profile_not_found = "student_profile_not_found"
+    const val profile_photo = "profile_photo"
     const val profile_my_profile_entry = "profile_my_profile_entry"
     const val my_profile_screen = "my_profile_screen"
     const val my_profile_back = "my_profile_back"

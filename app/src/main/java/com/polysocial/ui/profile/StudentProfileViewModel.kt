@@ -17,11 +17,13 @@ import com.polysocial.model.friend.FriendRepository
 import com.polysocial.model.network.NetworkMonitor
 import com.polysocial.model.user.ProfileFriendsRepository
 import com.polysocial.model.user.ProfileFriendsResult
+import com.polysocial.model.user.ProfilePhotoRepository
 import com.polysocial.model.user.ProfileVisibility
 import com.polysocial.model.user.PublicProfile
 import com.polysocial.model.user.PublicProfileRepository
 import com.polysocial.model.user.PublicProfileResult
 import com.polysocial.model.user.getPublicProfileWithCache
+import com.polysocial.ui.common.ShownPhoto
 import com.polysocial.ui.friend.FriendButton
 import com.polysocial.ui.friend.FriendCard
 import com.polysocial.ui.friend.FriendCardController
@@ -86,7 +88,8 @@ private const val MAX_CONCURRENT_FRIEND_READS = 8
  * as offline, so a read that doesn't answer within [PROFILE_READ_TIMEOUT_MILLIS] falls back to the
  * cached profile; without one the screen shows Couldn't load, so it never stays loading. Only the
  * server can say a profile is missing: a cached miss may be out of date. Under another student's
- * profile, [friendCard] offers Add friend, Request sent, Accept request or Friends (#478).
+ * profile, [friendCard] offers Add friend, Request sent, Accept request or Friends (#478). [photo]
+ * is the student's profile photo (#453), read once the profile is found.
  */
 @HiltViewModel
 class StudentProfileViewModel
@@ -98,10 +101,15 @@ constructor(
     friends: FriendRepository,
     private val friendLists: ProfileFriendsRepository,
     private val network: NetworkMonitor,
+    photos: ProfilePhotoRepository,
 ) : ViewModel() {
   private val uid = savedStateHandle.get<String>(UID_ARG)?.takeIf { it.isNotBlank() }
   private val state = MutableStateFlow<StudentProfileUiState>(StudentProfileUiState.Loading)
   val uiState: StateFlow<StudentProfileUiState> = state.asStateFlow()
+  private val photoLoader = ProfilePhotoLoader(photos, viewModelScope)
+
+  /** The student's profile photo, or null for the initials. */
+  val photo: StateFlow<ShownPhoto?> = photoLoader.photo
 
   private val viewerUid = auth.currentUser()?.uid
   private val friendsState = MutableStateFlow<ProfileFriendsUiState>(ProfileFriendsUiState.Loading)
@@ -171,6 +179,7 @@ constructor(
       val loaded = profiles.getPublicProfileWithCache(uid, PROFILE_READ_TIMEOUT_MILLIS).toUiState()
       if (!refresh || loaded != StudentProfileUiState.CouldNotLoad) state.value = loaded
       val profile = (state.value as? StudentProfileUiState.Found)?.profile ?: return@launch
+      photoLoader.show(profile)
       card.value = card.value?.copy(profile = profile) ?: cards?.cardFor(profile)
       observeProfileFriends(profile)
     }

@@ -17,8 +17,10 @@ import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.polysocial.R
+import com.polysocial.model.photo.twoColorJpeg
 import com.polysocial.model.user.PublicProfile
 import com.polysocial.resources.C
+import com.polysocial.ui.common.ShownPhoto
 import com.polysocial.ui.theme.PolySocialTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -26,6 +28,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w360dp-h800dp")
@@ -36,7 +39,7 @@ class MyProfileScreenTest {
   private val me = PublicProfile("me", "Demo Student", "IN", "BA3", setOf("sports", "cinema"))
   private val calls = mutableListOf<String>()
 
-  private fun show(state: StudentProfileUiState) {
+  private fun show(state: StudentProfileUiState, photo: ShownPhoto? = null) {
     compose.setContent {
       PolySocialTheme {
         MyProfileScreen(
@@ -44,6 +47,7 @@ class MyProfileScreenTest {
             onBack = { calls += "back" },
             onEdit = { calls += "edit" },
             onRetry = { calls += "retry" },
+            photo = photo,
         )
       }
     }
@@ -111,5 +115,25 @@ class MyProfileScreenTest {
 
     assertEquals(listOf("retry"), calls)
     compose.onAllNodesWithTag(C.Tag.my_profile_edit).assertCountEquals(0)
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun myPhoto_replacesMyInitialsOnTheCard() {
+    show(StudentProfileUiState.Found(me), ShownPhoto(twoColorJpeg(8, 8)))
+
+    compose.waitUntil(5_000) {
+      compose.onAllNodesWithTag(C.Tag.profile_photo).fetchSemanticsNodes().isNotEmpty()
+    }
+    compose.onNodeWithTag(C.Tag.profile_photo).assertIsDisplayed()
+    compose.onNodeWithText("DS").assertDoesNotExist()
+  }
+
+  @Test
+  fun withoutAPhoto_theCardShowsMyInitials() {
+    show(StudentProfileUiState.Found(me))
+
+    compose.onNodeWithText("DS").assertIsDisplayed()
+    compose.onNodeWithTag(C.Tag.profile_photo).assertDoesNotExist()
   }
 }

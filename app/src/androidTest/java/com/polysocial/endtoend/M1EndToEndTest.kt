@@ -129,11 +129,14 @@ import com.polysocial.model.registration.RegistrationModule
 import com.polysocial.model.registration.RegistrationRepository
 import com.polysocial.model.time.ClockModule
 import com.polysocial.model.user.FakeProfileFriendsRepository
+import com.polysocial.model.user.FakeProfilePhotoRepository
 import com.polysocial.model.user.FakePublicProfileRepository
 import com.polysocial.model.user.FakeUserProfileRepository
 import com.polysocial.model.user.FakeUsernameRepository
 import com.polysocial.model.user.ProfileFriendsModule
 import com.polysocial.model.user.ProfileFriendsRepository
+import com.polysocial.model.user.ProfilePhotoModule
+import com.polysocial.model.user.ProfilePhotoRepository
 import com.polysocial.model.user.PublicProfile
 import com.polysocial.model.user.PublicProfileModule
 import com.polysocial.model.user.PublicProfileRepository
@@ -211,6 +214,7 @@ import org.junit.runner.RunWith
     AuthModule::class,
     CheckInModule::class,
     PhotoModule::class,
+    ProfilePhotoModule::class,
     ClockModule::class,
     EventModule::class,
     FirebaseModule::class,
@@ -255,6 +259,7 @@ class M1EndToEndTest {
   @BindValue @JvmField val usernames: UsernameRepository = FakeUsernameRepository()
   @BindValue @JvmField val checkIns: CheckInRepository = FakeCheckInRepository()
   @BindValue @JvmField val photos: PhotoRepository = FakePhotoRepository()
+  @BindValue @JvmField val profilePhotos: ProfilePhotoRepository = FakeProfilePhotoRepository()
   @BindValue @JvmField val groups: GroupRepository = FakeGroupRepository()
   @BindValue
   @JvmField

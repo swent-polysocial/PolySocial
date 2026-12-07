@@ -2,11 +2,13 @@
 package com.polysocial.model.user
 
 import java.time.Instant
+import kotlinx.coroutines.CompletableDeferred
 
 /**
  * In-memory [ProfilePhotoRepository] for tests. It follows the [ProfilePhotoRepository] contract
  * and checks in the order the real repository must: the photo's size, then the signed-in student,
  * then [setFailure], [removeFailure] or [readFailure] (like an offline device or a refused write).
+ * Set [readGate] to keep [readPhoto] suspended until the test completes it, like a slow download.
  *
  * It doesn't change any profile: a screen test that shows a new photo time also sets
  * [UserProfile.photoUpdatedAt] in its [FakeUserProfileRepository], or
@@ -27,6 +29,9 @@ class FakeProfilePhotoRepository(var currentUid: String? = "test-student") :
 
   /** When set, [readPhoto] returns this result instead of reading, like a failed read. */
   var readFailure: ProfilePhotoResult? = null
+
+  /** When set, [readPhoto] waits for it before answering. */
+  var readGate: CompletableDeferred<Unit>? = null
 
   /** The photos passed to [setPhoto], in call order. */
   val setPhotos = mutableListOf<ByteArray>()
@@ -56,6 +61,7 @@ class FakeProfilePhotoRepository(var currentUid: String? = "test-student") :
 
   override suspend fun readPhoto(uid: String, updatedAt: Instant): ProfilePhotoResult {
     reads += uid to updatedAt
+    readGate?.await()
     if (currentUid == null) return ProfilePhotoResult.UnexpectedError
     readFailure?.let {
       return it

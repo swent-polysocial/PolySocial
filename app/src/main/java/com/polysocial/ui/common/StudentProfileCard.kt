@@ -11,7 +11,6 @@ package com.polysocial.ui.common
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -44,15 +43,20 @@ import com.polysocial.ui.theme.Success
 import com.polysocial.ui.theme.SuccessSoft
 
 /**
- * A student's public profile as Figma "Scanned student · Public profile" draws it: their initials,
- * name, optional username, section and year, optional bio, then interests (none shown when they
- * chose none). Shared by Scan a friend's code (#359), a group member's profile (#368), My profile
- * (#495) and the friend card. The bio remains visible for both public and private profiles (#449).
+ * A student's public profile as Figma "Scanned student · Public profile" draws it: their [photo]
+ * (#453) or initials, name, optional username, section and year, optional bio, then interests (none
+ * shown when they chose none). Shared by Scan a friend's code (#359), a group member's profile
+ * (#368), My profile (#495) and the friend card. The bio and photo remain visible for both public
+ * and private profiles (#449, #453).
  */
 @Composable
-fun StudentProfileCard(profile: PublicProfile, modifier: Modifier = Modifier) {
+fun StudentProfileCard(
+    profile: PublicProfile,
+    modifier: Modifier = Modifier,
+    photo: ShownPhoto? = null,
+) {
   Column(modifier) {
-    ProfileHeader(profile)
+    ProfileHeader(profile, photo)
     profile.bio
         ?.takeIf { it.isNotBlank() }
         ?.let { bio ->
@@ -70,12 +74,9 @@ fun StudentProfileCard(profile: PublicProfile, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun ProfileHeader(profile: PublicProfile) {
+private fun ProfileHeader(profile: PublicProfile, photo: ShownPhoto?) {
   Row(verticalAlignment = Alignment.CenterVertically) {
-    Box(
-        Modifier.size(60.dp).background(SuccessSoft, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
+    StudentAvatar(photo, Modifier.size(60.dp).background(SuccessSoft, CircleShape)) {
       Text(
           studentInitials(profile.displayName),
           color = Success,

@@ -32,6 +32,9 @@ import com.polysocial.model.photo.FakePhotoRepository
 import com.polysocial.model.photo.PhotoModule
 import com.polysocial.model.photo.PhotoRepository
 import com.polysocial.model.user.*
+import com.polysocial.model.user.FakeProfilePhotoRepository
+import com.polysocial.model.user.ProfilePhotoModule
+import com.polysocial.model.user.ProfilePhotoRepository
 import com.polysocial.resources.C
 import com.polysocial.ui.association.*
 import com.polysocial.ui.auth.*
@@ -56,6 +59,7 @@ import org.robolectric.annotation.Config
     FirebaseModule::class,
     CheckInModule::class,
     PhotoModule::class,
+    ProfilePhotoModule::class,
     MessageModule::class,
     OneToOneChatModule::class,
 )
@@ -71,6 +75,7 @@ class AssociationOnboardingInjectionTest {
   private var clears = 0
   @BindValue @JvmField val checkIns: CheckInRepository = FakeCheckInRepository()
   @BindValue @JvmField val photos: PhotoRepository = FakePhotoRepository()
+  @BindValue @JvmField val profilePhotos: ProfilePhotoRepository = FakeProfilePhotoRepository()
 
   @BindValue @JvmField val messages: MessageRepository = FakeMessageRepository()
   @BindValue @JvmField val oneToOneChats: OneToOneChatRepository = FakeOneToOneChatRepository()

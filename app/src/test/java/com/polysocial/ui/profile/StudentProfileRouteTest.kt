@@ -7,9 +7,12 @@
 package com.polysocial.ui.profile
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -17,17 +20,21 @@ import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.friend.FakeFriendRepository
 import com.polysocial.model.network.FakeNetworkMonitor
+import com.polysocial.model.photo.twoColorJpeg
 import com.polysocial.model.user.FakeProfileFriendsRepository
+import com.polysocial.model.user.FakeProfilePhotoRepository
 import com.polysocial.model.user.FakePublicProfileRepository
 import com.polysocial.model.user.ProfileFriendsResult
 import com.polysocial.model.user.PublicProfile
 import com.polysocial.resources.C
 import com.polysocial.ui.theme.PolySocialTheme
+import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** The route wires the real ViewModel to the screen: its state, Retry and Back. */
 @RunWith(AndroidJUnit4::class)
@@ -40,6 +47,7 @@ class StudentProfileRouteTest {
   private var backs = 0
   private val friends = FakeFriendRepository(currentUid = "alice")
   private val friendLists = FakeProfileFriendsRepository()
+  private val photos = FakeProfilePhotoRepository("alice")
 
   private fun show() {
     val viewModel =
@@ -50,6 +58,7 @@ class StudentProfileRouteTest {
             friends,
             friendLists,
             FakeNetworkMonitor(),
+            photos,
         )
     compose.setContent { PolySocialTheme { StudentProfileRoute({ backs++ }, viewModel) } }
   }
@@ -102,5 +111,26 @@ class StudentProfileRouteTest {
         .onNodeWithTag(C.Tag.scan_friend_note)
         .assertTextEquals("Léa will see your request in PolySocial.")
     assertEquals("alice", friends.friendship("alice~lea")?.requestedBy)
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun theStudentsPhoto_replacesTheirInitials() {
+    profiles.profiles["lea"] = lea.copy(photoUpdatedAt = Instant.parse("2026-12-07T09:00:00Z"))
+    photos.photos["lea"] = twoColorJpeg(8, 8)
+    show()
+
+    compose.waitUntil(5_000) {
+      compose.onAllNodesWithTag(C.Tag.profile_photo).fetchSemanticsNodes().isNotEmpty()
+    }
+    compose.onNodeWithText("LM").assertDoesNotExist()
+  }
+
+  @Test
+  fun aStudentWithoutAPhoto_showsTheirInitials() {
+    show()
+
+    compose.onNodeWithText("LM").assertIsDisplayed()
+    compose.onNodeWithTag(C.Tag.profile_photo).assertDoesNotExist()
   }
 }
