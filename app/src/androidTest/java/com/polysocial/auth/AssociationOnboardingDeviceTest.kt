@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; reused the shared verification test store, #330).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; isolated check-in test injection for #469 under
 // Lucas Pinto Ricardo’s supervision and approval).
 // Contributors: OpenAI Codex (default association onboarding and session cleanup integration,
@@ -88,35 +89,7 @@ class AssociationOnboardingDeviceTest {
   // Verify Email's Change address deletes the unverified account first (#225).
   @BindValue @JvmField val deletion: AccountDeletionRepository = fakeDeletion
   @BindValue @JvmField val network: NetworkMonitor = FakeNetworkMonitor()
-  @BindValue
-  @JvmField
-  val verificationStore: VerificationStore =
-      object : VerificationStore {
-        private val values = mutableMapOf<String, VerificationTiming>()
-
-        override suspend fun read(uid: String) = values[uid] ?: VerificationTiming()
-
-        override suspend fun write(uid: String, timing: VerificationTiming) {
-          values[uid] = timing
-        }
-
-        override suspend fun clear(uid: String) {
-          values.remove(uid)
-        }
-
-        private val addresses = mutableMapOf<String, VerificationTiming>()
-
-        override suspend fun readAddress(email: String) =
-            addresses[email.trim().lowercase()] ?: VerificationTiming()
-
-        override suspend fun writeAddress(email: String, timing: VerificationTiming) {
-          addresses[email.trim().lowercase()] = timing
-        }
-
-        override suspend fun clearAddress(email: String) {
-          addresses.remove(email.trim().lowercase())
-        }
-      }
+  @BindValue @JvmField val verificationStore: VerificationStore = MemoryVerificationStore()
   @BindValue @JvmField val verificationClock: VerificationClock = VerificationClock { 1000 }
   @BindValue
   @JvmField

@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; reused the shared verification test store, #330).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; onboarding saved state in tests, #303).
 // Contributors: OpenAI Codex (inject Profile placeholder in unrelated shell tests, #109).
 // Contributors: OpenAI Codex (Google dependency injection for #107).
@@ -67,33 +68,7 @@ class SignUpScreenTest {
   private val profiles = mockk<UserProfileRepository>()
   private val welcomeViewModel by lazy { com.polysocial.ui.auth.WelcomeViewModel(repository) }
   private lateinit var startViewModel: AppStartViewModel
-  private val verificationStore =
-      object : VerificationStore {
-        private val timings = mutableMapOf<String, VerificationTiming>()
-
-        override suspend fun read(uid: String) = timings[uid] ?: VerificationTiming()
-
-        override suspend fun write(uid: String, timing: VerificationTiming) {
-          timings[uid] = timing
-        }
-
-        override suspend fun clear(uid: String) {
-          timings.remove(uid)
-        }
-
-        private val addresses = mutableMapOf<String, VerificationTiming>()
-
-        override suspend fun readAddress(email: String) =
-            addresses[email.trim().lowercase()] ?: VerificationTiming()
-
-        override suspend fun writeAddress(email: String, timing: VerificationTiming) {
-          addresses[email.trim().lowercase()] = timing
-        }
-
-        override suspend fun clearAddress(email: String) {
-          addresses.remove(email.trim().lowercase())
-        }
-      }
+  private val verificationStore = MemoryVerificationStore()
   private lateinit var verificationViewModel: VerifyEmailViewModel
   private var session: AuthUser? = null
   private lateinit var profileSetupViewModel: ProfileSetupViewModel
