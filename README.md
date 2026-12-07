@@ -477,17 +477,27 @@ name/type editing, so re-check identity before approving again.
 ## Project links
 
 - **Figma mockups** are maintained on [M3](https://www.figma.com/design/7Gt7tmy1ikpNyNBh1P6QdY/App-Mockup?node-id=1930-1634). The [M2 page](https://www.figma.com/design/7Gt7tmy1ikpNyNBh1P6QdY/App-Mockup?node-id=123-467) shows the [M2 delivery version](https://www.figma.com/design/7Gt7tmy1ikpNyNBh1P6QdY/App-Mockup?version-id=2420714461856722284&node-id=130-657). The [M1 delivery snapshot](https://www.figma.com/design/7Gt7tmy1ikpNyNBh1P6QdY/App-Mockup?version-id=2410718999360391777&node-id=123-467) is in Figma version history.
-- **Scrum Board:** [GitHub Project](https://github.com/orgs/swent-polysocial/projects/1). The Product Backlog is draft items, and Sprint tasks are issues.
+- **Scrum Board:** [GitHub Project](https://github.com/orgs/swent-polysocial/projects/1) (private: sign in to GitHub with access to it). The Product Backlog is draft items, and Sprint tasks are issues.
 - **Wiki:** [Home](https://github.com/swent-polysocial/PolySocial/wiki), with the [Team Agreement](https://github.com/swent-polysocial/PolySocial/wiki/Team-Agreement) and [Architecture Diagram](https://github.com/swent-polysocial/PolySocial/wiki/Architecture-Diagram)
 - **Course:** [SwEnt project guidelines](https://github.com/swent-epfl/public/tree/main/project)
 
 ## Contributing
 
-How we work (branches, commits, reviews, Definition of Done) is in the wiki's [Team Agreement](https://github.com/swent-polysocial/PolySocial/wiki/Team-Agreement). [`AGENTS.md`](AGENTS.md) applies the same rules to AI coding agents, and [`CONTEXT.md`](CONTEXT.md) records the current design decisions. In short:
+Teammates and AI coding agents follow the same documents:
 
-- One issue, one branch, one PR: `feature/<issue>-<slug>`, `fix/…`, `chore/…`.
+- The wiki's [Team Agreement](https://github.com/swent-polysocial/PolySocial/wiki/Team-Agreement): how we work (Scrum, branches, commits, reviews, Definition of Done). It wins on any process question.
+- [`AGENTS.md`](AGENTS.md): the same rules for AI coding agents, with the project's fixed decisions, the architecture rules, the build and test commands and the Definition of Done.
+- [`CONTEXT.md`](CONTEXT.md): the current state, the design decisions in force, the known traps and the open questions. Read it before starting; a PR that changes a decision updates it.
+- [`MODULARITY.md`](MODULARITY.md): how to find existing code and reuse it only where it truly fits, before writing new code.
+- [`.github/skills/code-review/SKILL.md`](.github/skills/code-review/SKILL.md): the code-review skill, which reviews a PR or a local diff against the team's checklist.
+- The wiki's [Agentic Workflow](https://github.com/swent-polysocial/PolySocial/wiki/Agentic-Workflow): how the team develops PolySocial with AI coding agents, using these documents.
+
+In short:
+
+- One issue, one branch, one PR: `feature/<issue>-<slug>`, `fix/…`, `chore/…`. PR descriptions follow [the template](.github/pull_request_template.md).
 - Conventional Commit messages, for example `feat: add event map`.
-- At least one teammate approves before a PR is rebase-merged.
+- `./gradlew ktfmtFormat` before every commit, and the checks in [Running and testing](#running-and-testing) before a PR is ready for review.
+- At least one teammate approves before a PR is rebase-merged; a Security Rules change also needs the reviewer's sign-off and a deploy after the merge (see [Deploying to Firebase](#deploying-to-firebase)).
 - AI contributions are acknowledged in a comment at the top of each file.
 
 ## Team
