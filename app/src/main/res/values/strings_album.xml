@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Contributors: Claude (Opus 5.5, Anthropic) (the event album's screen, from Figma section 26, #426); Konstantinos Perdikeas (directed, reviewed and owns it). -->
+<resources>
+    <string name="album_title">Event album</string>
+    <string name="album_loading">Loading photos…</string>
+    <plurals name="album_meta">
+        <item quantity="one">%1$d photo · %2$s</item>
+        <item quantity="other">%1$d photos · %2$s</item>
+    </plurals>
+    <plurals name="album_meta_count">
+        <item quantity="one">%d photo</item>
+        <item quantity="other">%d photos</item>
+    </plurals>
+    <string name="album_were_there">You were there</string>
+    <string name="album_empty_title">No photos yet</string>
+    <string name="album_empty_body">Photos from the event will show here. Everyone who was there will see them.</string>
+    <string name="album_offline">You’re offline. Showing the photos saved on this phone.</string>
+    <string name="album_not_saved">Not saved on\nthis device</string>
+    <string name="album_photo">Photo %1$d of %2$d</string>
+    <string name="album_error_title">Couldn’t load the album</string>
+    <string name="album_error_body">Something went wrong. Check your connection and try again.</string>
+</resources>

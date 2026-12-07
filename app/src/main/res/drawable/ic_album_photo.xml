@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Contributors: Claude (Opus 5.5, Anthropic) (vector from the Figma "Album / Photo tile" component, #426); Konstantinos Perdikeas (directed, reviewed and owns it). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="28dp" android:height="28dp" android:viewportWidth="28" android:viewportHeight="28">
+    <group>
+        <path android:pathData="M5.83333,3.5H22.1667C23.4553,3.5 24.5,4.54467 24.5,5.83333V22.1667C24.5,23.4553 23.4553,24.5 22.1667,24.5H5.83333C4.54467,24.5 3.5,23.4553 3.5,22.1667V5.83333C3.5,4.54467 4.54467,3.5 5.83333,3.5Z"
+            android:strokeColor="#9B9BA5" android:strokeAlpha="0.6" android:strokeWidth="2.33333" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M12.8333,10.5C12.8333,11.7887 11.7887,12.8333 10.5,12.8333C9.21134,12.8333 8.16667,11.7887 8.16667,10.5C8.16667,9.21134 9.21134,8.16667 10.5,8.16667C11.7887,8.16667 12.8333,9.21134 12.8333,10.5Z"
+            android:strokeColor="#9B9BA5" android:strokeAlpha="0.6" android:strokeWidth="2.33333" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M24.5,17.5L20.8997,13.8997C20.4621,13.4622 19.8687,13.2165 19.25,13.2165C18.6313,13.2165 18.0379,13.4622 17.6003,13.8997L7,24.5"
+            android:strokeColor="#9B9BA5" android:strokeAlpha="0.6" android:strokeWidth="2.33333" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    </group>
+</vector>

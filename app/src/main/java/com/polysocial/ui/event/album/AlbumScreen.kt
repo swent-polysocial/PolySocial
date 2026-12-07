@@ -1,0 +1,422 @@
+// Contributors: Claude (Opus 5.5, Anthropic) (the album screen from Figma section 26, #426);
+// Konstantinos Perdikeas (directed, reviewed and owns it).
+package com.polysocial.ui.event.album
+
+import android.graphics.BitmapFactory
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.polysocial.R
+import com.polysocial.ui.common.ErrorState
+import com.polysocial.ui.common.OfflineBanner
+import com.polysocial.ui.common.SubpageHeader
+import com.polysocial.ui.theme.Bg
+import com.polysocial.ui.theme.Ink
+import com.polysocial.ui.theme.PlusJakartaSans
+import com.polysocial.ui.theme.Surface
+import com.polysocial.ui.theme.exact
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+
+/** Test tags of the album screen. */
+object AlbumTags {
+  const val SCREEN = "album_screen"
+  const val BACK = "album_back"
+  const val TITLE = "album_title"
+  const val META = "album_meta"
+  const val WERE_THERE = "album_were_there"
+  const val OFFLINE_BANNER = "album_offline_banner"
+  const val GRID = "album_grid"
+  const val EMPTY = "album_empty"
+
+  /** A loaded thumbnail's tile, by its photo's ID. */
+  fun photo(id: String) = "album_photo_$id"
+
+  /** A tile whose thumbnail is being read. */
+  const val LOADING_TILE = "album_loading_tile"
+
+  /** A tile whose thumbnail isn't saved on this device (offline). */
+  const val NOT_SAVED_TILE = "album_not_saved_tile"
+
+  /** A tile whose thumbnail couldn't be downloaded (online). */
+  const val PLACEHOLDER_TILE = "album_placeholder_tile"
+}
+
+/** The album of the event in the navigation arguments (#426); Back calls [onBack]. */
+@Composable
+fun AlbumRoute(onBack: () -> Unit, viewModel: AlbumViewModel = hiltViewModel()) {
+  val state by viewModel.uiState.collectAsStateWithLifecycle()
+  BackHandler(onBack = onBack)
+  AlbumScreen(state, onBack, viewModel::retry)
+}
+
+/**
+ * Draws [state] as Figma's "Event album" frames: the photos (02), loading (03), empty (04), offline
+ * (05) and couldn't load (06), whose Retry calls [onRetry]. Adding photos is #388's, and opening
+ * one full screen the next part of #426.
+ */
+@Composable
+fun AlbumScreen(
+    state: AlbumUiState,
+    onBack: () -> Unit,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+  Column(
+      modifier
+          .fillMaxSize()
+          .background(Bg)
+          .statusBarsPadding()
+          .navigationBarsPadding()
+          .testTag(AlbumTags.SCREEN)
+  ) {
+    SubpageHeader(R.string.album_title, AlbumTags.BACK, onBack)
+    when (state) {
+      is AlbumUiState.Loading -> LoadingAlbum(state.title)
+      is AlbumUiState.Loaded -> if (state.tiles.isEmpty()) EmptyAlbum(state) else PhotoGrid(state)
+      AlbumUiState.Failed ->
+          ErrorState(
+              title = stringResource(R.string.album_error_title),
+              message = stringResource(R.string.album_error_body),
+              onRetry = onRetry,
+              icon = R.drawable.ic_alert,
+          )
+    }
+  }
+}
+
+/** Frame 03: the title, "Loading photos…" and grey tiles. */
+@Composable
+private fun LoadingAlbum(title: String?) {
+  Grid {
+    header(HEADING_GAP) {
+      EventHeading(title, stringResource(R.string.album_loading), wereThere = false)
+    }
+    items(LOADING_TILES) { Tile(Surface, Modifier.testTag(AlbumTags.LOADING_TILE)) }
+  }
+}
+
+/** Frames 02 and 05: the photos, with the offline banner above them when offline. */
+@Composable
+private fun PhotoGrid(state: AlbumUiState.Loaded) {
+  val count = state.tiles.size
+  Grid(Modifier.testTag(AlbumTags.GRID)) {
+    header(HEADING_GAP) { EventHeading(state.title, metaOf(count, state.date), state.wereThere) }
+    if (state.offline) header { AlbumOfflineBanner() }
+    itemsIndexed(state.tiles, key = { _, tile -> tile.photo.id + "/" + tile.photo.uploadId }) {
+        index,
+        tile ->
+      PhotoTile(tile, index, count)
+    }
+  }
+}
+
+/** Frame 04: the title and the empty state, centred below it. */
+@Composable
+private fun EmptyAlbum(state: AlbumUiState.Loaded) {
+  Column(Modifier.fillMaxSize()) {
+    Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp)) {
+      EventHeading(state.title, metaOf(0, state.date), state.wereThere)
+      if (state.offline) {
+        Box(Modifier.padding(top = HEADING_GAP)) { AlbumOfflineBanner() }
+      }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+      Column(
+          Modifier.fillMaxWidth()
+              .verticalScroll(rememberScrollState())
+              .heightIn(min = maxHeight)
+              .padding(horizontal = 40.dp)
+              .testTag(AlbumTags.EMPTY),
+          verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
+          horizontalAlignment = Alignment.CenterHorizontally,
+      ) {
+        Box(Modifier.size(64.dp).background(Surface, CircleShape), Alignment.Center) {
+          Icon(
+              painterResource(R.drawable.ic_album_photo),
+              contentDescription = null,
+              tint = Color.Unspecified,
+              modifier = Modifier.size(26.dp),
+          )
+        }
+        Text(
+            stringResource(R.string.album_empty_title),
+            style = EMPTY_TITLE_STYLE,
+            color = Ink,
+            modifier = Modifier.semantics { heading() },
+        )
+        Text(
+            stringResource(R.string.album_empty_body),
+            style = EMPTY_BODY_STYLE,
+            color = AlbumInk2,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.width(280.dp),
+        )
+      }
+    }
+  }
+}
+
+/** The grid: 3 columns of square tiles, 4 dp apart, 20 dp from the edges. */
+@Composable
+private fun Grid(modifier: Modifier = Modifier, content: LazyGridScope.() -> Unit) {
+  LazyVerticalGrid(
+      columns = GridCells.Fixed(COLUMNS),
+      modifier = modifier.fillMaxSize(),
+      contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 20.dp),
+      horizontalArrangement = Arrangement.spacedBy(GRID_SPACING),
+      verticalArrangement = Arrangement.spacedBy(GRID_SPACING),
+      content = content,
+  )
+}
+
+/** A full-width row of the grid, [gap] above the next (with the grid's 4 dp spacing). */
+private fun LazyGridScope.header(gap: Dp = BANNER_GAP, content: @Composable () -> Unit) {
+  item(span = { GridItemSpan(maxLineSpan) }) {
+    Box(Modifier.padding(bottom = gap - GRID_SPACING)) { content() }
+  }
+}
+
+/**
+ * The event's title, [meta] ("23 photos · Fri 3 Oct") and, for a student who was there, the pill.
+ */
+@Composable
+private fun EventHeading(title: String?, meta: String, wereThere: Boolean) {
+  // Figma: the meta row starts 2 dp under the title, the pill centred on the meta's line.
+  Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    if (title != null) {
+      Text(
+          title,
+          style = TITLE_STYLE,
+          color = Ink,
+          modifier = Modifier.semantics { heading() }.testTag(AlbumTags.TITLE),
+      )
+    }
+    Row(
+        Modifier.heightIn(min = 23.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(meta, style = META_STYLE, color = AlbumInk2, modifier = Modifier.testTag(AlbumTags.META))
+      if (wereThere) {
+        Text(
+            stringResource(R.string.album_were_there),
+            style = PILL_STYLE,
+            color = AlbumGreen,
+            modifier =
+                Modifier.background(AlbumGreenSoft, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                    .testTag(AlbumTags.WERE_THERE),
+        )
+      }
+    }
+  }
+}
+
+/** Figma's "23 photos · Fri 3 Oct", or the count alone while the event can't be read. */
+@Composable
+private fun metaOf(count: Int, date: LocalDate?): String =
+    if (date == null) pluralStringResource(R.plurals.album_meta_count, count, count)
+    else pluralStringResource(R.plurals.album_meta, count, count, date.format(DAY_FORMAT))
+
+@Composable
+private fun AlbumOfflineBanner() {
+  OfflineBanner(
+      message = stringResource(R.string.album_offline),
+      tag = AlbumTags.OFFLINE_BANNER,
+      textStyle = OFFLINE_STYLE,
+      verticalAlignment = Alignment.Top,
+  )
+}
+
+/** One photo (Figma "Album / Photo tile"): its thumbnail, or a state while there is none. */
+@Composable
+private fun PhotoTile(tile: AlbumTile, index: Int, count: Int) {
+  val description = stringResource(R.string.album_photo, index + 1, count)
+  when (val thumbnail = tile.thumbnail) {
+    is AlbumThumbnail.Shown -> {
+      val image =
+          remember(thumbnail) {
+            BitmapFactory.decodeByteArray(thumbnail.bytes, 0, thumbnail.bytes.size)?.asImageBitmap()
+          }
+      if (image == null) {
+        PlaceholderTile(index, description)
+      } else {
+        Image(
+            image,
+            contentDescription = description,
+            contentScale = ContentScale.Crop,
+            modifier =
+                Modifier.aspectRatio(1f).clip(TILE_SHAPE).testTag(AlbumTags.photo(tile.photo.id)),
+        )
+      }
+    }
+    AlbumThumbnail.Loading ->
+        Tile(
+            Surface,
+            Modifier.semantics { contentDescription = description }.testTag(AlbumTags.LOADING_TILE),
+        )
+    AlbumThumbnail.Missing -> NotSavedTile(description)
+  }
+}
+
+/** A thumbnail that couldn't be read online: Figma's photo placeholder, in one of its colors. */
+@Composable
+private fun PlaceholderTile(index: Int, description: String) {
+  Tile(
+      PLACEHOLDER_COLORS[index % PLACEHOLDER_COLORS.size],
+      Modifier.semantics { contentDescription = description }.testTag(AlbumTags.PLACEHOLDER_TILE),
+  ) {
+    Icon(
+        painterResource(R.drawable.ic_album_photo),
+        contentDescription = null,
+        tint = Color.Unspecified,
+        modifier = Modifier.size(28.dp),
+    )
+  }
+}
+
+/** Figma's "Not saved" tile. */
+@Composable
+private fun NotSavedTile(description: String) {
+  Tile(
+      Surface,
+      Modifier.semantics(mergeDescendants = true) { contentDescription = description }
+          .testTag(AlbumTags.NOT_SAVED_TILE),
+  ) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      Icon(
+          painterResource(R.drawable.ic_cloud_off),
+          contentDescription = null,
+          tint = Color.Unspecified,
+          modifier = Modifier.size(22.dp),
+      )
+      Text(
+          stringResource(R.string.album_not_saved),
+          style = NOT_SAVED_STYLE,
+          color = AlbumInk2,
+          textAlign = TextAlign.Center,
+      )
+    }
+  }
+}
+
+/** A square tile of [color] with 8 dp corners, its [content] centred. */
+@Composable
+private fun Tile(
+    color: Color,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit = {},
+) {
+  Box(
+      modifier.aspectRatio(1f).clip(TILE_SHAPE).background(color),
+      contentAlignment = Alignment.Center,
+  ) {
+    content()
+  }
+}
+
+private const val COLUMNS = 3
+
+/** Figma's loading frame: five rows of grey tiles. */
+private const val LOADING_TILES = 15
+
+private val TILE_SHAPE = RoundedCornerShape(8.dp)
+
+private val GRID_SPACING = 4.dp
+
+/** From the meta row to the banner or the grid (Figma 121 → 136). */
+private val HEADING_GAP = 15.dp
+
+/** From the offline banner to the grid. */
+private val BANNER_GAP = 12.dp
+
+/** Figma section 26's colors (its variables), where they differ from the app theme's. */
+internal val AlbumInk2 = Color(0xFF5D5D68)
+internal val AlbumGreen = Color(0xFF2F9E6B)
+private val AlbumGreenSoft = Color(0xFFE5F4EC)
+
+/** The placeholder tiles' colors, in Figma's order. */
+private val PLACEHOLDER_COLORS =
+    listOf(
+        Color(0xFFEAF0FD),
+        Color(0xFFFDEDED),
+        AlbumGreenSoft,
+        Color(0xFFFBF1E1),
+        Color(0xFFDCEAD3),
+        Color(0xFFCFE1F2),
+        Color(0xFFF5F5F2),
+    )
+
+/** Figma's "Fri 3 Oct". */
+private val DAY_FORMAT = DateTimeFormatter.ofPattern("EEE d MMM")
+
+private fun jakarta(weight: FontWeight, size: Int, lineHeight: Float? = null) =
+    TextStyle(
+            fontFamily = PlusJakartaSans,
+            fontWeight = weight,
+            fontSize = size.sp,
+            lineHeight = lineHeight?.sp ?: TextStyle.Default.lineHeight,
+        )
+        .exact()
+
+private val TITLE_STYLE = jakarta(FontWeight.ExtraBold, 22)
+private val META_STYLE = jakarta(FontWeight.Normal, 13)
+private val PILL_STYLE = jakarta(FontWeight.Bold, 12)
+private val OFFLINE_STYLE = jakarta(FontWeight.SemiBold, 13, 19f)
+private val NOT_SAVED_STYLE = jakarta(FontWeight.SemiBold, 11, 14f)
+private val EMPTY_TITLE_STYLE = jakarta(FontWeight.Bold, 17)
+private val EMPTY_BODY_STYLE = jakarta(FontWeight.Normal, 14, 20f)

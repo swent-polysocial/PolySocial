@@ -1,0 +1,199 @@
+// Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests of the album's frames, #426);
+// Konstantinos Perdikeas (directed, reviewed and owns them).
+package com.polysocial.ui.event.album
+
+import android.content.Context
+import android.graphics.Bitmap
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.polysocial.R
+import com.polysocial.model.photo.Photo
+import com.polysocial.model.photo.PhotoStatus
+import com.polysocial.resources.C
+import com.polysocial.ui.theme.PolySocialTheme
+import java.io.ByteArrayOutputStream
+import java.time.Instant
+import java.time.LocalDate
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.GraphicsMode
+
+/** The album (#426) in each of its Figma section 26 frames: 02, 03, 04, 05 and 06. */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class AlbumScreenTest {
+  @get:Rule val rule = createComposeRule()
+
+  private val context = ApplicationProvider.getApplicationContext<Context>()
+  private var backs = 0
+  private var retries = 0
+  private val date = LocalDate.of(2026, 10, 2)
+
+  private fun string(id: Int, vararg args: Any) = context.getString(id, *args)
+
+  private fun show(state: AlbumUiState) {
+    rule.setContent { PolySocialTheme { AlbumScreen(state, { backs++ }, { retries++ }) } }
+  }
+
+  private fun absent(tag: String) = rule.onAllNodesWithTag(tag).assertCountEquals(0)
+
+  private fun tile(id: String, thumbnail: AlbumThumbnail) =
+      AlbumTile(
+          Photo("event", id, "someone", "upload", PhotoStatus.READY, Instant.EPOCH, Instant.MAX),
+          thumbnail,
+      )
+
+  private fun loaded(
+      tiles: List<AlbumTile>,
+      wereThere: Boolean = false,
+      offline: Boolean = false,
+      title: String? = "Balélec warm-up",
+      date: LocalDate? = this.date,
+  ) = AlbumUiState.Loaded(title, date, wereThere, tiles, offline)
+
+  /** A real 2 × 2 JPEG, as a thumbnail's bytes. */
+  private fun jpeg(): ByteArray {
+    val bitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
+    return ByteArrayOutputStream()
+        .also { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        .toByteArray()
+  }
+
+  @Test
+  fun frame02_showsTheEventTheCountTheDate_andEachThumbnail() {
+    show(
+        loaded(
+            listOf(
+                tile("a_0", AlbumThumbnail.Shown(jpeg())),
+                tile("b_0", AlbumThumbnail.Loading),
+            )
+        )
+    )
+
+    rule.onNodeWithTag(AlbumTags.TITLE).assertTextEquals("Balélec warm-up")
+    rule.onNodeWithTag(AlbumTags.META).assertTextEquals("2 photos · Fri 2 Oct")
+    rule.onNodeWithTag(AlbumTags.photo("a_0")).assertIsDisplayed()
+    rule.onNodeWithContentDescription(string(R.string.album_photo, 1, 2)).assertIsDisplayed()
+    rule.onAllNodesWithTag(AlbumTags.LOADING_TILE).assertCountEquals(1)
+    absent(AlbumTags.OFFLINE_BANNER)
+    absent(AlbumTags.WERE_THERE)
+    absent(AlbumTags.EMPTY)
+  }
+
+  @Test
+  fun frame02_aStudentWhoWasThere_seesThePill() {
+    show(loaded(listOf(tile("a_0", AlbumThumbnail.Loading)), wereThere = true))
+
+    rule.onNodeWithTag(AlbumTags.WERE_THERE).assertTextEquals(string(R.string.album_were_there))
+  }
+
+  @Test
+  fun oneOnlyPhoto_isCountedInTheSingular() {
+    show(loaded(listOf(tile("a_0", AlbumThumbnail.Loading))))
+
+    rule.onNodeWithTag(AlbumTags.META).assertTextEquals("1 photo · Fri 2 Oct")
+  }
+
+  @Test
+  fun anEventThatCantBeRead_showsTheCountAlone_andNoTitle() {
+    show(loaded(listOf(tile("a_0", AlbumThumbnail.Loading)), title = null, date = null))
+
+    rule.onNodeWithTag(AlbumTags.META).assertTextEquals("1 photo")
+    absent(AlbumTags.TITLE)
+  }
+
+  @Test
+  fun aThumbnailThatCantBeDecoded_orDownloaded_showsThePlaceholder_andOfflineNotSaved() {
+    show(
+        loaded(
+            listOf(
+                tile("a_0", AlbumThumbnail.Shown(byteArrayOf(1, 2, 3))),
+                tile("b_0", AlbumThumbnail.Missing),
+            ),
+            offline = false,
+        )
+    )
+    rule.onAllNodesWithTag(AlbumTags.PLACEHOLDER_TILE).assertCountEquals(1)
+    rule.onNodeWithTag(AlbumTags.NOT_SAVED_TILE).assertIsDisplayed()
+    absent(AlbumTags.photo("a_0"))
+  }
+
+  @Test
+  fun frame05_offline_showsTheBanner_andNotSavedTiles() {
+    show(
+        loaded(
+            listOf(tile("a_0", AlbumThumbnail.Shown(jpeg())), tile("b_0", AlbumThumbnail.Missing)),
+            offline = true,
+        )
+    )
+
+    rule.onNodeWithText(string(R.string.album_offline)).assertIsDisplayed()
+    rule.onNodeWithTag(AlbumTags.NOT_SAVED_TILE).assertIsDisplayed()
+    rule.onNodeWithText("Not saved on\nthis device").assertIsDisplayed()
+    rule.onNodeWithTag(AlbumTags.photo("a_0")).assertIsDisplayed()
+  }
+
+  @Test
+  fun frame03_loading_showsTheTitle_andGreyTiles() {
+    show(AlbumUiState.Loading("Balélec warm-up"))
+
+    rule.onNodeWithTag(AlbumTags.TITLE).assertTextEquals("Balélec warm-up")
+    rule.onNodeWithTag(AlbumTags.META).assertTextEquals(string(R.string.album_loading))
+    assertTrue(rule.onAllNodesWithTag(AlbumTags.LOADING_TILE).fetchSemanticsNodes().isNotEmpty())
+    absent(AlbumTags.GRID)
+  }
+
+  @Test
+  fun frame04_empty_saysSo_underTheEvent() {
+    show(loaded(emptyList(), wereThere = true))
+
+    rule.onNodeWithTag(AlbumTags.EMPTY).assertIsDisplayed()
+    rule.onNodeWithText(string(R.string.album_empty_title)).assertIsDisplayed()
+    rule.onNodeWithText(string(R.string.album_empty_body)).assertIsDisplayed()
+    rule.onNodeWithTag(AlbumTags.META).assertTextEquals("0 photos · Fri 2 Oct")
+    rule.onNodeWithTag(AlbumTags.WERE_THERE).assertIsDisplayed()
+    absent(AlbumTags.GRID)
+    absent(AlbumTags.OFFLINE_BANNER)
+  }
+
+  @Test
+  fun frame04_emptyOffline_keepsTheBanner() {
+    show(loaded(emptyList(), offline = true))
+
+    rule.onNodeWithTag(AlbumTags.EMPTY).assertIsDisplayed()
+    rule.onNodeWithTag(AlbumTags.OFFLINE_BANNER).assertIsDisplayed()
+  }
+
+  @Test
+  fun frame06_couldntLoad_retries() {
+    show(AlbumUiState.Failed)
+
+    rule.onNodeWithText(string(R.string.album_error_title)).assertIsDisplayed()
+    rule.onNodeWithText(string(R.string.album_error_body)).assertIsDisplayed()
+    rule.onNodeWithTag(C.Tag.error_retry).performClick()
+
+    assertEquals(1, retries)
+  }
+
+  @Test
+  fun back_leaves() {
+    show(AlbumUiState.Loading(null))
+
+    rule.onNodeWithTag(AlbumTags.BACK).performClick()
+
+    assertEquals(1, backs)
+    rule.onNodeWithText(string(R.string.album_title)).assertIsDisplayed()
+  }
+}
