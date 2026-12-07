@@ -18,6 +18,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the username fake, for Add by username, #452).
 // Contributors: Claude (Opus 5.5, Anthropic) (a fake check-in repository for the Entrance QR's
 // ViewModel, #468); Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (bound the album's fake, #426); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.profile
 
 import androidx.compose.ui.test.*
@@ -55,6 +57,9 @@ import com.polysocial.model.friend.FriendRepository
 import com.polysocial.model.group.FakeGroupRepository
 import com.polysocial.model.group.GroupModule
 import com.polysocial.model.group.GroupRepository
+import com.polysocial.model.photo.FakePhotoRepository
+import com.polysocial.model.photo.PhotoModule
+import com.polysocial.model.photo.PhotoRepository
 import com.polysocial.model.registration.FakeRegistrationRepository
 import com.polysocial.model.registration.RegistrationModule
 import com.polysocial.model.registration.RegistrationRepository
@@ -85,6 +90,7 @@ import org.robolectric.annotation.Config
     AssociationModule::class,
     AuthModule::class,
     CheckInModule::class,
+    PhotoModule::class,
     EventModule::class,
     UserProfileModule::class,
     FirebaseModule::class,
@@ -126,6 +132,7 @@ class LogoutInjectionTest {
   @BindValue @JvmField val publicProfiles: PublicProfileRepository = FakePublicProfileRepository()
   @BindValue @JvmField val usernames: UsernameRepository = FakeUsernameRepository()
   @BindValue @JvmField val checkIns: CheckInRepository = FakeCheckInRepository()
+  @BindValue @JvmField val photos: PhotoRepository = FakePhotoRepository()
   @BindValue @JvmField val associations: AssociationRepository = FakeAssociationRepository()
   // Hilt checks at build time that every @HiltViewModel's dependencies are bound, including
   // DeleteAccountViewModel's, and the real deletion repository needs the uninstalled Firestore.
