@@ -3,6 +3,7 @@ package com.polysocial.model.user
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
@@ -24,12 +25,14 @@ import com.polysocial.model.network.FakeNetworkMonitor
 import com.polysocial.model.photo.finishedUpload
 import com.polysocial.model.photo.runningUpload
 import com.polysocial.model.photo.storageError
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import java.io.File
 import java.io.IOException
 import java.time.Instant
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runCurrent
@@ -68,6 +71,9 @@ class FirebaseProfilePhotoRepositoryTest {
 
   /** What the next uploads fail with, in order: null succeeds. */
   private val uploadFailures = ArrayDeque<Exception?>()
+
+  /** Whether the next uploads keep running, never ending until they are cancelled. */
+  private var uploadsHang = false
 
   /** The bytes uploaded, with their content type, in order. */
   private val uploads = mutableListOf<Pair<ByteArray, String?>>()
@@ -133,7 +139,8 @@ class FirebaseProfilePhotoRepositoryTest {
     every { ownFile.putBytes(any(), any()) } answers
         {
           uploads += firstArg<ByteArray>() to secondArg<StorageMetadata>().contentType
-          finishedUpload(firstArg<ByteArray>().size, uploadFailures.removeFirstOrNull())
+          if (uploadsHang) runningUpload()
+          else finishedUpload(firstArg<ByteArray>().size, uploadFailures.removeFirstOrNull())
         }
     every { ownFile.delete() } answers
         {
@@ -267,6 +274,21 @@ class FirebaseProfilePhotoRepositoryTest {
 
     assertEquals(SetProfilePhotoResult.UnexpectedError, repository.setPhoto(jpeg))
     noTimeWritten()
+  }
+
+  @Test
+  fun aSaveTheCallerCancelled_isFinishedByTheNextAttempt() = runTest {
+    uploadsHang = true
+    val caller = launch { repository.setPhoto(jpeg) }
+    runCurrent()
+    caller.cancel()
+    caller.join()
+
+    uploadsHang = false
+    assertEquals(SetProfilePhotoResult.Saved, repository.setPhoto(jpeg))
+    // The photo is sent again, whole, then both times are set.
+    assertEquals(2, uploads.size)
+    assertTrue(bothHoldTheServerTime())
   }
 
   // -- removePhoto --
@@ -448,5 +470,62 @@ class FirebaseProfilePhotoRepositoryTest {
     assertTrue(repository.readPhoto("u2", time) is ProfilePhotoResult.Photo)
     assertTrue(repository.readPhoto("u2", time) is ProfilePhotoResult.Photo)
     verify(exactly = 2) { otherFile.getBytes(any()) }
+  }
+
+  @Test
+  fun aCachedPhotoTheSessionsCleanupOvertook_isNotShown() = runTest {
+    // The photo is in the cache, and logout clears it right after it was read: a new session.
+    val racing = mockk<ProfilePhotoCache>()
+    every { racing.session } returnsMany listOf(1L, 2L)
+    coEvery { racing.read("u2", time) } returns jpeg
+    val repository = FirebaseProfilePhotoRepository({ db }, { storage }, auth, network, racing)
+
+    assertEquals(ProfilePhotoResult.UnexpectedError, repository.readPhoto("u2", time))
+    verify(exactly = 0) { root.child(any()) }
+  }
+
+  @Test
+  fun aReadTheCallerCancelled_cachesNothing_andTheNextReadDownloadsIt() = runTest {
+    val downloading = CompletableDeferred<Unit>()
+    val late = TaskCompletionSource<ByteArray>()
+    val answers = ArrayDeque(listOf(late.task, Tasks.forResult(jpeg)))
+    every { otherFile.getBytes(any()) } answers
+        {
+          downloading.complete(Unit)
+          answers.removeFirst()
+        }
+    var result: ProfilePhotoResult? = null
+    val caller = launch { result = repository.readPhoto("u2", time) }
+    downloading.await()
+
+    caller.cancel()
+    caller.join()
+    // The download the caller left still ends: nobody shows or caches it.
+    late.setResult(byteArrayOf(9))
+
+    assertNull(result)
+    assertNull(cache.read("u2", time))
+    assertArrayEquals(jpeg, (repository.readPhoto("u2", time) as ProfilePhotoResult.Photo).jpeg)
+    assertArrayEquals(jpeg, cache.read("u2", time))
+  }
+
+  @Test
+  fun everyCallRefusedOffline_worksOnceTheDeviceIsBackOnline() = runTest {
+    downloads(Tasks.forResult(jpeg))
+    network.online = false
+    assertEquals(SetProfilePhotoResult.NetworkError, repository.setPhoto(jpeg))
+    assertEquals(ProfilePhotoResult.NetworkError, repository.readPhoto("u2", time))
+
+    network.online = true
+    assertEquals(SetProfilePhotoResult.Saved, repository.setPhoto(jpeg))
+    assertTrue(bothHoldTheServerTime())
+    assertArrayEquals(jpeg, (repository.readPhoto("u2", time) as ProfilePhotoResult.Photo).jpeg)
+
+    network.online = false
+    assertEquals(RemoveProfilePhotoResult.NetworkError, repository.removePhoto())
+    network.online = true
+    assertEquals(RemoveProfilePhotoResult.Removed, repository.removePhoto())
+    assertNull(times[profile])
+    assertNull(times[publicProfile])
   }
 }
