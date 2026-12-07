@@ -5,8 +5,8 @@ package com.polysocial.model.user
 import kotlinx.coroutines.CompletableDeferred
 
 /**
- * In-memory [UsernameRepository] for tests. It follows the [UsernameRepository] contracts and checks
- * in the order the Firestore repository must: the name's format ([usernameError]), then
+ * In-memory [UsernameRepository] for tests. It follows the [UsernameRepository] contracts and
+ * checks in the order the Firestore repository must: the name's format ([usernameError]), then
  * [lookUpFailure] or [setFailure] (like an offline device), then the signed-in student, then who
  * holds the name.
  *
@@ -54,7 +54,8 @@ class FakeUsernameRepository(var currentUid: String? = "test-student") : Usernam
     }
     val uid = currentUid ?: return SetUsernameResult.UnexpectedError
     val holder = names[name]
-    if (holder != null) return if (holder == uid) SetUsernameResult.Saved else SetUsernameResult.Taken
+    if (holder != null)
+        return if (holder == uid) SetUsernameResult.Saved else SetUsernameResult.Taken
     names.values.removeAll { it == uid }
     names[name] = uid
     return SetUsernameResult.Saved

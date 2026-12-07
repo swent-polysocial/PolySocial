@@ -13,8 +13,7 @@ import kotlinx.coroutines.flow.map
  * In-memory [RegistrationRepository] for tests. It follows the [RegistrationRepository] contracts
  * and checks in the same order as `FirestoreRegistrationRepository`: an ID that can't be a document
  * ID, then the signed-in user, then [registerFailure] or [cancelFailure], then the stored
- * registrations.
- * Only the events in [readableEventIds] can be registered for; any other ID is
+ * registrations. Only the events in [readableEventIds] can be registered for; any other ID is
  * [RegisterResult.NotFound], like a missing or private event. A student who isn't registered yet
  * gets [RegisterResult.Full] for the events in [fullEventIds], like an event at its capacity.
  *
@@ -37,7 +36,9 @@ class FakeRegistrationRepository(var currentUid: String? = "test-student") :
   /** When set, [cancel] returns this result instead of cancelling, like a failed write. */
   var cancelFailure: CancelRegistrationResult? = null
 
-  /** When true, [observeMyRegistrations] emits [MyRegistrationsResult.Error], like a failed query. */
+  /**
+   * When true, [observeMyRegistrations] emits [MyRegistrationsResult.Error], like a failed query.
+   */
   var readFailure = false
 
   /** The `fromCache` flag [observeMyRegistrations] reports, to simulate being offline. */

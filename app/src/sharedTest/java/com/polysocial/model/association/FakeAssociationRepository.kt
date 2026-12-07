@@ -1,4 +1,5 @@
-// Contributors: OpenAI Codex (GPT-6.2 Sol, high; association observation fake and terminal errors, #386).
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; association observation fake and terminal errors,
+// #386).
 // Contributors: Claude (test fake for association profiles, #126).
 package com.polysocial.model.association
 
@@ -10,9 +11,9 @@ import kotlinx.coroutines.flow.transformWhile
 
 /**
  * In-memory [AssociationRepository] for tests of the screens built on it (#125, #127, #128, #134).
- * Set the next result of each operation, and check how often each one was called and with what.
- * Set [gate] to keep every operation suspended until the test completes it, to observe a loading
- * or saving state.
+ * Set the next result of each operation, and check how often each one was called and with what. Set
+ * [gate] to keep every operation suspended until the test completes it, to observe a loading or
+ * saving state.
  */
 class FakeAssociationRepository(
     getAssociationResult: AssociationResult = AssociationResult.NotFound,
@@ -62,10 +63,12 @@ class FakeAssociationRepository(
   override fun observeAssociation(uid: String) = flow {
     requestedUids += uid
     gate?.await()
-    emitAll(observations.transformWhile { delivery ->
-      emit(delivery.observation)
-      !delivery.endsCollection
-    })
+    emitAll(
+        observations.transformWhile { delivery ->
+          emit(delivery.observation)
+          !delivery.endsCollection
+        }
+    )
   }
 
   override suspend fun createAssociation(association: Association): CreateAssociationResult {

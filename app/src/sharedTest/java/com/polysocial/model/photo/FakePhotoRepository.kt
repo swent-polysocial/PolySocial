@@ -16,10 +16,10 @@ import kotlinx.coroutines.flow.map
  * In-memory [PhotoRepository] for tests, following its contracts: [upload] checks the signed-in
  * user, then the files' limits, then [uploadFailure], then a free slot; a stored photo gets [now]
  * as its time and expires [PHOTO_LIFETIME] later. Like the other fakes, it doesn't check who may
- * see an album: set [observeFailure], [uploadFailure], [readFailure] or [deleteFailure] for what the
- * rules or the network refuse. Like the real repository, a stale photo, whose slot now holds another
- * upload (a different upload ID), never reads, finishes or deletes the replacement. An upload
- * reports its progress as 0 once the document is written, then after the thumbnail, then 1.
+ * see an album: set [observeFailure], [uploadFailure], [readFailure] or [deleteFailure] for what
+ * the rules or the network refuse. Like the real repository, a stale photo, whose slot now holds
+ * another upload (a different upload ID), never reads, finishes or deletes the replacement. An
+ * upload reports its progress as 0 once the document is written, then after the thumbnail, then 1.
  *
  * @property currentUid the signed-in student, or null when nobody is signed in.
  * @property now the time the fake uses as the server's, and to hide expired photos.
@@ -68,7 +68,8 @@ class FakePhotoRepository(
   /** Stores [photo] with [stored] files (none for a pending upload), like another student's. */
   fun seedPhoto(photo: Photo, stored: PreparedPhoto? = null) {
     photos.value += (photo.eventId to photo.id) to photo
-    if (stored != null) files[photo.eventId to photo.id] = stored else files -= photo.eventId to photo.id
+    if (stored != null) files[photo.eventId to photo.id] = stored
+    else files -= photo.eventId to photo.id
   }
 
   /** The stored photo [photoId] of [eventId], or null. */
@@ -153,8 +154,7 @@ class FakePhotoRepository(
     return UploadPhotoResult.Uploaded(stored.id)
   }
 
-  override suspend fun readThumbnail(photo: Photo): PhotoBytesResult =
-      read(photo) { it.thumbnail }
+  override suspend fun readThumbnail(photo: Photo): PhotoBytesResult = read(photo) { it.thumbnail }
 
   override suspend fun readFullPhoto(photo: Photo): PhotoBytesResult = read(photo) { it.full }
 

@@ -1,4 +1,5 @@
-// Contributors: Claude (Fable 5.1, Anthropic) drafted the account deletion fake for #206; Mohamed Khellaf (reviewed and revised).
+// Contributors: Claude (Fable 5.1, Anthropic) drafted the account deletion fake for #206; Mohamed
+// Khellaf (reviewed and revised).
 package com.polysocial.model.account
 
 import kotlinx.coroutines.CompletableDeferred

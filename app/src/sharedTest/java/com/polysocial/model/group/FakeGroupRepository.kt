@@ -33,8 +33,8 @@ import kotlinx.coroutines.flow.map
  * The observe flows read [currentUid], [readFailure] and, for [observeGroups], [readableEventIds]
  * when their collection starts, as the real listeners read the user and are checked by the rules.
  * With nobody signed in, they end with their `UnexpectedError`, like the real ones. They keep
- * emitting for the user read then: changing [currentUid] later changes only the writes and the
- * next collections, so a ViewModel test can't simulate an account change with a running one.
+ * emitting for the user read then: changing [currentUid] later changes only the writes and the next
+ * collections, so a ViewModel test can't simulate an account change with a running one.
  *
  * A `FakeMessageRepository` doesn't know these groups' members unless its `membersOf` reads them
  * from [memberUidsOf], and its group chat markers aren't deleted by [leaveGroup] unless
@@ -52,7 +52,9 @@ class FakeGroupRepository(var currentUid: String? = "test-student") : GroupRepos
   /** When set, every write returns this result instead of writing, like a failed transaction. */
   var writeFailure: GroupWriteResult? = null
 
-  /** When set, the observe flows emit Loading, then this failure and end, like a failed listener. */
+  /**
+   * When set, the observe flows emit Loading, then this failure and end, like a failed listener.
+   */
   var readFailure: ReadFailure? = null
 
   /** The `fromCache` flag the observe flows report, to simulate reading from the offline cache. */
@@ -77,8 +79,8 @@ class FakeGroupRepository(var currentUid: String? = "test-student") : GroupRepos
   private var created = 0
 
   /**
-   * Stores a group directly, like one other students formed, and returns it. Its first member is its
-   * creator, so [memberUids] can't be empty: a stored group always has a member.
+   * Stores a group directly, like one other students formed, and returns it. Its first member is
+   * its creator, so [memberUids] can't be empty: a stored group always has a member.
    */
   fun seedGroup(
       eventId: String,
@@ -94,7 +96,9 @@ class FakeGroupRepository(var currentUid: String? = "test-student") : GroupRepos
   /** The stored groups of [eventId], oldest first. */
   fun groupsOf(eventId: String): List<Group> = groups.value[eventId].orEmpty()
 
-  /** The members of the stored group [groupId] of [eventId], or null when there is no such group. */
+  /**
+   * The members of the stored group [groupId] of [eventId], or null when there is no such group.
+   */
   fun memberUidsOf(eventId: String, groupId: String): List<String>? =
       groupsOf(eventId).firstOrNull { it.id == groupId }?.memberUids
 

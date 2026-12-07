@@ -50,8 +50,8 @@ class FakeFriendRepository(
   var removeFailure: FriendshipActionResult? = null
 
   /**
-   * When set, [sendRequest] writes (or refuses) as usual, then waits for this before returning:
-   * a response the server sends late, after the listener may already show newer changes.
+   * When set, [sendRequest] writes (or refuses) as usual, then waits for this before returning: a
+   * response the server sends late, after the listener may already show newer changes.
    */
   var sendResponseGate: CompletableDeferred<Unit>? = null
 
@@ -75,8 +75,8 @@ class FakeFriendRepository(
   }
 
   /**
-   * The `fromCache` flag [observeFriendships] reports, to simulate being offline. Changing it
-   * emits a new result, like a listener that includes metadata changes.
+   * The `fromCache` flag [observeFriendships] reports, to simulate being offline. Changing it emits
+   * a new result, like a listener that includes metadata changes.
    */
   var readFromCache: Boolean
     get() = fromCache.value
@@ -134,7 +134,8 @@ class FakeFriendRepository(
             .transformWhile {
               emit(it)
               it is FriendshipsResult.Success
-            })
+            }
+    )
   }
 
   override suspend fun sendRequest(otherUid: String): SendFriendRequestResult {
@@ -170,7 +171,8 @@ class FakeFriendRepository(
             status = FriendshipStatus.PENDING,
             createdAt = serverTime(),
             acceptedAt = null,
-        ))
+        )
+    )
     return SendFriendRequestResult.Sent
   }
 

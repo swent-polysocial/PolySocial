@@ -25,9 +25,9 @@ import kotlinx.coroutines.flow.map
  *
  * Like the Security Rules, only the two students of a pair ID read its chat, whether or not it
  * exists and whether or not they are friends, and only while their friendship (see [friendshipOf])
- * is accepted can either send or unsend their own message; the first message creates the chat. Each call checks and writes in
- * one step, so two first messages never race here. Unlike the Security Rules, it doesn't check
- * deletion markers or account types.
+ * is accepted can either send or unsend their own message; the first message creates the chat. Each
+ * call checks and writes in one step, so two first messages never race here. Unlike the Security
+ * Rules, it doesn't check deletion markers or account types.
  *
  * The observe flows read [currentUid] and [readFailure] when their collection starts, as the real
  * listeners read the user and are checked by the rules then, and keep emitting for that user:
