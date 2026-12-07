@@ -700,13 +700,13 @@ async function withFailingDelete(path, run) {
   }
 }
 
-/** Runs deleteAccount's handler for `uid`, signed in just now, on `firestore`. */
-function deleteAs(uid, firestore = db) {
+/** Runs deleteAccount's handler for `uid`, signed in just now, on `firestore` and `cloudStorage`. */
+function deleteAs(uid, firestore = db, cloudStorage = storage) {
   return deleteAccountHandler({
     auth: { uid, token: { auth_time: 1_000_000 } },
     db: firestore,
     adminAuth: auth,
-    storage,
+    storage: cloudStorage,
     now: () => 1_000_000 * 1000,
     logger: { error() {}, warn() {} },
   });
@@ -869,6 +869,64 @@ test("once deleteAccount has returned, none of the student's album files exist (
   // Nothing is left, which isn't an error.
   assert.equal((await callDeleteAccount(idToken)).status, 200);
 });
+
+/**
+ * The emulator's Cloud Storage, with the deletion of the first file a listing returns failing
+ * once, as an unreachable server: only the album step lists files, so the profile photo's
+ * deletion still runs.
+ */
+function failingListedFileDeletion() {
+  let failed = false;
+  return {
+    bucket() {
+      const bucket = storage.bucket();
+      const getFiles = bucket.getFiles.bind(bucket);
+      bucket.getFiles = async (...args) => {
+        const [files] = await getFiles(...args);
+        for (const file of files) {
+          const remove = file.delete.bind(file);
+          file.delete = async (...options) => {
+            if (failed) return remove(...options);
+            failed = true;
+            throw Object.assign(new Error("Fictional failure"), { code: 503 });
+          };
+        }
+        return [files];
+      };
+      return bucket;
+    },
+  };
+}
+
+// A run stopped in the album step keeps the photo documents it hadn't deleted, so the retry finds
+// them again, and the Auth user, so the student can retry; the retry deletes what is left, files
+// already gone included (#425). The account has nothing else a batch deletes, so the first batch
+// is the album's documents', after their files.
+for (const [stop, failing, filesLeft] of [
+  ["at a file", () => [db, failingListedFileDeletion()], (left, kept) => left.length > kept.length],
+  ["before the documents", () => [failingBatchCommit(1), storage], (left, kept) => left.length === kept.length],
+]) {
+  test(`an album step stopped ${stop} keeps the Auth user and the photos, and Retry deletes them (#425)`, async () => {
+    const uid = await seedUser("student@epfl.ch", { accountType: "student" });
+    const other = await seedUser("other@epfl.ch", { accountType: "student" });
+    await seedAlbumPhoto(db, storage, "e1", `${uid}_0`, uid, uploadIdOf(1));
+    await seedAlbumPhoto(db, storage, "e2", `${uid}_1`, uid, uploadIdOf(2));
+    const kept = (await seedAlbumPhoto(db, storage, "e1", `${other}_0`, other, uploadIdOf(3))).sort();
+    const idToken = await signIn("student@epfl.ch");
+
+    await assert.rejects(deleteAs(uid, ...failing()), { code: "unavailable" });
+
+    assert.equal(await authUserExists(uid), true);
+    assert.equal((await pathsIn(db, "photos")).length, 3);
+    const left = await filesIn(storage);
+    assert.ok(kept.every((path) => left.includes(path)) && filesLeft(left, kept), left.join());
+
+    assert.equal((await callDeleteAccount(idToken)).status, 200);
+    assert.deepEqual(await filesIn(storage), kept);
+    assert.deepEqual(await pathsIn(db, "photos"), [`events/e1/photos/${other}_0`]);
+    assert.equal(await authUserExists(uid), false);
+  });
+}
 
 // A student without a username can recreate their profile as an association's while their
 // check-in stays (#566, point 13): the first transaction refuses it before anything is written.
