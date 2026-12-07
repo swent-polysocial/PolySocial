@@ -6,6 +6,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the username fake, for Add by username, #452).
 // Contributors: Claude (Opus 5.5, Anthropic) (a fake check-in repository for the Entrance QR's
 // ViewModel, #468); Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (bound the album's fake, #426); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.endtoend
 
 import androidx.compose.ui.test.assertIsDisplayed
@@ -75,6 +77,9 @@ import com.polysocial.model.location.LocationService
 import com.polysocial.model.network.FakeNetworkMonitor
 import com.polysocial.model.network.NetworkModule
 import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.photo.FakePhotoRepository
+import com.polysocial.model.photo.PhotoModule
+import com.polysocial.model.photo.PhotoRepository
 import com.polysocial.model.registration.CancelRegistrationResult
 import com.polysocial.model.registration.FakeRegistrationRepository
 import com.polysocial.model.registration.MyRegistrationsResult
@@ -132,6 +137,7 @@ import org.junit.runner.RunWith
     AssociationModule::class,
     AuthModule::class,
     CheckInModule::class,
+    PhotoModule::class,
     ClockModule::class,
     EventModule::class,
     FirebaseModule::class,
@@ -187,6 +193,7 @@ class OfflineRegisteredEventsEndToEndTest {
       )
   @BindValue @JvmField val usernames: UsernameRepository = FakeUsernameRepository()
   @BindValue @JvmField val checkIns: CheckInRepository = FakeCheckInRepository()
+  @BindValue @JvmField val photos: PhotoRepository = FakePhotoRepository()
   @BindValue
   @JvmField
   val publicProfiles: PublicProfileRepository =

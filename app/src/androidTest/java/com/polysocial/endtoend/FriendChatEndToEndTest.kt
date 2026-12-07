@@ -1,6 +1,8 @@
 // Contributors: Mehdi (@mehdifddl) (directed, reviewed and owns the test); OpenAI Codex (chat
 // scenario, delete-for-me coverage and fixtures, #434); Claude (Anthropic) (review fixes: shared
 // await helper, header).
+// Contributors: Claude (Opus 5.5, Anthropic) (bound the album's fake, #426); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.endtoend
 
 import androidx.compose.ui.test.SemanticsMatcher
@@ -70,6 +72,9 @@ import com.polysocial.model.location.LocationService
 import com.polysocial.model.network.FakeNetworkMonitor
 import com.polysocial.model.network.NetworkModule
 import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.photo.FakePhotoRepository
+import com.polysocial.model.photo.PhotoModule
+import com.polysocial.model.photo.PhotoRepository
 import com.polysocial.model.registration.FakeRegistrationRepository
 import com.polysocial.model.registration.RegistrationModule
 import com.polysocial.model.registration.RegistrationRepository
@@ -117,6 +122,7 @@ import org.junit.runner.RunWith
     AssociationModule::class,
     AuthModule::class,
     CheckInModule::class,
+    PhotoModule::class,
     ClockModule::class,
     EventModule::class,
     FirebaseModule::class,
@@ -179,6 +185,7 @@ class FriendChatEndToEndTest {
   @BindValue @JvmField val network: NetworkMonitor = FakeNetworkMonitor()
   @BindValue @JvmField val usernames: UsernameRepository = FakeUsernameRepository()
   @BindValue @JvmField val checkIns: CheckInRepository = FakeCheckInRepository()
+  @BindValue @JvmField val photos: PhotoRepository = FakePhotoRepository()
   @BindValue @JvmField val profileFriends: ProfileFriendsRepository = FakeProfileFriendsRepository()
   @BindValue @JvmField val reminders: ReminderScheduler = FakeReminderScheduler(clock)
   @BindValue @JvmField val deletion: AccountDeletionRepository = FakeAccountDeletionRepository()

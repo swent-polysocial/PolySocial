@@ -1,0 +1,393 @@
+// Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, test-first, #426); Konstantinos
+// Perdikeas (directed, reviewed and owns them).
+package com.polysocial.ui.event.album
+
+import androidx.lifecycle.SavedStateHandle
+import com.polysocial.model.auth.AuthUser
+import com.polysocial.model.auth.FakeAuthRepository
+import com.polysocial.model.checkin.FakeCheckInRepository
+import com.polysocial.model.event.FakeEventRepository
+import com.polysocial.model.event.validEvent
+import com.polysocial.model.network.FakeNetworkMonitor
+import com.polysocial.model.photo.AlbumPhotos
+import com.polysocial.model.photo.CachedPhotoReader
+import com.polysocial.model.photo.FakePhotoCache
+import com.polysocial.model.photo.FakePhotoRepository
+import com.polysocial.model.photo.Photo
+import com.polysocial.model.photo.PhotoBytesResult
+import com.polysocial.model.photo.PhotoFile
+import com.polysocial.model.photo.PhotoRepository
+import com.polysocial.model.photo.PhotoStatus
+import com.polysocial.model.photo.PreparedPhoto
+import com.polysocial.ui.event.detail.EventDetailViewModel
+import com.polysocial.utils.MainDispatcherRule
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+/**
+ * The album screen (#426) with fake repositories and a clock that follows the test's virtual time,
+ * from Fri 4 Dec 2026 22:00 UTC, after an event that started at 19:00 that day.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class AlbumViewModelTest {
+  @get:Rule val main = MainDispatcherRule()
+
+  private val start = Instant.parse("2026-12-04T22:00:00Z")
+  private val clock =
+      object : Clock() {
+        override fun instant(): Instant = start.plusMillis(main.dispatcher.scheduler.currentTime)
+
+        override fun getZone(): ZoneId = ZoneOffset.UTC
+
+        override fun withZone(zone: ZoneId) = this
+      }
+  private val eventStart = Instant.parse("2026-12-04T19:00:00Z")
+  private val events =
+      FakeEventRepository().apply {
+        seed(
+            validEvent("Balélec warm-up", eventStart, eventStart.plusSeconds(7_200))
+                .copy(id = EVENT)
+        )
+      }
+  private val photos = FakePhotoRepository(currentUid = STUDENT, now = start)
+  private val cache = FakePhotoCache()
+  private val checkIns = FakeCheckInRepository(currentUid = STUDENT)
+  private val auth = FakeAuthRepository(AuthUser(STUDENT, "lea@epfl.ch", isEmailVerified = true))
+  private val network = FakeNetworkMonitor(online = true)
+
+  private fun TestScope.viewModel(repository: PhotoRepository = photos): AlbumViewModel {
+    val vm =
+        AlbumViewModel(
+            SavedStateHandle(mapOf(EventDetailViewModel.EVENT_ID_ARG to EVENT)),
+            events,
+            repository,
+            CachedPhotoReader(repository, cache, clock),
+            cache,
+            checkIns,
+            auth,
+            network,
+            clock,
+        )
+    backgroundScope.launch { vm.uiState.collect {} }
+    runCurrent()
+    return vm
+  }
+
+  /** A photo of the event, [minutesAgo] old, with its thumbnail's bytes [thumb]. */
+  private fun seed(
+      id: String,
+      minutesAgo: Long,
+      status: PhotoStatus = PhotoStatus.READY,
+      thumb: Byte = 1,
+      uploader: String = "someone",
+  ): Photo {
+    val photo =
+        Photo(
+            EVENT,
+            id,
+            uploader,
+            "upload-$id",
+            status,
+            start.minusSeconds(minutesAgo * 60),
+            start.plusSeconds(30L * 86_400),
+        )
+    photos.seedPhoto(photo, PreparedPhoto(byteArrayOf(9), byteArrayOf(thumb)))
+    return photo
+  }
+
+  private fun loaded(vm: AlbumViewModel) = vm.uiState.value as AlbumUiState.Loaded
+
+  private fun thumbnailOf(vm: AlbumViewModel, id: String) =
+      loaded(vm).tiles.single { it.photo.id == id }.thumbnail
+
+  @Test
+  fun theAlbum_showsTheEventAndItsReadyPhotos_newestFirst_withTheirThumbnails_notOwnUploads() =
+      runTest(main.dispatcher) {
+        seed("a_0", minutesAgo = 90, thumb = 1)
+        seed("b_0", minutesAgo = 30, thumb = 2)
+        // The viewer's own upload is listed while it runs, but the album waits until it's ready.
+        seed("c_0", minutesAgo = 10, status = PhotoStatus.UPLOADING, uploader = STUDENT)
+
+        val vm = viewModel()
+
+        val state = loaded(vm)
+        assertEquals("Balélec warm-up", state.title)
+        assertEquals(LocalDate.of(2026, 12, 4), state.date)
+        assertEquals(listOf("b_0", "a_0"), state.tiles.map { it.photo.id })
+        assertArrayEquals(
+            byteArrayOf(2),
+            (thumbnailOf(vm, "b_0") as AlbumThumbnail.Shown).bytes,
+        )
+        assertFalse(state.offline)
+      }
+
+  @Test
+  fun anAlbumWithoutPhotos_isLoadedAndEmpty() =
+      runTest(main.dispatcher) {
+        val vm = viewModel()
+
+        assertTrue(loaded(vm).tiles.isEmpty())
+      }
+
+  @Test
+  fun aPhotoSomeoneAddsOrDeletes_appearsOrGoesByItself() =
+      runTest(main.dispatcher) {
+        val first = seed("a_0", minutesAgo = 60)
+        val vm = viewModel()
+
+        seed("b_0", minutesAgo = 5)
+        runCurrent()
+        assertEquals(listOf("b_0", "a_0"), loaded(vm).tiles.map { it.photo.id })
+
+        photos.currentUid = "someone"
+        photos.delete(first)
+        runCurrent()
+        assertEquals(listOf("b_0"), loaded(vm).tiles.map { it.photo.id })
+      }
+
+  @Test
+  fun whileThumbnailsAreRead_theirTilesAreLoading() =
+      runTest(main.dispatcher) {
+        seed("a_0", minutesAgo = 60)
+        photos.readGate = CompletableDeferred()
+
+        val vm = viewModel()
+        assertEquals(AlbumThumbnail.Loading, thumbnailOf(vm, "a_0"))
+
+        photos.readGate?.complete(Unit)
+        runCurrent()
+        assertTrue(thumbnailOf(vm, "a_0") is AlbumThumbnail.Shown)
+      }
+
+  @Test
+  fun thumbnails_areReadFourAtATime() =
+      runTest(main.dispatcher) {
+        repeat(6) { seed("p_$it", minutesAgo = it.toLong()) }
+        val gate = CompletableDeferred<Unit>()
+        var started = 0
+        val slow =
+            object : PhotoRepository by photos {
+              override suspend fun readThumbnail(photo: Photo): PhotoBytesResult {
+                started++
+                gate.await()
+                return photos.readThumbnail(photo)
+              }
+            }
+
+        val vm = viewModel(slow)
+        assertEquals(AlbumViewModel.PARALLEL_READS, started)
+
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(6, started)
+        assertTrue(loaded(vm).tiles.all { it.thumbnail is AlbumThumbnail.Shown })
+      }
+
+  @Test
+  fun aThumbnailAlreadyCached_isShownWithoutDownloadingIt() =
+      runTest(main.dispatcher) {
+        val photo = seed("a_0", minutesAgo = 60)
+        cache.store(photo, PhotoFile.THUMBNAIL, byteArrayOf(7), cache.session)
+
+        val vm = viewModel()
+
+        assertArrayEquals(byteArrayOf(7), (thumbnailOf(vm, "a_0") as AlbumThumbnail.Shown).bytes)
+        assertEquals(0, photos.reads)
+      }
+
+  @Test
+  fun offline_theCachedAlbumShowsTheBanner_andAThumbnailNotSavedIsMissing() =
+      runTest(main.dispatcher) {
+        val saved = seed("a_0", minutesAgo = 60)
+        seed("b_0", minutesAgo = 30)
+        cache.store(saved, PhotoFile.THUMBNAIL, byteArrayOf(7), cache.session)
+        photos.fromCache = true
+        photos.readFailure = PhotoBytesResult.NetworkError
+        network.online = false
+
+        val vm = viewModel()
+
+        assertTrue(loaded(vm).offline)
+        assertTrue(thumbnailOf(vm, "a_0") is AlbumThumbnail.Shown)
+        assertEquals(AlbumThumbnail.Missing, thumbnailOf(vm, "b_0"))
+      }
+
+  @Test
+  fun aCachedAlbumWhileOnline_showsNoBanner() =
+      runTest(main.dispatcher) {
+        photos.fromCache = true
+
+        val vm = viewModel()
+
+        assertFalse(loaded(vm).offline)
+      }
+
+  @Test
+  fun aMissingThumbnail_isReadAgainOnceBackOnline() =
+      runTest(main.dispatcher) {
+        seed("a_0", minutesAgo = 60)
+        photos.readFailure = PhotoBytesResult.NetworkError
+        network.online = false
+        val vm = viewModel()
+        assertEquals(AlbumThumbnail.Missing, thumbnailOf(vm, "a_0"))
+
+        photos.readFailure = null
+        network.online = true
+        runCurrent()
+
+        assertTrue(thumbnailOf(vm, "a_0") is AlbumThumbnail.Shown)
+      }
+
+  @Test
+  fun aThumbnailThatFailsOnline_isMissingUntilRetry() =
+      runTest(main.dispatcher) {
+        seed("a_0", minutesAgo = 60)
+        photos.readFailure = PhotoBytesResult.UnexpectedError
+        val vm = viewModel()
+        assertEquals(AlbumThumbnail.Missing, thumbnailOf(vm, "a_0"))
+
+        photos.readFailure = null
+        vm.retry()
+        runCurrent()
+
+        assertTrue(thumbnailOf(vm, "a_0") is AlbumThumbnail.Shown)
+      }
+
+  @Test
+  fun anAlbumThatCantBeRead_failed_andRetryReadsItAgain() =
+      runTest(main.dispatcher) {
+        seed("a_0", minutesAgo = 60)
+        photos.observeFailure = true
+        val vm = viewModel()
+        assertEquals(AlbumUiState.Failed, vm.uiState.value)
+
+        photos.observeFailure = false
+        vm.retry()
+        runCurrent()
+
+        assertEquals(listOf("a_0"), loaded(vm).tiles.map { it.photo.id })
+      }
+
+  @Test
+  fun anAlbumThatDoesntAnswer_failsAfter10Seconds_andALateListingStillReplacesIt() =
+      runTest(main.dispatcher) {
+        val listings = MutableSharedFlow<AlbumPhotos>()
+        val silent =
+            object : PhotoRepository by photos {
+              override fun observePhotos(eventId: String): Flow<AlbumPhotos> = listings
+            }
+        val vm = viewModel(silent)
+        assertEquals(AlbumUiState.Loading("Balélec warm-up"), vm.uiState.value)
+
+        advanceTimeBy(AlbumViewModel.LOAD_TIMEOUT_MILLIS - 1)
+        runCurrent()
+        assertEquals(AlbumUiState.Loading("Balélec warm-up"), vm.uiState.value)
+
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(AlbumUiState.Failed, vm.uiState.value)
+
+        listings.emit(AlbumPhotos.Photos(emptyList(), fromCache = false))
+        runCurrent()
+        assertTrue(loaded(vm).tiles.isEmpty())
+      }
+
+  @Test
+  fun aListing_doesntFailLater() =
+      runTest(main.dispatcher) {
+        val vm = viewModel()
+
+        advanceTimeBy(AlbumViewModel.LOAD_TIMEOUT_MILLIS * 2)
+        runCurrent()
+
+        loaded(vm)
+      }
+
+  @Test
+  fun aStudentWhoCheckedIn_wasThere() =
+      runTest(main.dispatcher) {
+        checkIns.seedCheckIn(EVENT, STUDENT, eventStart)
+
+        val vm = viewModel()
+
+        assertTrue(loaded(vm).wereThere)
+      }
+
+  @Test
+  fun aStudentNotCheckedIn_isNotSaidToHaveBeenThere() =
+      runTest(main.dispatcher) {
+        val vm = viewModel()
+
+        assertFalse(loaded(vm).wereThere)
+      }
+
+  @Test
+  fun anAssociation_isNeverSaidToHaveBeenThere_norReadsACheckIn() =
+      runTest(main.dispatcher) {
+        auth.user = AuthUser(STUDENT, "events@agepoly.ch", isEmailVerified = true)
+        checkIns.seedCheckIn(EVENT, STUDENT, eventStart)
+
+        val vm = viewModel()
+
+        assertFalse(loaded(vm).wereThere)
+      }
+
+  @Test
+  fun aServerListing_keepsOnlyItsPhotosInTheCache_butACachedOneKeepsEverything() =
+      runTest(main.dispatcher) {
+        val gone =
+            Photo(
+                EVENT,
+                "gone_0",
+                "someone",
+                "upload-gone",
+                PhotoStatus.READY,
+                start,
+                start.plusSeconds(86_400),
+            )
+        cache.store(gone, PhotoFile.THUMBNAIL, byteArrayOf(5), cache.session)
+        photos.fromCache = true
+        viewModel()
+        assertTrue(cache.contains(gone, PhotoFile.THUMBNAIL))
+
+        photos.fromCache = false
+        viewModel()
+
+        assertFalse(cache.contains(gone, PhotoFile.THUMBNAIL))
+      }
+
+  @Test
+  fun theEventUnreadable_stillShowsTheAlbum_withoutATitle() =
+      runTest(main.dispatcher) {
+        events.remove(EVENT)
+        seed("a_0", minutesAgo = 60)
+
+        val vm = viewModel()
+
+        assertEquals(null, loaded(vm).title)
+        assertEquals(1, loaded(vm).tiles.size)
+      }
+
+  private companion object {
+    const val EVENT = "event-1"
+    const val STUDENT = "student-1"
+  }
+}

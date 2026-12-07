@@ -7,6 +7,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) stored the address cooldown in the test store, #225;
 // Mohamed Khellaf (reviewed and revised).
 // Contributors: OpenAI Codex (scoped the chat fake to this Hilt test, #238).
+// Contributors: Claude (Opus 5.5, Anthropic) (bound the album's fake, #426); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.auth
 
 import androidx.compose.ui.test.assertIsDisplayed
@@ -56,6 +58,9 @@ import com.polysocial.model.firebase.FirebaseModule
 import com.polysocial.model.firebase.SessionCache
 import com.polysocial.model.firebase.SessionGuard
 import com.polysocial.model.firebase.SessionOwnerStore
+import com.polysocial.model.photo.FakePhotoRepository
+import com.polysocial.model.photo.PhotoModule
+import com.polysocial.model.photo.PhotoRepository
 import com.polysocial.model.user.AccountType
 import com.polysocial.model.user.FakeUserProfileRepository
 import com.polysocial.model.user.ProfileResult
@@ -86,6 +91,7 @@ import org.junit.runner.RunWith
     EventModule::class,
     FirebaseModule::class,
     CheckInModule::class,
+    PhotoModule::class,
     MessageModule::class,
     OneToOneChatModule::class,
 )
@@ -104,6 +110,7 @@ class AssociationTabsDeviceTest {
   private val identities = FakeAssociationRepository(AssociationResult.Found(identity))
   private var clears = 0
   @BindValue @JvmField val checkIns: CheckInRepository = FakeCheckInRepository()
+  @BindValue @JvmField val photos: PhotoRepository = FakePhotoRepository()
 
   @BindValue @JvmField val messages: MessageRepository = FakeMessageRepository()
   @BindValue @JvmField val oneToOneChats: OneToOneChatRepository = FakeOneToOneChatRepository()

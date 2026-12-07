@@ -1,0 +1,264 @@
+// Contributors: Claude (Opus 5.5, Anthropic) (the album screen's states, written test-first, #426);
+// Konstantinos Perdikeas (directed, reviewed and owns it).
+package com.polysocial.ui.event.album
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.polysocial.model.auth.AuthRepository
+import com.polysocial.model.auth.isExactEpflEmail
+import com.polysocial.model.checkin.CheckInRepository
+import com.polysocial.model.checkin.CheckInStatus
+import com.polysocial.model.event.EventRepository
+import com.polysocial.model.event.EventResult
+import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.photo.AlbumPhotos
+import com.polysocial.model.photo.CachedPhotoReader
+import com.polysocial.model.photo.Photo
+import com.polysocial.model.photo.PhotoBytesResult
+import com.polysocial.model.photo.PhotoCache
+import com.polysocial.model.photo.PhotoRepository
+import com.polysocial.model.photo.PhotoStatus
+import com.polysocial.ui.event.detail.EventDetailViewModel
+import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.Clock
+import java.time.LocalDate
+import javax.inject.Inject
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+
+/** A tile's thumbnail (Figma "Album / Photo tile"). */
+sealed interface AlbumThumbnail {
+  /** It is being read: the grey "Loading" tile. */
+  data object Loading : AlbumThumbnail
+
+  /** Its JPEG [bytes]. Not a data class: two arrays are equal only if they are the same one. */
+  class Shown(val bytes: ByteArray) : AlbumThumbnail
+
+  /**
+   * It couldn't be read: offline, it is not saved on this device ("Not saved" tile); online, a
+   * failed download shows the placeholder.
+   */
+  data object Missing : AlbumThumbnail
+}
+
+/** One photo of the grid and its [thumbnail]. */
+data class AlbumTile(val photo: Photo, val thumbnail: AlbumThumbnail)
+
+/** What the album screen shows (Figma section 26). */
+sealed interface AlbumUiState {
+  /** Frame 03: the album is being read; [title] is the event's once it is known. */
+  data class Loading(val title: String?) : AlbumUiState
+
+  /**
+   * Frames 02, 04 and 05: the album's [tiles], newest first, maybe none (empty). [title] and [date]
+   * are the event's, null while it can't be read. [wereThere] for a student who checked in (the
+   * "You were there" pill), [offline] when the photos come from this phone's cache and the device
+   * is offline (the banner).
+   */
+  data class Loaded(
+      val title: String?,
+      val date: LocalDate?,
+      val wereThere: Boolean,
+      val tiles: List<AlbumTile>,
+      val offline: Boolean,
+  ) : AlbumUiState
+
+  /**
+   * Frame 06: the album couldn't be read, or nothing came within
+   * [AlbumViewModel.LOAD_TIMEOUT_MILLIS].
+   */
+  data object Failed : AlbumUiState
+}
+
+/**
+ * The album of the event in the navigation arguments (#426): its `ready` photos as
+ * [PhotoRepository.observePhotos] lists them, so a photo someone adds or deletes appears or goes by
+ * itself. Photos still uploading are #388's. Each thumbnail is read through [CachedPhotoReader]
+ * (this phone's cache first), [PARALLEL_READS] at a time; one that couldn't be read is read again
+ * at the next listing while online: when the device is back online, a photo is added or deleted, or
+ * on [retry].
+ *
+ * Like the event detail (#194), a first listing that hasn't come after [LOAD_TIMEOUT_MILLIS] shows
+ * [AlbumUiState.Failed], which a later listing still replaces. Each listing from the server tells
+ * [PhotoCache.keepOnly] which files to keep, so nothing deleted stays cached.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+@HiltViewModel
+class AlbumViewModel
+@Inject
+constructor(
+    savedStateHandle: SavedStateHandle,
+    private val events: EventRepository,
+    private val photos: PhotoRepository,
+    private val reader: CachedPhotoReader,
+    private val cache: PhotoCache,
+    private val checkIns: CheckInRepository,
+    private val auth: AuthRepository,
+    private val network: NetworkMonitor,
+    private val clock: Clock,
+) : ViewModel() {
+  private val eventId = savedStateHandle.get<String>(EventDetailViewModel.EVENT_ID_ARG).orEmpty()
+  private val attempts = MutableStateFlow(0)
+
+  /** The thumbnails read or being read, by photo and upload ([keyOf]). */
+  private val thumbnails = MutableStateFlow<Map<Pair<String, String>, AlbumThumbnail>>(emptyMap())
+  private val reads = Semaphore(PARALLEL_READS)
+
+  val uiState: StateFlow<AlbumUiState> =
+      attempts
+          .flatMapLatest { album() }
+          .stateIn(
+              viewModelScope,
+              SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+              AlbumUiState.Loading(null),
+          )
+
+  /** Retry: reads the album again, and so the thumbnails that couldn't be read while online. */
+  fun retry() {
+    attempts.value++
+  }
+
+  /** [content], or [AlbumUiState.Failed] when no listing has come in time. */
+  private fun album(): Flow<AlbumUiState> = channelFlow {
+    val timeout = launch {
+      delay(LOAD_TIMEOUT_MILLIS)
+      send(AlbumUiState.Failed)
+    }
+    content().collect { state ->
+      if (state !is AlbumUiState.Loading) timeout.cancel()
+      send(state)
+    }
+  }
+
+  private fun content(): Flow<AlbumUiState> =
+      combine(
+              photos.observePhotos(eventId).onEach(::keepOnlyListed).onStart<AlbumPhotos?> {
+                emit(null)
+              },
+              header().onStart { emit(null) },
+              wereThere().onStart { emit(false) },
+              network.observeOnline().distinctUntilChanged(),
+              ::Snapshot,
+          )
+          .onEach(::readThumbnails)
+          .combine(thumbnails, ::stateOf)
+          .distinctUntilChanged()
+
+  /** What the screen shows, before the thumbnails. [album] is null until the first listing. */
+  private data class Snapshot(
+      val album: AlbumPhotos?,
+      val header: Header?,
+      val wereThere: Boolean,
+      val online: Boolean,
+  ) {
+    val ready: List<Photo>
+      get() =
+          (album as? AlbumPhotos.Photos)
+              ?.photos
+              ?.filter { it.status == PhotoStatus.READY }
+              .orEmpty()
+  }
+
+  private data class Header(val title: String, val date: LocalDate)
+
+  private fun header(): Flow<Header?> =
+      events.getEvent(eventId).map { result ->
+        (result as? EventResult.Found)?.event?.let {
+          Header(it.title, it.startTime.atZone(clock.zone).toLocalDate())
+        }
+      }
+
+  /** Whether the signed-in student checked in; an association never does. */
+  private fun wereThere(): Flow<Boolean> {
+    val user = auth.currentUser()
+    if (user == null || !isExactEpflEmail(user.email)) return flowOf(false)
+    return checkIns.observeCheckIn(eventId, user.uid).map { it is CheckInStatus.CheckedIn }
+  }
+
+  private suspend fun keepOnlyListed(album: AlbumPhotos) {
+    // Only the server's listing is complete: the cache's may lack photos added meanwhile. A file
+    // that couldn't be removed is removed at a later listing, or once its photo expires.
+    if (album is AlbumPhotos.Photos && !album.fromCache) {
+      cache.keepOnly(eventId, album.photos, clock.instant())
+    }
+  }
+
+  /** Starts reading each listed thumbnail not read yet, and those missing once back online. */
+  private fun readThumbnails(snapshot: Snapshot) {
+    val listed = snapshot.ready
+    val keys = listed.map(::keyOf).toSet()
+    val toRead = mutableListOf<Photo>()
+    thumbnails.update { current ->
+      toRead.clear()
+      val kept = current.filterKeys { it in keys }.toMutableMap()
+      for (photo in listed) {
+        val thumbnail = kept[keyOf(photo)]
+        if (thumbnail == null || (thumbnail is AlbumThumbnail.Missing && snapshot.online)) {
+          kept[keyOf(photo)] = AlbumThumbnail.Loading
+          toRead += photo
+        }
+      }
+      kept
+    }
+    for (photo in toRead) viewModelScope.launch { read(photo) }
+  }
+
+  private suspend fun read(photo: Photo) {
+    val result = reads.withPermit { reader.thumbnail(photo) }
+    val thumbnail =
+        if (result is PhotoBytesResult.Bytes) AlbumThumbnail.Shown(result.bytes)
+        else AlbumThumbnail.Missing
+    // A photo gone from the album meanwhile is dropped again at the next listing.
+    thumbnails.update { it + (keyOf(photo) to thumbnail) }
+  }
+
+  private fun stateOf(
+      snapshot: Snapshot,
+      thumbnails: Map<Pair<String, String>, AlbumThumbnail>,
+  ): AlbumUiState =
+      when (val album = snapshot.album) {
+        null -> AlbumUiState.Loading(snapshot.header?.title)
+        AlbumPhotos.Error -> AlbumUiState.Failed
+        is AlbumPhotos.Photos ->
+            AlbumUiState.Loaded(
+                title = snapshot.header?.title,
+                date = snapshot.header?.date,
+                wereThere = snapshot.wereThere,
+                tiles =
+                    snapshot.ready.map {
+                      AlbumTile(it, thumbnails[keyOf(it)] ?: AlbumThumbnail.Loading)
+                    },
+                offline = album.fromCache && !snapshot.online,
+            )
+      }
+
+  private fun keyOf(photo: Photo) = photo.id to photo.uploadId
+
+  companion object {
+    /** How long the first listing may take before the album says it couldn't load (#194). */
+    const val LOAD_TIMEOUT_MILLIS = 10_000L
+
+    /** How many thumbnails are read at once. */
+    const val PARALLEL_READS = 4
+
+    private const val STOP_TIMEOUT_MILLIS = 5_000L
+  }
+}

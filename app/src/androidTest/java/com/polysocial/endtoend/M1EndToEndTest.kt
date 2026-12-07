@@ -28,6 +28,8 @@
 // before the next tap, in every step, the date picker and Delete account included, #427.
 // Contributors: Claude (Opus 5.5, Anthropic) (a fake check-in repository for the Entrance QR's
 // ViewModel, #468); Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (bound the album's fake, #426); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.endtoend
 
 import androidx.activity.compose.setContent
@@ -118,6 +120,9 @@ import com.polysocial.model.location.LocationService
 import com.polysocial.model.network.FakeNetworkMonitor
 import com.polysocial.model.network.NetworkModule
 import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.photo.FakePhotoRepository
+import com.polysocial.model.photo.PhotoModule
+import com.polysocial.model.photo.PhotoRepository
 import com.polysocial.model.registration.FakeRegistrationRepository
 import com.polysocial.model.registration.RegistrationModule
 import com.polysocial.model.registration.RegistrationRepository
@@ -204,6 +209,7 @@ import org.junit.runner.RunWith
     AssociationModule::class,
     AuthModule::class,
     CheckInModule::class,
+    PhotoModule::class,
     ClockModule::class,
     EventModule::class,
     FirebaseModule::class,
@@ -247,6 +253,7 @@ class M1EndToEndTest {
       FakeRegistrationRepository(currentUid = UID).apply { seedRegistration(PARTY.id, UID) }
   @BindValue @JvmField val usernames: UsernameRepository = FakeUsernameRepository()
   @BindValue @JvmField val checkIns: CheckInRepository = FakeCheckInRepository()
+  @BindValue @JvmField val photos: PhotoRepository = FakePhotoRepository()
   @BindValue @JvmField val groups: GroupRepository = FakeGroupRepository()
   @BindValue
   @JvmField
