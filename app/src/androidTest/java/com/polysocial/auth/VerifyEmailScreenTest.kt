@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; reused the shared verification test store, #330).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; onboarding saved state in tests, #303).
 // Contributors: OpenAI Codex (verification UI, Back sign-out and session/navigation regression
 // tests for #31; verified app-shell resume and orientation-specific review captures;
@@ -93,19 +94,10 @@ class VerifyEmailScreenTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
   private val user = AuthUser("test-uid", "student.test@epfl.ch", false)
   private val repository = mockk<AuthRepository>()
-  private val timings = mutableMapOf<String, VerificationTiming>()
+  private val storedVerification = MemoryVerificationStore()
   private val store =
-      object : VerificationStore {
-        override suspend fun read(uid: String) = timings[uid] ?: VerificationTiming()
-
-        override suspend fun write(uid: String, timing: VerificationTiming) {
-          timings[uid] = timing
-        }
-
-        override suspend fun clear(uid: String) {
-          timings.remove(uid)
-        }
-
+      object : VerificationStore by storedVerification {
+        // This test exercises the signed-in UID, with no pending address cooldown.
         override suspend fun readAddress(email: String) = VerificationTiming()
 
         override suspend fun writeAddress(email: String, timing: VerificationTiming) = Unit
@@ -181,7 +173,7 @@ class VerifyEmailScreenTest {
 
   @Test
   fun unverifiedRestartStartsAtVerificationWithoutSignUpOrLoginInBackHistory() {
-    timings[user.uid] = VerificationTiming(now - 15_000, now + 30_000)
+    storedVerification.timings[user.uid] = VerificationTiming(now - 15_000, now + 30_000)
     flow()
     compose.onNodeWithTag(VerifyEmailTags.Screen).assertIsDisplayed()
     compose.onNodeWithTag(VerifyEmailTags.Email).assertTextEquals(user.email)

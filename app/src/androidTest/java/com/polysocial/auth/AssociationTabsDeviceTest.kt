@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; reused the shared verification test store, #330).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; isolated check-in test injection for #469 under
 // Lucas Pinto Ricardo’s supervision and approval).
 // Contributors: OpenAI Codex (offline Firestore fixture binding after the rebase, #140).
@@ -36,7 +37,6 @@ import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.auth.FakeAuthSessionSource
 import com.polysocial.model.auth.VerificationClock
 import com.polysocial.model.auth.VerificationStore
-import com.polysocial.model.auth.VerificationTiming
 import com.polysocial.model.chat.FakeMessageRepository
 import com.polysocial.model.chat.FakeOneToOneChatRepository
 import com.polysocial.model.chat.MessageModule
@@ -133,35 +133,7 @@ class AssociationTabsDeviceTest {
               )
           )
       )
-  @BindValue
-  @JvmField
-  val verificationStore: VerificationStore =
-      object : VerificationStore {
-        private val values = mutableMapOf<String, VerificationTiming>()
-
-        override suspend fun read(uid: String) = values[uid] ?: VerificationTiming()
-
-        override suspend fun write(uid: String, timing: VerificationTiming) {
-          values[uid] = timing
-        }
-
-        override suspend fun clear(uid: String) {
-          values.remove(uid)
-        }
-
-        private val addresses = mutableMapOf<String, VerificationTiming>()
-
-        override suspend fun readAddress(email: String) =
-            addresses[email.trim().lowercase()] ?: VerificationTiming()
-
-        override suspend fun writeAddress(email: String, timing: VerificationTiming) {
-          addresses[email.trim().lowercase()] = timing
-        }
-
-        override suspend fun clearAddress(email: String) {
-          addresses.remove(email.trim().lowercase())
-        }
-      }
+  @BindValue @JvmField val verificationStore: VerificationStore = MemoryVerificationStore()
   @BindValue @JvmField val verificationClock: VerificationClock = VerificationClock { 1000 }
   @BindValue @JvmField val signupStore: AssociationSignupStore = EmptyAssociationSignupStore
   @BindValue
