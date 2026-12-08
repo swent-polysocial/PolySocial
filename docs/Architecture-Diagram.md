@@ -1,4 +1,5 @@
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the unread chats design and its rules, section 3.13, #458); Franciszek Najda (directed it). -->
+<!-- Contributors: Claude (Opus 5.5, Anthropic) (the album's full-screen photo noted as built, #426); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the album screen noted as built, #426); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the album repository contract noted as built, #424); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (drafted the event album model, #421); Konstantinos Perdikeas (directed, reviewed and owns it). -->
@@ -901,7 +902,10 @@ flowchart TB
   classDef s1 fill:#d3f9d8,stroke:#2b8a3e,color:#000
 
   detail["Event detail / manage event<br/><b>AlbumEntryRow</b> · AlbumEntryViewModel<br/>organizer, checked in, or locked: opens Check in<br/>#426"]:::pb --> albumUi
-  albumUi["<b>AlbumScreen</b><br/>grid · loading · empty · offline · couldn't load (#426)<br/>full screen and delete (#426, 2nd PR) · Add photos (#388)"]:::pb --> albumVM["<b>AlbumViewModel</b><br/>ready photos · thumbnails 4 at a time, cache first<br/>slots left · upload progress (#388)"]:::pb
+  albumUi["<b>AlbumScreen</b><br/>grid · loading · empty · offline · couldn't load (#426)<br/>Add photos (#388)"]:::pb --> albumVM["<b>AlbumViewModel</b><br/>ready photos · thumbnails 4 at a time, cache first<br/>slots left · upload progress (#388)"]:::pb
+  albumUi --> photoUi["<b>AlbumPhotoScreen</b> · AlbumPhotoViewModel<br/>full screen · swipe · Delete your own (#426)"]:::pb
+  photoUi --> repo
+  photoUi --> cache
   albumVM --> picker["Android photo picker<br/>no permission"]:::ext
   albumVM --> prep["<b>preparePhoto</b><br/>decode, resize, JPEG, no EXIF<br/>full 1600 px · thumbnail 400 px"]:::pb
   albumVM --> repo["<b>PhotoRepository</b><br/>observePhotos · upload · delete<br/>#424"]:::pb
