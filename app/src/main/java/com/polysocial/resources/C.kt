@@ -95,6 +95,8 @@ object C {
     const val privacy_contact = "privacy_contact"
     const val privacy_groups = "privacy_groups"
     const val privacy_chats = "privacy_chats"
+    const val privacy_photos = "privacy_photos"
+    const val privacy_notice_photos = "privacy_notice_photos"
     const val privacy_notice_groups = "privacy_notice_groups"
     const val privacy_notice_chats = "privacy_notice_chats"
     const val privacy_notice_check_in = "privacy_notice_check_in"

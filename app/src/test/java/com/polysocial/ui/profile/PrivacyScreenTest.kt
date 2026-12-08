@@ -23,6 +23,8 @@
 // Konstantinos
 // Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (the notice's new date, for the read markers, #458).
+// Contributors: Claude (Opus 5.5, Anthropic) (the Event photos entries' test, #388); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.profile
 
 import android.content.Context
@@ -935,5 +937,27 @@ class PrivacyScreenTest {
     val output = File("build/reports/privacy/$name.png")
     output.parentFile?.mkdirs()
     output.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+  }
+
+  @Test
+  fun summaryAndNoticeSayWhatAnAlbumPhotoStores_whoSeesIt_andWhenItsDeleted() {
+    openFromProfile()
+    rule.onNodeWithTag(C.Tag.privacy_photos).performScrollTo().assertIsDisplayed()
+    rule.onNodeWithText(text(R.string.privacy_photos_body)).assertIsDisplayed()
+    rule.onNodeWithTag(C.Tag.privacy_full_notice).performScrollTo().performClick()
+    rule
+        .onNodeWithTag(C.Tag.privacy_notice_photos)
+        .says(
+            "up to 10 photos each",
+            "needs no permission: the app reads only the photos you pick",
+            "keeps no location, camera or time data",
+            "a small thumbnail, your account identifier, the time it was added",
+            "logging out removes them",
+            "Deleting a photo, your account or the event deletes it",
+            "every photo is deleted 30 days after the event",
+        )
+    org.junit.Assert.assertFalse(
+        text(R.string.privacy_notice_attendance_body).contains("photo albums")
+    )
   }
 }
