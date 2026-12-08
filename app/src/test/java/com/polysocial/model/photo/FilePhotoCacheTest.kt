@@ -155,12 +155,7 @@ class FilePhotoCacheTest {
     try {
       // The clear waits for the store: it can't delete half of it, and the store can't put its
       // file back once the clear has deleted the folder.
-      val deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos()
-      while (!aClearWaitsForTheLock()) {
-        assertTrue("The clear didn't wait for the store", clear.isAlive)
-        check(System.nanoTime() < deadline) { "The clear never started" }
-        Thread.yield()
-      }
+      awaitCacheFolderLock("clear", clear, "The clear didn't wait for the store")
     } finally {
       finish.countDown()
     }
@@ -170,15 +165,6 @@ class FilePhotoCacheTest {
     assertEquals(true, stored)
     assertFalse(root.exists())
   }
-
-  /** Whether a thread clearing a [CacheFolder] is blocked, waiting for its lock. */
-  private fun aClearWaitsForTheLock() =
-      // The clear blocks on a Dispatchers.IO worker, not on the `clear` thread, so every thread is
-      // searched for CacheFolder.clear's withContext lambda (a compiler-made name).
-      Thread.getAllStackTraces().any { (thread, stack) ->
-        thread.state == Thread.State.BLOCKED &&
-            stack.any { it.className.startsWith(CacheFolder::class.java.name + "\$clear") }
-      }
 
   @Test
   fun keepOnly_leavesAnotherEventsFilesItCantDate() = runTest {
