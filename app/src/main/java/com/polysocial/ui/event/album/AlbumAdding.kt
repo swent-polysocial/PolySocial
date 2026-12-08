@@ -11,12 +11,19 @@ import com.polysocial.model.photo.PhotoStatus
 import com.polysocial.model.photo.slotsLeft
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneId
 
 /** The album's "Add photos" bar (Figma section 26, frames 02, 04, 07 to 09 and 21). */
 sealed interface AddPhotos {
-  /** No bar: the user isn't one of those who add photos, or adding hasn't opened yet. */
+  /** No bar: the user isn't one of those who add photos. */
   data object Hidden : AddPhotos
+
+  /**
+   * Frame 25: adding opens at [opensAt], the user's local time, [PHOTOS_OPEN_BEFORE_START] before
+   * the start. Only an organizer can see it: a student can't check in before then either.
+   */
+  data class NotYet(val opensAt: LocalDateTime) : AddPhotos
 
   /**
    * Adding is open [until] that day (included): [left] more photos, and [uploading] being sent. The
@@ -77,9 +84,9 @@ internal fun addPhotosOf(
     now: Instant,
     zone: ZoneId,
 ): AddPhotos {
-  if (!canAdd || uid == null || now.isBefore(startTime - PHOTOS_OPEN_BEFORE_START)) {
-    return AddPhotos.Hidden
-  }
+  if (!canAdd || uid == null) return AddPhotos.Hidden
+  val opensAt = startTime - PHOTOS_OPEN_BEFORE_START
+  if (now.isBefore(opensAt)) return AddPhotos.NotYet(opensAt.atZone(zone).toLocalDateTime())
   val closesAt = window.closesAt + PHOTOS_CLOSE_AFTER_WINDOW
   val lastDay = closesAt.atZone(zone).toLocalDate()
   if (!now.isBefore(closesAt)) {

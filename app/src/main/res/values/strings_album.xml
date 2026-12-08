@@ -42,7 +42,7 @@
     <string name="album_photo_delete_offline">You’re offline. Nothing changed.</string>
     <string name="album_photo_delete_failed">Couldn’t delete the photo.</string>
     <string name="album_photo_try_again">Try again</string>
-    <!-- Adding photos (#388, Figma section 26, frames 02, 04, 07 to 10, 21 and 24). -->
+    <!-- Adding photos (#388, Figma section 26, frames 02, 04, 07 to 10, 21, 24 and 25). -->
     <string name="album_add_photos">Add photos</string>
     <plurals name="album_add_uploading">
         <item quantity="one">Uploading %d photo…</item>
@@ -55,6 +55,7 @@
     </plurals>
     <string name="album_add_full">You’ve added %d photos, the most for one event. Delete one of yours to add another.</string>
     <string name="album_add_closed">Adding photos closed on %1$s, 7 days after the event. The album is deleted on %2$s.</string>
+    <string name="album_add_not_yet">You can add photos from %1$s at %2$s, 30 minutes before the event.</string>
     <string name="album_add_offline">You’re offline. No photos were added.</string>
     <plurals name="album_add_not_added">
         <item quantity="one">%d photo couldn’t be added.</item>

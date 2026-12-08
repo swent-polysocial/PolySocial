@@ -325,6 +325,21 @@ class AlbumScreenTest {
   }
 
   @Test
+  fun frame25_beforeAddingOpens_onlyTheNote_saysWhen() {
+    showAdding(
+        loaded(emptyList())
+            .copy(adding = AddPhotos.NotYet(java.time.LocalDateTime.of(2026, 10, 3, 18, 30)))
+    )
+
+    absent(AlbumAddTags.BUTTON)
+    note()
+        .assertTextEquals(
+            "You can add photos from Sat 3 Oct at 18:30, 30 minutes before the event."
+        )
+    rule.onNodeWithText(string(R.string.album_empty_body)).assertIsDisplayed()
+  }
+
+  @Test
   fun frames07And08_whileSending_theButtonCountsThem_andTheTilesComeFirst() {
     val state =
         loaded(listOf(tile("a_0", AlbumThumbnail.Loading)))
