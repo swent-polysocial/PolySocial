@@ -1,7 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Contributors: Claude (Opus 5.5, Anthropic) (the event album's screen, from Figma section 26, #426; frame 23, from the #618 review); Konstantinos Perdikeas (directed, reviewed and owns it). -->
+<!-- Contributors: Claude (Opus 5.5, Anthropic) (the event album's screen and the row that opens it, from Figma section 26, #426; frame 23, from the #618 review); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 <resources>
     <string name="album_title">Event album</string>
+    <plurals name="album_entry_count">
+        <item quantity="one">Event album · %d photo</item>
+        <item quantity="other">Event album · %d photos</item>
+    </plurals>
+    <string name="album_entry_were_there">You were there</string>
+    <string name="album_entry_organizer">Photos from the students who checked in</string>
+    <string name="album_entry_locked">Check in at the venue to see and add photos</string>
     <string name="album_loading">Loading photos…</string>
     <plurals name="album_meta">
         <item quantity="one">%1$d photo · %2$s</item>
