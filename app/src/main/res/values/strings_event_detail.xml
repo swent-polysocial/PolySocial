@@ -101,7 +101,6 @@
     <string name="manage_event_entrance_qr_body">Print it or show it at the door. Attendees scan it to check in indoors.</string>
     <string name="manage_event_show_full_screen">Show full screen</string>
     <string name="manage_event_download_pdf">Download PDF</string>
-    <string name="manage_event_album">Event album</string>
     <string name="manage_event_not_available">This isn\'t available yet.</string>
     <string name="event_detail_open_map">Open map</string>
     <string name="event_detail_map_offline">Offline · Showing saved map tiles</string>

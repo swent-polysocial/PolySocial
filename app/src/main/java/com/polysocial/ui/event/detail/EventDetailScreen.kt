@@ -34,6 +34,8 @@
 // Contributors: Claude (Sonnet 5.5, Anthropic) (the Directions button under the place, #391).
 // Contributors: Claude (Sonnet 5.5, Anthropic) (the pill of the sections an event is open to,
 // #369).
+// Contributors: Claude (Opus 5.5, Anthropic) (the album's row, which opens Check in while it is
+// locked, #426); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.event.detail
 
 import android.Manifest
@@ -149,6 +151,9 @@ import com.polysocial.ui.common.SheetTitle
 import com.polysocial.ui.common.StateButton
 import com.polysocial.ui.event.VERIFIED_PILL_HEIGHT
 import com.polysocial.ui.event.VerifiedPill
+import com.polysocial.ui.event.album.AlbumEntry
+import com.polysocial.ui.event.album.AlbumEntryRow
+import com.polysocial.ui.event.album.AlbumEntryViewModel
 import com.polysocial.ui.event.checkin.CheckInPrompt
 import com.polysocial.ui.event.checkin.CheckInRoute
 import com.polysocial.ui.event.style
@@ -168,6 +173,7 @@ import com.polysocial.ui.theme.Surface
 import com.polysocial.ui.theme.exact
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 /** Test tags of the event detail screen. */
@@ -255,9 +261,17 @@ data class EventOrganizerActions(
 )
 
 /**
+ * The album's row (#426): [entry], or none when null, and [onOpen] for its tap, which opens the
+ * album, or Check in while it is locked.
+ */
+data class EventAlbumEntry(val entry: AlbumEntry? = null, val onOpen: () -> Unit = {})
+
+/**
  * The event detail screen for the event in the navigation arguments (see [EventDetailViewModel]).
- * An organizer's Edit calls [onEdit], [onCancelled] is called once the event is cancelled, to leave
- * the screen, and Find a group calls [onFindGroup] (#233), until the event has ended.
+ * The album's row comes from [albumEntryViewModel], and opening it calls [onOpenAlbum]; without the
+ * ViewModel there is no row. An organizer's Edit calls [onEdit], [onCancelled] is called once the
+ * event is cancelled, to leave the screen, and Find a group calls [onFindGroup] (#233), until the
+ * event has ended.
  *
  * Android permission UI boundary for reminders (second PR of #123, like
  * [com.polysocial.ui.map .MapRoute] for location): device permission reads and the system prompt
@@ -277,6 +291,8 @@ fun EventDetailRoute(
     onShowEntranceQr: () -> Unit = {},
     viewModel: EventDetailViewModel = hiltViewModel(),
     isStudent: Boolean = false,
+    onOpenAlbum: () -> Unit = {},
+    albumEntryViewModel: AlbumEntryViewModel? = null,
     directions: DirectionsViewModel = rememberDirectionsViewModel(),
     locationMaps: EventLocationMaps? = null,
 ) {
@@ -329,6 +345,11 @@ fun EventDetailRoute(
           .collectAsStateWithLifecycle(initialValue = null)
   // Keep check-in on this destination so eligibility and group updates come from the same detail.
   var checkInOpen by rememberSaveable { mutableStateOf(false) }
+  val albumEntry by
+      remember(albumEntryViewModel, viewModel, isStudent) {
+            albumEntryViewModel?.entry(viewModel.albumViewer(isStudent)) ?: flowOf(null)
+          }
+          .collectAsStateWithLifecycle(initialValue = null)
   val entry = checkInEntry
   if (checkInOpen && entry != null) {
     val hasGroup = (state as? EventDetailUiState.Loaded)?.yourGroup != null
@@ -364,6 +385,11 @@ fun EventDetailRoute(
       onFindGroup = onFindGroup,
       onOpenGroup = onOpenGroup,
       checkInPrompt = { entry?.let { CheckInPrompt(it, onOpen = { checkInOpen = true }) } },
+      album =
+          EventAlbumEntry(albumEntry) {
+            // Locked only for a registered student during check-in, so its entry exists then.
+            if (albumEntry == AlbumEntry.Locked) checkInOpen = true else onOpenAlbum()
+          },
       directions =
           EventDirections(
               onOpen = directions::onDirections,
@@ -435,6 +461,7 @@ fun EventDetailScreen(
     checkInPrompt: @Composable () -> Unit = {},
     directions: EventDirections = EventDirections(),
     locationMaps: EventLocationMaps? = null,
+    album: EventAlbumEntry = EventAlbumEntry(),
 ) {
   var showLocationMap by rememberSaveable { mutableStateOf(false) }
   val detailScroll = rememberScrollState()
@@ -464,6 +491,7 @@ fun EventDetailScreen(
                 organizer,
                 onRetryGoing = onRetryGoing,
                 onUnavailable = { showSnackbar(manageUnavailable) },
+                album = album,
             )
           } else {
             val maps = locationMaps?.takeIf { state.details.event.location.isGeographic() }
@@ -481,6 +509,7 @@ fun EventDetailScreen(
                   onOpenGroup = onOpenGroup,
                   attendance = attendance,
                   checkInPrompt = checkInPrompt,
+                  album = album,
                   onDirections = directions.onOpen,
                   scrollState = detailScroll,
                   locationMaps = maps,
@@ -555,6 +584,7 @@ private fun EventContent(
     onOpenGroup: () -> Unit,
     attendance: EventAttendanceActions,
     checkInPrompt: @Composable () -> Unit,
+    album: EventAlbumEntry,
     onDirections: (Coordinates) -> Unit,
     scrollState: ScrollState,
     locationMaps: EventLocationMaps?,
@@ -694,6 +724,10 @@ private fun EventContent(
           state.yourGroup?.let {
             Spacer(Modifier.height(20.dp))
             YourGroupCard(it, onOpenGroup, Modifier.testTag(EventDetailTags.YOUR_GROUP))
+          }
+          album.entry?.let {
+            Spacer(Modifier.height(12.dp))
+            AlbumEntryRow(it, album.onOpen)
           }
           Spacer(Modifier.height(20.dp))
         }

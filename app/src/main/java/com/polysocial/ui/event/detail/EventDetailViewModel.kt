@@ -33,6 +33,8 @@
 // #538 review); Konstantinos Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Sonnet 5.5, Anthropic) (whether the reminder is too late to schedule, so
 // the screen doesn't offer a switch that can't turn on, #381).
+// Contributors: Claude (Opus 5.5, Anthropic) (who views the event, for its album entry, #426);
+// Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.event.detail
 
 import androidx.lifecycle.SavedStateHandle
@@ -71,6 +73,8 @@ import com.polysocial.model.user.PublicProfile
 import com.polysocial.model.user.PublicProfileRepository
 import com.polysocial.model.user.PublicProfileResult
 import com.polysocial.model.user.PublicProfilesResult
+import com.polysocial.ui.event.album.AlbumEntryViewModel
+import com.polysocial.ui.event.album.AlbumViewer
 import com.polysocial.ui.event.checkin.CheckInEntry
 import com.polysocial.ui.event.checkin.CheckInTarget
 import com.polysocial.ui.event.checkin.checkInAvailability
@@ -735,6 +739,29 @@ constructor(
                   }
                 }
               }
+
+  /**
+   * Who views the event, for its album's entry (#426): an organizer, or a registered, verified
+   * student who checks in to see it ([AlbumEntryViewModel]); null for anyone else.
+   */
+  internal fun albumViewer(isStudent: Boolean): Flow<AlbumViewer?> =
+      uiState
+          .map { state ->
+            val loaded = state as? EventDetailUiState.Loaded
+            val user = auth.currentUser()
+            when {
+              loaded == null -> null
+              loaded.isOrganizer -> AlbumViewer.Organizer
+              isStudent &&
+                  loaded.attendance == Attendance.GOING &&
+                  user != null &&
+                  user.isEmailVerified &&
+                  isExactEpflEmail(user.email) ->
+                  AlbumViewer.Attendee(user.uid, checkInWindow(loaded.details.event))
+              else -> null
+            }
+          }
+          .distinctUntilChanged()
 
   /**
    * These states with the organizers' names, for the viewers [namedOrganizers] allows (#281). Whose
