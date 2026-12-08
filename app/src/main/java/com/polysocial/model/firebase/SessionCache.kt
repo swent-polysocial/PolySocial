@@ -3,6 +3,9 @@
 // Contributors: Claude (Fable 5.1, Anthropic) drafted the clean-cache tracking and guard blocking,
 // #198; Mohamed Khellaf (reviewed and revised).
 // Contributors: OpenAI Codex (logout cache reset boundary and cancellation/thread safety, #156).
+// Contributors: Claude (Opus 5.5, Anthropic) (the cleanup timeout as a parameter, #631);
+// Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (the album's photo cache cleared with the session,
 // #424); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.firebase
@@ -49,9 +52,9 @@ interface SessionCache {
   /**
    * Terminates the database and clears its persisted data before allowing a fresh instance. Returns
    * [CacheClearResult.UnexpectedError] if database creation or cleanup fails, including SDK
-   * cancellation or the 10-second cleanup timeout. Once cleanup starts, database access stays
-   * blocked until a retry succeeds. Caller cancellation waits for started cleanup to finish or time
-   * out, then propagates to the caller.
+   * cancellation or the cleanup timeout (10 seconds by default). Once cleanup starts, database
+   * access stays blocked until a retry succeeds. Caller cancellation waits for started cleanup to
+   * finish or time out, then propagates to the caller.
    */
   suspend fun clear(): CacheClearResult
 }
@@ -64,6 +67,7 @@ interface SessionCache {
 @Singleton
 class FirestoreSession(
     private val clearLocalCaches: suspend () -> Unit = {},
+    private val cleanupTimeoutMillis: Long = CLEANUP_TIMEOUT_MILLIS,
     private val provider: () -> FirebaseFirestore,
 ) : SessionCache {
   @Inject
@@ -73,7 +77,7 @@ class FirestoreSession(
       profilePhotoCache: ProfilePhotoCache,
   ) : this(
       localCachesCleaner(friendsCache, photoCache, profilePhotoCache),
-      { FirebaseFirestore.getInstance() },
+      provider = { FirebaseFirestore.getInstance() },
   )
 
   private val stateLock = Any()
@@ -133,7 +137,7 @@ class FirestoreSession(
                   empty = false
                   instance
                 }
-            withTimeout(10_000) {
+            withTimeout(cleanupTimeoutMillis) {
               if (!synchronized(stateLock) { terminated }) {
                 previous.terminate().await()
                 synchronized(stateLock) { terminated = true }
@@ -159,5 +163,13 @@ class FirestoreSession(
         }
     currentCoroutineContext().ensureActive()
     result
+  }
+
+  companion object {
+    /**
+     * How long [clear] waits for Firestore's cleanup. A test against the real SDK may pass more
+     * (#631): under a loaded machine, the disk cleanup alone can take longer.
+     */
+    const val CLEANUP_TIMEOUT_MILLIS = 10_000L
   }
 }
