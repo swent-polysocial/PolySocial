@@ -12,7 +12,7 @@
 // Contributors: OpenAI Codex (verified the real Hilt-backed event detail and roster, #234).
 // Contributors: Claude Opus 5.5 (test WorkManager initialization, needed once
 // EventDetailViewModel depends on ReminderScheduler for real DI, #123's second PR review).
-// Contributors: Claude (Opus 5.5, Anthropic) (the album's route with Hilt, #426);
+// Contributors: Claude (Opus 5.5, Anthropic) (the album's route and row with Hilt, #426);
 // Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.navigation
 
@@ -34,6 +34,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -108,6 +109,7 @@ import com.polysocial.model.user.PublicProfile
 import com.polysocial.model.user.PublicProfileModule
 import com.polysocial.model.user.PublicProfileRepository
 import com.polysocial.resources.C
+import com.polysocial.ui.event.album.AlbumEntryTags
 import com.polysocial.ui.event.album.AlbumTags
 import com.polysocial.ui.event.checkin.CheckInTags
 import com.polysocial.ui.event.create.FORM_NOW
@@ -417,6 +419,64 @@ class AppShellDefaultScreensTest {
     composeTestRule.waitUntilAtLeastOneExists(hasTestTag(EventDetailTags.SCREEN), 10_000)
     assertGone(AlbumTags.SCREEN)
     assertEquals(Tab.MAP.eventDetailRoute, navController.currentDestination?.route)
+  }
+
+  @OptIn(ExperimentalTestApi::class)
+  @Test
+  fun theAlbumRow_opensCheckInWhileLocked_thenTheRealAlbum_andBackReturnsToTheEvent() {
+    val eventId = "album-event"
+    val student = "test-student"
+    showMap()
+    composeTestRule.runOnIdle {
+      auth.user = AuthUser(student, "fictional@epfl.ch", true)
+      val event = completeForm().toEvent(ZURICH)!!.withCreator("organizer", false)
+      events.seed(event.copy(id = eventId, startTime = FORM_NOW.plusSeconds(600), endTime = null))
+      fakeRegistrations.seedRegistration(eventId, student)
+      fakePhotos.seedPhoto(
+          Photo(
+              eventId,
+              "peer_0",
+              "peer",
+              "upload",
+              PhotoStatus.READY,
+              FORM_NOW,
+              FORM_NOW.plusSeconds(86_400),
+          )
+      )
+      navController.navigate(Tab.MAP.eventDetailRoute(eventId))
+    }
+    val resources = composeTestRule.activity.resources
+
+    // Registered but not checked in: locked, and it opens Check in.
+    composeTestRule.waitUntilAtLeastOneExists(hasTestTag(AlbumEntryTags.ROW), 10_000)
+    composeTestRule
+        .onNodeWithTag(AlbumEntryTags.SUBTITLE, useUnmergedTree = true)
+        .assertTextEquals(resources.getString(R.string.album_entry_locked))
+    node(AlbumEntryTags.ROW).performScrollTo().performClick()
+    node(CheckInTags.BACK).assertIsDisplayed()
+    assertGone(AlbumTags.SCREEN)
+    node(CheckInTags.BACK).performClick()
+
+    // Checked in: the row counts the photos and opens the album, without the bottom bar.
+    composeTestRule.runOnIdle { fakeCheckIns.seedCheckIn(eventId, student, FORM_NOW) }
+    composeTestRule.waitUntil(10_000) {
+      composeTestRule
+          .onAllNodesWithText(resources.getString(R.string.album_entry_were_there))
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+    composeTestRule
+        .onNodeWithTag(AlbumEntryTags.TITLE, useUnmergedTree = true)
+        .assertTextEquals(resources.getQuantityString(R.plurals.album_entry_count, 1, 1))
+    node(AlbumEntryTags.ROW).performScrollTo().performClick()
+    composeTestRule.waitUntilAtLeastOneExists(hasTestTag(AlbumTags.GRID), 10_000)
+    node(AlbumTags.TITLE).assertTextEquals(completeForm().title)
+    node(AlbumTags.WERE_THERE).assertIsDisplayed()
+    assertGone(C.Tag.bottom_nav)
+
+    node(AlbumTags.BACK).performClick()
+    node(AlbumEntryTags.ROW).performScrollTo().assertIsDisplayed()
+    assertGone(AlbumTags.SCREEN)
   }
 
   @OptIn(ExperimentalTestApi::class)

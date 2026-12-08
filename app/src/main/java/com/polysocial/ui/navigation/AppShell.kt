@@ -45,7 +45,8 @@
 // Konstantinos Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Sonnet 5.5, Anthropic) (a second quick Back no longer leaves Privacy or the
 // full notice and pops the Profile root too, #381).
-// Contributors: Claude (Opus 5.5, Anthropic) (the album's route below the event detail, #426);
+// Contributors: Claude (Opus 5.5, Anthropic) (the album's route below the event detail and its
+// row, #426);
 // Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.navigation
 
@@ -86,6 +87,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.dropUnlessResumed
@@ -162,8 +164,9 @@ data class CreateEventNavigation(
 /**
  * Where the event detail leaves to: [onBack] to the screen it was opened from, [onEdit] to Edit
  * event, [onCancelled] back to that screen once the event is cancelled, which then says so, and
- * [onFindGroup] to Find a group (#233), [onOpenGroup] to the group roster (#234), and
- * [onShowEntranceQr] to an organizer's Entrance QR (#468).
+ * [onFindGroup] to Find a group (#233), [onOpenGroup] to the group roster (#234),
+ * [onShowEntranceQr] to an organizer's Entrance QR (#468), and [onOpenAlbum] to the event's album
+ * (#426).
  */
 data class EventDetailNavigation(
     val onBack: () -> Unit,
@@ -172,6 +175,7 @@ data class EventDetailNavigation(
     val onFindGroup: () -> Unit = {},
     val onOpenGroup: () -> Unit = {},
     val onShowEntranceQr: () -> Unit = {},
+    val onOpenAlbum: () -> Unit = {},
 )
 
 /**
@@ -257,6 +261,8 @@ fun AppShell(
           onShowEntranceQr = navigation.onShowEntranceQr,
           isStudent = accountType == AccountType.STUDENT,
           locationMaps = eventLocationMaps(),
+          onOpenAlbum = navigation.onOpenAlbum,
+          albumEntryViewModel = hiltViewModel(),
       )
     },
     entranceQrContent: @Composable (onBack: () -> Unit) -> Unit = { EntranceQrRoute(it) },
@@ -542,6 +548,9 @@ fun AppShell(
                     if (entry.isResumed && id != null) {
                       navController.navigate(tab.entranceQrRoute(id))
                     }
+                  },
+                  onOpenAlbum = {
+                    if (entry.isResumed && id != null) navController.navigate(tab.albumRoute(id))
                   },
                   // Not isResumed: the event may be deleted while a transition runs.
                   onCancelled = {
