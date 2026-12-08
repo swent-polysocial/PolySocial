@@ -22,7 +22,7 @@ internal fun ProfilePhotoResult.toShownPhoto(): ShownPhoto? =
  * student's profile. It reads each version once through [photos] (the device's cache first) in
  * [scope], and [photo] is what the avatar draws.
  */
-class ProfilePhotoLoader(
+internal class ProfilePhotoLoader(
     private val photos: ProfilePhotoRepository,
     private val scope: CoroutineScope,
 ) {
