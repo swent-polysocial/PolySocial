@@ -1,5 +1,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the album's photo cache, #424, from #421's design);
 // Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (pruning under the store's lock, from Lucas Pinto
+// Ricardo's #618 review); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.photo
 
 import android.content.Context
@@ -61,9 +63,10 @@ interface PhotoCache {
  * [PhotoCache] in the app's cache folder, `album_photos/<event>/<photo>.<upload
  * ID>.<expiry>.<file>`, where `<event>` is the event ID's SHA-256 (any ID makes a valid folder
  * name) and `<expiry>` the photo's expiry in epoch seconds. Writes go to a temporary file first, so
- * a file is never read half-written, and a failed write deletes it. [store] and [clear] take turns,
- * so a store of an old session can't recreate the folder after [clear] deleted it. Android may also
- * delete the cache folder when storage runs low.
+ * a file is never read half-written, and a failed write deletes it. [store], [keepOnly] and [clear]
+ * take turns, so a store of an old session can't recreate the folder after [clear] deleted it, and
+ * a listing can't delete a file being stored. Android may also delete the cache folder when storage
+ * runs low.
  *
  * @param writeFile writes a temporary file; a test makes it fail halfway.
  */
@@ -74,7 +77,7 @@ class FilePhotoCache(
 ) : PhotoCache {
   @Inject constructor(@ApplicationContext context: Context) : this(File(context.cacheDir, FOLDER))
 
-  /** Guards [current] and orders [store] and [clear]. */
+  /** Guards [current] and orders [store], [keepOnly] and [clear]. */
   private val lock = Any()
   private var current = 0L
 
@@ -120,14 +123,17 @@ class FilePhotoCache(
       withContext(Dispatchers.IO) {
         val kept =
             photos.flatMap { photo -> PhotoFile.entries.map { fileOf(photo, it).name } }.toSet()
-        val listed = folderOf(eventId).listFiles().orEmpty().filter { it.name !in kept }
-        val expired =
-            root
-                .listFiles()
-                .orEmpty()
-                .flatMap { it.listFiles().orEmpty().toList() }
-                .filter { expiryOf(it)?.let { expiry -> expiry <= now.epochSecond } ?: false }
-        (listed + expired).distinct().map { it.delete() || !it.exists() }.all { it }
+        // Under the lock, so a store's temporary file isn't taken for a photo gone (#618 review).
+        synchronized(lock) {
+          val listed = folderOf(eventId).listFiles().orEmpty().filter { it.name !in kept }
+          val expired =
+              root
+                  .listFiles()
+                  .orEmpty()
+                  .flatMap { it.listFiles().orEmpty().toList() }
+                  .filter { expiryOf(it)?.let { expiry -> expiry <= now.epochSecond } ?: false }
+          (listed + expired).distinct().map { it.delete() || !it.exists() }.all { it }
+        }
       }
 
   override suspend fun clear() =
