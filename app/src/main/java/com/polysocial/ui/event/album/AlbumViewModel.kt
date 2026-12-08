@@ -2,6 +2,8 @@
 // Konstantinos Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (an empty cached listing, from Lucas Pinto Ricardo's
 // #618 review); Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (a new wait after a failed one, from Lucas Pinto
+// Ricardo's #618 review); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.event.album
 
 import androidx.lifecycle.SavedStateHandle
@@ -159,7 +161,8 @@ constructor(
   /**
    * [content], or [AlbumUiState.Failed] when it has been loading for [LOAD_TIMEOUT_MILLIS]; after
    * that, only a listing replaces it, so a late title can't bring back a loading screen without
-   * Retry. Loading again later (an empty cached listing once back online) starts a new wait.
+   * Retry. Loading again once a listing was shown (an empty cached listing once back online) starts
+   * a new wait, whether or not an earlier one had failed.
    */
   private fun album(): Flow<AlbumUiState> = channelFlow {
     var timedOut = false
@@ -170,6 +173,9 @@ constructor(
     }
     var timeout: Job = startTimeout()
     content().collect { state ->
+      // A listing shown ends an earlier failure: loading again later (back online) is a new wait,
+      // even after the first one had already failed (Lucas's review of #618).
+      if (state is AlbumUiState.Loaded) timedOut = false
       if (state !is AlbumUiState.Loading) timeout.cancel()
       else if (!timeout.isActive && !timedOut) timeout = startTimeout()
       if (state !is AlbumUiState.Loading || !timedOut) send(state)
