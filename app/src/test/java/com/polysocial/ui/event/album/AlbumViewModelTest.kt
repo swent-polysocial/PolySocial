@@ -1,6 +1,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, test-first, #426; an empty cached
 // listing, from Lucas Pinto Ricardo's #618 review); Konstantinos Perdikeas (directed, reviewed and
 // owns them).
+// Contributors: Claude (Opus 5.5, Anthropic) (a new wait after a failed one, from Lucas Pinto
+// Ricardo's #618 review); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.event.album
 
 import androidx.lifecycle.SavedStateHandle
@@ -358,6 +360,31 @@ class AlbumViewModelTest {
         assertTrue(loaded(vm).offline)
         // Shown offline for longer than the first wait: the new wait starts when loading again.
         advanceTimeBy(AlbumViewModel.LOAD_TIMEOUT_MILLIS * 2)
+
+        network.online = true
+        runCurrent()
+        assertEquals(AlbumUiState.Loading("Balélec warm-up"), vm.uiState.value)
+        advanceTimeBy(AlbumViewModel.LOAD_TIMEOUT_MILLIS - 1)
+        runCurrent()
+        assertEquals(AlbumUiState.Loading("Balélec warm-up"), vm.uiState.value)
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(AlbumUiState.Failed, vm.uiState.value)
+      }
+
+  @Test
+  fun backOnline_afterTheFirstWaitFailed_andAnEmptyOfflineAlbum_waitsAgainWithin10Seconds() =
+      runTest(main.dispatcher) {
+        // Lucas's review of #618: the first wait has already failed when the listing comes.
+        val listings = MutableSharedFlow<AlbumPhotos>()
+        val vm = viewModel(scripted(listings))
+        advanceTimeBy(AlbumViewModel.LOAD_TIMEOUT_MILLIS)
+        runCurrent()
+        assertEquals(AlbumUiState.Failed, vm.uiState.value)
+        network.online = false
+        listings.emit(AlbumPhotos.Photos(emptyList(), fromCache = true))
+        runCurrent()
+        assertTrue(loaded(vm).offline)
 
         network.online = true
         runCurrent()
