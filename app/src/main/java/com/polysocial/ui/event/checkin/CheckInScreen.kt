@@ -2,7 +2,8 @@
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; implemented Figma Section 20 for #469 under Lucas
 // Pinto Ricardo’s supervision and approval).
 // Contributors: Claude (Opus 5.5, Anthropic) (Scan entrance QR opens the scanner, #470; one
-// shared set of the screens offering it, #470 review); Ayoub Fechtane (directed and owns it).
+// shared set of the screens offering it, #470 review; its time format shared with the group
+// screen, #471); Ayoub Fechtane (directed and owns it).
 package com.polysocial.ui.event.checkin
 
 import androidx.annotation.DrawableRes
@@ -446,6 +447,7 @@ private fun CheckInEntry.label(): String =
 
 private val CheckInSecondaryInk = Color(0xFF5D5D68)
 private val CheckInSurface = Color(0xFFF5F5F2)
-private val CHECK_IN_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+/** Check-in times as the screens show them, for example "20:04" (#469, #471). */
+internal val CHECK_IN_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
 private fun CheckInEntry.time(time: Instant): String = CHECK_IN_TIME.withZone(zone).format(time)
