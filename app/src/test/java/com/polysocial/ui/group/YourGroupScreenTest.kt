@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -42,6 +43,7 @@ import com.polysocial.ui.theme.PolySocialTheme
 import com.polysocial.utils.MainDispatcherRule
 import com.polysocial.utils.settleCompose
 import java.time.Clock
+import java.time.Instant
 import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -73,7 +75,7 @@ class YourGroupScreenTest {
       )
   private val network = FakeNetworkMonitor()
   private val checkIns = FakeCheckInRepository(currentUid = ME)
-  private val clock = Clock.fixed(TEST_NOW, ZoneId.of("Europe/Zurich"))
+  private var clock = Clock.fixed(TEST_NOW, ZoneId.of("Europe/Zurich"))
   private var left = 0
   private var backs = 0
   private val opened = mutableListOf<String>()
@@ -319,6 +321,63 @@ class YourGroupScreenTest {
     tap(YourGroupTags.CONFIRM)
     assertEquals(listOf("peer"), groups.groupsOf(EVENT).single().memberUids)
     assertEquals(1, left)
+  }
+
+  @Test
+  fun duringTheWindow_eachMemberShowsTheirCheckInTimeInsteadOfTheirDetails() {
+    openWindow()
+    groups.seedGroup(EVENT, listOf(ME, "peer"))
+    checkIns.seedCheckIn(EVENT, "peer", Instant.parse("2026-03-02T19:04:00Z"))
+    show()
+
+    compose.onNodeWithText("Members · 1 of 2 checked in").assertIsDisplayed()
+    compose
+        .onNodeWithTag(YourGroupTags.checkIn("peer"), useUnmergedTree = true)
+        .assertTextEquals("Checked in · 20:04")
+    compose
+        .onNodeWithTag(YourGroupTags.checkIn(ME), useUnmergedTree = true)
+        .assertTextEquals(context.getString(R.string.group_member_not_checked_in))
+    compose.onNodeWithText("SC · BA4 · Cinema").assertDoesNotExist()
+    // Only the time: never where or how a member checked in.
+    compose.onNodeWithText("qr", substring = true, ignoreCase = true).assertDoesNotExist()
+  }
+
+  @Test
+  fun aCheckInThatCantBeRead_leavesTheMemberWithTheirDetailsAndNoStatus() {
+    openWindow()
+    groups.seedGroup(EVENT, listOf(ME, "peer"))
+    checkIns.unreadableUids += "peer"
+    show()
+
+    compose.onNodeWithText("Members · 0 of 2 checked in").assertIsDisplayed()
+    compose.onNodeWithText("SC · BA4 · Cinema").assertIsDisplayed()
+    compose
+        .onNodeWithTag(YourGroupTags.checkIn("peer"), useUnmergedTree = true)
+        .assertDoesNotExist()
+    compose.onNodeWithTag(YourGroupTags.LEAVE).assertIsEnabled()
+  }
+
+  @Test
+  fun beforeTheWindow_theRosterKeepsItsPlacesCountAndDetails() {
+    groups.seedGroup(EVENT, listOf(ME, "peer"))
+    show()
+
+    compose.onNodeWithText("Members · 2 of 4").assertIsDisplayed()
+    compose.onNodeWithText("SC · BA4 · Cinema").assertIsDisplayed()
+    compose.onNodeWithTag(YourGroupTags.checkIn(ME), useUnmergedTree = true).assertDoesNotExist()
+  }
+
+  /** An event at 20:00 in Zurich whose check-in window has opened at the [clock]'s time. */
+  private fun openWindow() {
+    events.remove(EVENT)
+    events.seed(
+        validEvent(
+                title = "Campus concert",
+                startTime = Instant.parse("2026-03-02T19:00:00Z"),
+            )
+            .copy(id = EVENT)
+    )
+    clock = Clock.fixed(Instant.parse("2026-03-02T19:10:00Z"), ZoneId.of("Europe/Zurich"))
   }
 
   private fun show(repository: GroupRepository = groups): YourGroupViewModel {
