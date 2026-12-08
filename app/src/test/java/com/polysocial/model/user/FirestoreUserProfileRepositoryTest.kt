@@ -8,6 +8,8 @@
 // (ensurePublicProfile, the missing public profile of a profile saved before #229, test-first,
 // #291).
 // Contributors: Claude (Opus 5.5, Anthropic) (the username read and kept in the public copy, #448).
+// Contributors: Claude (Opus 5.5, Anthropic) (a timeout is offline too, #527); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.user
 
 import com.google.android.gms.tasks.TaskCompletionSource
@@ -279,6 +281,16 @@ class FirestoreUserProfileRepositoryTest {
   @Test
   fun getProfile_offline_returnsNetworkError() = runTest {
     every { ref.get() } returns Tasks.forException(offline())
+
+    assertEquals(ProfileResult.NetworkError, repository.getProfile("u1"))
+  }
+
+  @Test
+  fun getProfile_aServerThatDoesntAnswerInTime_returnsNetworkError() = runTest {
+    every { ref.get() } returns
+        Tasks.forException(
+            FirebaseFirestoreException("slow", FirebaseFirestoreException.Code.DEADLINE_EXCEEDED)
+        )
 
     assertEquals(ProfileResult.NetworkError, repository.getProfile("u1"))
   }

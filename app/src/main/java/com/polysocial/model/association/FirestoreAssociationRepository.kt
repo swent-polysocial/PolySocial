@@ -1,5 +1,7 @@
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; monitor the event association document, #386).
 // Contributors: Claude (Firestore association repository, #126).
+// Contributors: Claude (Opus 5.5, Anthropic) (the shared offline check, #527); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.association
 
 import com.google.firebase.FirebaseException
@@ -9,6 +11,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.MetadataChanges
+import com.polysocial.model.firebase.isOffline
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
@@ -55,9 +58,10 @@ class FirestoreAssociationRepository(private val database: () -> FirebaseFiresto
           document(uid).addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
             if (error != null || snapshot == null) {
               val result =
-                  when (error?.code) {
-                    FirebaseFirestoreException.Code.PERMISSION_DENIED -> AssociationResult.NotFound
-                    FirebaseFirestoreException.Code.UNAVAILABLE -> AssociationResult.NetworkError
+                  when {
+                    error.isOffline() -> AssociationResult.NetworkError
+                    error?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+                        AssociationResult.NotFound
                     else -> AssociationResult.UnexpectedError
                   }
               trySend(AssociationObservation(result))
@@ -133,9 +137,9 @@ private suspend fun <T> reportFailures(offline: T, denied: T, failed: T, call: s
     try {
       call()
     } catch (e: FirebaseFirestoreException) {
-      when (e.code) {
-        FirebaseFirestoreException.Code.UNAVAILABLE -> offline
-        FirebaseFirestoreException.Code.PERMISSION_DENIED -> denied
+      when {
+        e.isOffline() -> offline
+        e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED -> denied
         else -> failed
       }
     } catch (e: FirebaseException) {

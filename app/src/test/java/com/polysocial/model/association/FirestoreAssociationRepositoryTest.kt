@@ -1,5 +1,7 @@
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; association listener regressions, #386).
 // Contributors: Claude (wrote these tests, #126).
+// Contributors: Claude (Opus 5.5, Anthropic) (a timeout is offline too, #527); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.association
 
 import com.google.android.gms.tasks.TaskCompletionSource
@@ -219,6 +221,14 @@ class FirestoreAssociationRepositoryTest {
   }
 
   @Test
+  fun getAssociation_aServerThatDoesntAnswerInTime_returnsNetworkError() = runTest {
+    every { ref.get() } returns
+        Tasks.forException(firestoreError(FirebaseFirestoreException.Code.DEADLINE_EXCEEDED))
+
+    assertEquals(AssociationResult.NetworkError, repository.getAssociation("club1"))
+  }
+
+  @Test
   fun getAssociation_otherFirestoreFailure_returnsUnexpectedError() = runTest {
     every { ref.get() } returns
         Tasks.forException(firestoreError(FirebaseFirestoreException.Code.INTERNAL))
@@ -228,7 +238,7 @@ class FirestoreAssociationRepositoryTest {
 
   @Test
   fun getAssociation_otherFirebaseFailure_returnsUnexpectedError() = runTest {
-    // A FirebaseException that isn't Firestore's: only Firestore's UNAVAILABLE means offline.
+    // A FirebaseException that isn't Firestore's: only Firestore's own codes can mean offline.
     every { ref.get() } returns Tasks.forException(FirebaseNetworkException("network"))
 
     assertEquals(AssociationResult.UnexpectedError, repository.getAssociation("club1"))
@@ -320,6 +330,25 @@ class FirestoreAssociationRepositoryTest {
         ),
         answers,
     )
+  }
+
+  @Test
+  fun observationReportsAListenerThatTimesOut_asANetworkError() = runTest {
+    val listener = slot<EventListener<DocumentSnapshot>>()
+    val registration = mockk<ListenerRegistration>(relaxed = true)
+    every { ref.addSnapshotListener(MetadataChanges.INCLUDE, capture(listener)) } returns
+        registration
+    val answers = mutableListOf<AssociationObservation>()
+    val collection = launch { repository.observeAssociation("club1").collect { answers += it } }
+    runCurrent()
+    listener.captured.onEvent(
+        null,
+        firestoreError(FirebaseFirestoreException.Code.DEADLINE_EXCEEDED),
+    )
+    collection.join()
+
+    assertEquals(listOf(AssociationObservation(AssociationResult.NetworkError)), answers)
+    verify(exactly = 1) { registration.remove() }
   }
 
   @Test
