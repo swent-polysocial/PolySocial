@@ -1,11 +1,16 @@
 // Contributors: OpenAI Codex (live roster, connectivity recovery and confirmed leave, #234).
 // Contributors: OpenAI Codex (shared group member and event reads with chat, #238).
+// Contributors: Claude (Opus 5.5, Anthropic) (the members' check-ins, #471); Ayoub Fechtane
+// (directed and owns it).
 package com.polysocial.ui.group
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.polysocial.model.auth.AuthRepository
+import com.polysocial.model.checkin.CheckInRepository
+import com.polysocial.model.checkin.CheckInStatus
+import com.polysocial.model.checkin.checkInWindow
 import com.polysocial.model.event.EventRepository
 import com.polysocial.model.event.EventResult
 import com.polysocial.model.group.GroupRepository
@@ -19,6 +24,9 @@ import com.polysocial.ui.event.detail.EventDetails
 import com.polysocial.ui.event.detail.eventDetails
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalTime
 import java.time.ZoneId
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -27,12 +35,17 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
@@ -45,7 +58,28 @@ internal data class YourGroupScreenState(
     val roster: GroupRoster = GroupRoster.Loading,
     val leave: LeaveGroupRequest? = null,
     val offline: Boolean = false,
+    /** The members' check-ins (#471), or null before the window opens or while it is unknown. */
+    val checkIns: GroupCheckIns? = null,
 )
+
+/**
+ * Who in the group has checked in (#471), from the window's opening on, also once it has closed.
+ * [members] holds only the members whose check-in could be read; a member missing from it shows no
+ * status. Only the time is kept: never a location, a distance or the method.
+ */
+internal data class GroupCheckIns(val members: Map<String, MemberCheckIn>) {
+  /** How many members have checked in, for "Members · 3 of 4 checked in". */
+  val checkedIn: Int
+    get() = members.values.count { it is MemberCheckIn.CheckedIn }
+}
+
+/** One member's check-in, as the group screen shows it. */
+internal sealed interface MemberCheckIn {
+  /** Checked in at [time], the server's time read in the device's zone. */
+  data class CheckedIn(val time: LocalTime) : MemberCheckIn
+
+  data object NotCheckedIn : MemberCheckIn
+}
 
 internal sealed interface GroupRoster {
   data object Loading : GroupRoster
@@ -82,6 +116,12 @@ internal data class LeaveGroupRequest(
  * Observes the student's group for the event. Profile reads are independent, so one unavailable
  * profile leaves a placeholder while the other names still show, including from the offline cache.
  * A confirmation captures its group ID, so live updates can't redirect a pending leave.
+ *
+ * From the moment the event's check-in window opens, it also observes each member's check-in
+ * (#471): one [CheckInRepository.observeCheckIn] per member (at most the group's capacity, 4), live
+ * and from the offline cache. A member who leaves the group takes their check-in with them, and a
+ * check-in that can't be read leaves that member without a status instead of failing the screen.
+ * While the event can't be read, its window is unknown and no check-in is shown.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -92,6 +132,7 @@ constructor(
     private val events: EventRepository,
     private val groups: GroupRepository,
     private val profiles: PublicProfileRepository,
+    private val checkIns: CheckInRepository,
     private val auth: AuthRepository,
     private val network: NetworkMonitor,
     private val clock: Clock,
@@ -102,16 +143,96 @@ constructor(
 
   internal val state =
       reads
-          .flatMapLatest {
-            combine(events.observeGroupEvent(eventId, clock.zone), observeRoster(), leave) {
-                details,
-                roster,
-                request ->
-              YourGroupScreenState(details, roster, request)
-            }
-          }
+          .flatMapLatest { observeScreen() }
           .combine(network.observeOnline()) { state, online -> state.copy(offline = !online) }
           .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), YourGroupScreenState())
+
+  /**
+   * The event and the roster are each listened to once, and shared with the check-ins, which follow
+   * the window and the member list.
+   */
+  private fun observeScreen(): Flow<YourGroupScreenState> = channelFlow {
+    val details =
+        events.observeGroupEvent(eventId, clock.zone).stateIn(this, SharingStarted.Eagerly, null)
+    val roster = observeRoster().stateIn(this, SharingStarted.Eagerly, GroupRoster.Loading)
+    combine(details, roster, leave, observeCheckIns(details, roster)) {
+            event,
+            members,
+            request,
+            checkedIn ->
+          YourGroupScreenState(event, members, request, checkIns = checkedIn)
+        }
+        .collect { send(it) }
+  }
+
+  private fun observeCheckIns(
+      details: Flow<EventDetails?>,
+      roster: Flow<GroupRoster>,
+  ): Flow<GroupCheckIns?> {
+    val windowOpen =
+        details
+            .map { it?.event?.let(::checkInWindow)?.opensAt }
+            .distinctUntilChanged()
+            .flatMapLatest(::windowOpened)
+    val memberUids =
+        roster
+            .map { (it as? GroupRoster.Members)?.people?.map(GroupMember::uid) }
+            .distinctUntilChanged()
+    return combine(windowOpen, memberUids) { open, uids -> uids.takeIf { open } }
+        .distinctUntilChanged()
+        .flatMapLatest { uids -> if (uids == null) flowOf(null) else observeMembers(uids) }
+  }
+
+  /**
+   * False until [opensAt], then true for good: the screen can stay open while the window opens. An
+   * unknown window ([opensAt] null) never opens.
+   */
+  private fun windowOpened(opensAt: Instant?): Flow<Boolean> = flow {
+    if (opensAt == null) {
+      emit(false)
+      return@flow
+    }
+    val wait = Duration.between(clock.instant(), opensAt)
+    if (wait > Duration.ZERO) {
+      emit(false)
+      delay(wait.toMillis())
+    }
+    emit(true)
+  }
+
+  /**
+   * The check-ins of [uids], each from its own listener, so a slow or refused one never holds back
+   * the others: until a member's first status arrives, and after an error, they have none.
+   */
+  private fun observeMembers(uids: List<String>): Flow<GroupCheckIns> {
+    if (uids.isEmpty()) return flowOf(GroupCheckIns(emptyMap()))
+    val statuses = uids.map { uid ->
+      checkIns
+          .observeCheckIn(eventId, uid)
+          .map { status -> memberCheckIn(status) }
+          .onStart { emit(null) }
+          .catch { failure ->
+            if (failure is CancellationException) throw failure
+            emit(null)
+          }
+    }
+    return combine(statuses) { latest ->
+      GroupCheckIns(
+          uids
+              .zip(latest.toList())
+              .mapNotNull { (uid, status) -> status?.let { uid to it } }
+              .toMap()
+      )
+    }
+  }
+
+  private fun memberCheckIn(status: CheckInStatus): MemberCheckIn? =
+      when (status) {
+        is CheckInStatus.CheckedIn ->
+            MemberCheckIn.CheckedIn(status.checkedInAt.atZone(clock.zone).toLocalTime())
+        CheckInStatus.NotCheckedIn -> MemberCheckIn.NotCheckedIn
+        CheckInStatus.Error -> null
+      }
 
   internal fun retry() {
     reads.value++

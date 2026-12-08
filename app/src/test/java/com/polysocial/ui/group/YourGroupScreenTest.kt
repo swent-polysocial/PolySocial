@@ -4,6 +4,8 @@
 // #238).
 // Contributors: Claude Opus 5.5 (tested opening a member's profile from their row, #368; your own
 // row too, #501); Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (the members' check-ins, #471); Ayoub Fechtane
+// (directed and owns it).
 package com.polysocial.ui.group
 
 import android.content.Context
@@ -24,7 +26,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.polysocial.R
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
+import com.polysocial.model.checkin.FakeCheckInRepository
 import com.polysocial.model.event.FakeEventRepository
+import com.polysocial.model.event.TEST_NOW
 import com.polysocial.model.event.validEvent
 import com.polysocial.model.group.FakeGroupRepository
 import com.polysocial.model.group.GroupRepository
@@ -38,7 +42,6 @@ import com.polysocial.ui.theme.PolySocialTheme
 import com.polysocial.utils.MainDispatcherRule
 import com.polysocial.utils.settleCompose
 import java.time.Clock
-import java.time.Instant
 import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -69,6 +72,8 @@ class YourGroupScreenTest {
           )
       )
   private val network = FakeNetworkMonitor()
+  private val checkIns = FakeCheckInRepository(currentUid = ME)
+  private val clock = Clock.fixed(TEST_NOW, ZoneId.of("Europe/Zurich"))
   private var left = 0
   private var backs = 0
   private val opened = mutableListOf<String>()
@@ -323,9 +328,10 @@ class YourGroupScreenTest {
             events,
             repository,
             profiles,
+            checkIns,
             FakeAuthRepository(AuthUser(ME, "test@epfl.ch", true)),
             network,
-            Clock.fixed(Instant.parse("2030-01-01T10:00:00Z"), ZoneId.of("Europe/Zurich")),
+            clock,
         )
     compose.setContent {
       PolySocialTheme {
