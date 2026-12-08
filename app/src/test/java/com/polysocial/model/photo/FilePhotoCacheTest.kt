@@ -173,6 +173,8 @@ class FilePhotoCacheTest {
 
   /** Whether a thread clearing a [CacheFolder] is blocked, waiting for its lock. */
   private fun aClearWaitsForTheLock() =
+      // The clear blocks on a Dispatchers.IO worker, not on the `clear` thread, so every thread is
+      // searched for CacheFolder.clear's withContext lambda (a compiler-made name).
       Thread.getAllStackTraces().any { (thread, stack) ->
         thread.state == Thread.State.BLOCKED &&
             stack.any { it.className.startsWith(CacheFolder::class.java.name + "\$clear") }
