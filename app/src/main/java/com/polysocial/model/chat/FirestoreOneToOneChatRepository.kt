@@ -3,6 +3,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (unsending a message, #435; its transaction moved to
 // FirestoreChatMessages.kt to share it with group chats, #439).
 // Contributors: Claude (Opus 5.5, Anthropic) (one-to-one chats' read markers, #458).
+// Contributors: Claude (Opus 5.5, Anthropic) (the shared offline check, #527); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.chat
 
 import com.google.firebase.firestore.CollectionReference
@@ -12,6 +14,7 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
 import com.polysocial.model.auth.AuthRepository
 import com.polysocial.model.event.isReadableEventId
+import com.polysocial.model.firebase.isOffline
 import com.polysocial.model.friend.isFriendshipIdOf
 import com.polysocial.model.friend.uidsOfFriendshipId
 import com.polysocial.model.network.NetworkMonitor

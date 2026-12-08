@@ -10,6 +10,8 @@
 // FirestoreOneToOneChatRepository to share them with group chats, #439).
 // Contributors: Claude (Opus 5.5, Anthropic) (the marker listener shared with read markers, and
 // marking a chat read, #458).
+// Contributors: Claude (Opus 5.5, Anthropic) (the shared offline check, #527); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.chat
 
 import com.google.firebase.firestore.CollectionReference
@@ -22,6 +24,7 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.TransactionOptions
 import com.polysocial.model.auth.AuthRepository
+import com.polysocial.model.firebase.isOffline
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
@@ -57,9 +60,7 @@ internal fun <T> listenToChat(
 ): Flow<T> = callbackFlow {
   trySend(loading)
   fun fail(error: Exception?) {
-    trySend(
-        if ((error as? FirebaseFirestoreException)?.isOffline() == true) offline else unexpected
-    )
+    trySend(if (error.isOffline()) offline else unexpected)
     close()
   }
   // Nothing in this try suspends, so it can't catch the collector's cancellation, and
@@ -354,11 +355,6 @@ private suspend fun unsendAttempt(
           }
         }
         .await()
-
-/** Whether this failure means the server couldn't be reached. */
-internal fun FirebaseFirestoreException.isOffline() =
-    code == FirebaseFirestoreException.Code.UNAVAILABLE ||
-        code == FirebaseFirestoreException.Code.DEADLINE_EXCEEDED
 
 /**
  * The snapshot's readable messages, in the query's order, read with

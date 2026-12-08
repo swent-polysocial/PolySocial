@@ -1,5 +1,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (drafted the Firestore check-in repository, #467; the
 // entrance code, #468; the QR check-in, #470).
+// Contributors: Claude (Opus 5.5, Anthropic) (the shared offline check, #527); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.checkin
 
 import com.google.firebase.FirebaseException
@@ -11,11 +13,11 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.TransactionOptions
 import com.polysocial.model.auth.AuthRepository
-import com.polysocial.model.chat.isOffline
 import com.polysocial.model.event.EVENTS_COLLECTION
 import com.polysocial.model.event.eventFromFirestore
 import com.polysocial.model.event.isReadableEventId
 import com.polysocial.model.event.toTimestamp
+import com.polysocial.model.firebase.isOffline
 import com.polysocial.model.network.NetworkMonitor
 import com.polysocial.model.qr.isQrId
 import com.polysocial.model.registration.ATTENDEES_COLLECTION
@@ -147,8 +149,7 @@ class FirestoreCheckInRepository(
           .await()
     } catch (e: FirebaseException) {
       when {
-        // The chats' helper: the server unreachable or too slow (UNAVAILABLE, DEADLINE_EXCEEDED).
-        e.isOfflineFailure() -> CheckInResult.NetworkError
+        e.isOffline() -> CheckInResult.NetworkError
         token != null && writing && e.isDenied() -> CheckInResult.CodeExpired
         else -> CheckInResult.UnexpectedError
       }
@@ -312,7 +313,7 @@ class FirestoreCheckInRepository(
           .await()
     } catch (e: FirebaseException) {
       when {
-        e.isOfflineFailure() -> RotateCodeResult.NetworkError
+        e.isOffline() -> RotateCodeResult.NetworkError
         e.isDenied() -> whyRotationRefused(eventId, replacing)
         else -> RotateCodeResult.UnexpectedError
       }
@@ -341,18 +342,13 @@ class FirestoreCheckInRepository(
             }
             .await()
       } catch (e: FirebaseException) {
-        if (e.isOfflineFailure()) RotateCodeResult.NetworkError
-        else RotateCodeResult.UnexpectedError
+        if (e.isOffline()) RotateCodeResult.NetworkError else RotateCodeResult.UnexpectedError
       } catch (e: CancellationException) {
         currentCoroutineContext().ensureActive()
         RotateCodeResult.UnexpectedError
       } catch (e: Exception) {
         RotateCodeResult.UnexpectedError
       }
-
-  /** The chats' offline check (`UNAVAILABLE`, `DEADLINE_EXCEEDED`) for any Firebase failure. */
-  private fun FirebaseException.isOfflineFailure() =
-      (this as? FirebaseFirestoreException)?.isOffline() == true
 
   private fun FirebaseException.isDenied() =
       this is FirebaseFirestoreException &&
