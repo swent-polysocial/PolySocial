@@ -1,5 +1,6 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (drafted the one-to-one chat contract, #428).
 // Contributors: Claude (Opus 5.5, Anthropic) (unsending a message, #435).
+// Contributors: Claude (Opus 5.5, Anthropic) (one-to-one chats' read markers, #458).
 package com.polysocial.model.chat
 
 import java.time.Instant
@@ -51,7 +52,8 @@ sealed interface MyOneToOneChatsResult {
  * the chat, which its first message creates, send, or unsend one of their own messages (its text
  * emptied, [unsendMessage]). Nobody otherwise edits or deletes a chat or a message, and
  * associations never reach them. The Security Rules enforce it, so a refused access is an
- * `UnexpectedError`. Writes are refused offline with a `NetworkError` rather than queued.
+ * `UnexpectedError`. Writes are refused offline with a `NetworkError` rather than queued, except
+ * the student's own read marker ([markChatRead], #458), which is queued.
  *
  * When one of the two deletes their account, `deleteAccount` takes their UID out of the chat's
  * `uids` ([OneToOneChat.otherUid] becomes null) and empties their messages' `senderId`
