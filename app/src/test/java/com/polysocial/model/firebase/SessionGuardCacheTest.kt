@@ -1,3 +1,5 @@
+// Contributors: Claude (Opus 5.5, Anthropic) (gave the real cleanup time under load, #631);
+// Konstantinos Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) wrote this test and restarted the session for real
 // after review, #198; Mohamed Khellaf (reviewed and revised).
 package com.polysocial.model.firebase
@@ -34,7 +36,7 @@ class SessionGuardCacheTest {
 
   @Test
   fun anotherAccountNeverReadsThePreviousAccountsCachedDocument() = runBlocking {
-    withTimeout(30_000) {
+    withTimeout(TEST_TIMEOUT_MILLIS) {
       val app =
           FirebaseApp.initializeApp(
               context,
@@ -70,9 +72,15 @@ class SessionGuardCacheTest {
     }
   }
 
-  private fun newSession(app: FirebaseApp) = FirestoreSession {
-    FirebaseFirestore.getInstance(app).apply { useEmulator("127.0.0.1", 8080) }
-  }
+  /**
+   * The real SDK's disk cleanup can take over the app's 10 s limit while a full test run loads the
+   * machine (#631). This test checks which account's data is cleared, not how fast (the limit is
+   * tested on virtual time in [FirestoreSessionTest]), so it gives the cleanup more time.
+   */
+  private fun newSession(app: FirebaseApp) =
+      FirestoreSession(cleanupTimeoutMillis = CLEANUP_TIMEOUT_MILLIS) {
+        FirebaseFirestore.getInstance(app).apply { useEmulator("127.0.0.1", 8080) }
+      }
 
   /**
    * As if the process ended: the open instance is stopped without clearing its disk cache, and a
@@ -108,5 +116,8 @@ class SessionGuardCacheTest {
   private companion object {
     const val STUDENT_A = "fictional-student-a"
     const val STUDENT_B = "fictional-student-b"
+    const val CLEANUP_TIMEOUT_MILLIS = 60_000L
+    /** Room for its three clears (first sign-in, account change, final cleanup) at their limit. */
+    const val TEST_TIMEOUT_MILLIS = 4 * CLEANUP_TIMEOUT_MILLIS
   }
 }
