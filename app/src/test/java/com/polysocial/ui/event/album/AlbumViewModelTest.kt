@@ -1,5 +1,6 @@
-// Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, test-first, #426); Konstantinos
-// Perdikeas (directed, reviewed and owns them).
+// Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, test-first, #426; an empty cached
+// listing, from Lucas Pinto Ricardo's #618 review); Konstantinos Perdikeas (directed, reviewed and
+// owns them).
 package com.polysocial.ui.event.album
 
 import androidx.lifecycle.SavedStateHandle
@@ -240,6 +241,8 @@ class AlbumViewModelTest {
   @Test
   fun aCachedAlbumWhileOnline_showsNoBanner() =
       runTest(main.dispatcher) {
+        // Not empty: an empty cached listing online keeps loading (see the tests below).
+        seed("a_0", minutesAgo = 30)
         photos.fromCache = true
 
         val vm = viewModel()
@@ -291,6 +294,80 @@ class AlbumViewModelTest {
         runCurrent()
 
         assertEquals(listOf("a_0"), loaded(vm).tiles.map { it.photo.id })
+      }
+
+  /** The album's listings as the test emits them, like a Firestore listener. */
+  private fun scripted(listings: MutableSharedFlow<AlbumPhotos>) =
+      object : PhotoRepository by photos {
+        override fun observePhotos(eventId: String): Flow<AlbumPhotos> = listings
+      }
+
+  @Test
+  fun aFirstVisitOnline_withAnEmptyCachedListing_keepsLoading_untilTheServersListing() =
+      runTest(main.dispatcher) {
+        // The cache holds nothing yet, but the album has a photo (#618 review).
+        val listings = MutableSharedFlow<AlbumPhotos>()
+        val photo = seed("a_0", minutesAgo = 30)
+        val vm = viewModel(scripted(listings))
+
+        listings.emit(AlbumPhotos.Photos(emptyList(), fromCache = true))
+        runCurrent()
+        assertEquals(AlbumUiState.Loading("Balélec warm-up"), vm.uiState.value)
+
+        listings.emit(AlbumPhotos.Photos(listOf(photo), fromCache = false))
+        runCurrent()
+        assertEquals(listOf("a_0"), loaded(vm).tiles.map { it.photo.id })
+      }
+
+  @Test
+  fun anEmptyCachedListingOnline_withoutTheServers_failsAfter10Seconds() =
+      runTest(main.dispatcher) {
+        val listings = MutableSharedFlow<AlbumPhotos>()
+        val vm = viewModel(scripted(listings))
+        listings.emit(AlbumPhotos.Photos(emptyList(), fromCache = true))
+
+        advanceTimeBy(AlbumViewModel.LOAD_TIMEOUT_MILLIS - 1)
+        runCurrent()
+        assertEquals(AlbumUiState.Loading("Balélec warm-up"), vm.uiState.value)
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(AlbumUiState.Failed, vm.uiState.value)
+      }
+
+  @Test
+  fun offline_anEmptyCachedListing_isEmptyOffline_notAConfirmedEmptyAlbum() =
+      runTest(main.dispatcher) {
+        network.online = false
+        photos.fromCache = true
+
+        val vm = viewModel()
+
+        // The screen then says nothing is saved on this device, not "No photos yet".
+        assertTrue(loaded(vm).tiles.isEmpty())
+        assertTrue(loaded(vm).offline)
+      }
+
+  @Test
+  fun backOnline_afterAnEmptyOfflineAlbum_waitsForTheServer_againWithin10Seconds() =
+      runTest(main.dispatcher) {
+        network.online = false
+        val listings = MutableSharedFlow<AlbumPhotos>()
+        val vm = viewModel(scripted(listings))
+        listings.emit(AlbumPhotos.Photos(emptyList(), fromCache = true))
+        runCurrent()
+        assertTrue(loaded(vm).offline)
+        // Shown offline for longer than the first wait: the new wait starts when loading again.
+        advanceTimeBy(AlbumViewModel.LOAD_TIMEOUT_MILLIS * 2)
+
+        network.online = true
+        runCurrent()
+        assertEquals(AlbumUiState.Loading("Balélec warm-up"), vm.uiState.value)
+        advanceTimeBy(AlbumViewModel.LOAD_TIMEOUT_MILLIS - 1)
+        runCurrent()
+        assertEquals(AlbumUiState.Loading("Balélec warm-up"), vm.uiState.value)
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(AlbumUiState.Failed, vm.uiState.value)
       }
 
   @Test
