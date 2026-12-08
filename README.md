@@ -57,7 +57,7 @@ The barrier to campus life is social rather than informational: PolySocial answe
 | Feature | Status |
 |---|---|
 | Sign up, log in and password recovery with a verified EPFL email; sign in with Google (EPFL accounts only) | Done |
-| Profile with section, year, interests, a username and a bio; public or private profile | Done |
+| Profile with section, year, interests, a username, a bio and an optional photo; public or private profile | Done |
 | Events list with search and filters (category, date, distance), grouped by day | Done |
 | Event detail with a small map and public-transport directions; organizers edit or cancel their events and add student co-organizers | Done |
 | Interactive map of upcoming public events, with the same filters and distance when location is allowed | Done |
@@ -72,7 +72,6 @@ The barrier to campus life is social rather than informational: PolySocial answe
 | Unread chats on the Chats tab | In progress |
 | Delete a group chat for me | In progress |
 | Shared event album, unlocked by check-in (photo storage built, no screen yet) | In progress |
-| Optional profile photo | In progress |
 | Association members and roles | Planned |
 | Report and block, in-app notifications | Planned |
 
