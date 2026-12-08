@@ -34,7 +34,8 @@ internal fun profilePhotoPath(uid: String) = "profilePhotos/$uid.jpg"
  * cached copy gets [ProfilePhotoResult.NoPhoto]. Trying again finishes either change; each step is
  * idempotent, so a lost answer retried does no harm.
  *
- * @param cache keeps the latest version of each student's photo read on this device.
+ * @param cache keeps the latest version of the photos of the students shown most recently on this
+ *   device.
  */
 class FirebaseProfilePhotoRepository(
     private val database: () -> FirebaseFirestore,
