@@ -240,27 +240,18 @@ class FakeOneToOneChatRepository(var currentUid: String? = "test-student") :
       hiddenChats.hiddenUpToOf(uid, pairId)
 
   /** Only the signed-in student's markers, as the Security Rules let them read only their own. */
-  override fun observeHiddenChats(): Flow<HiddenChatsResult> = flow {
-    emit(HiddenChatsResult.Loading)
-    val failure = hiddenChatsReadFailure ?: readFailure
-    val uid = currentUid
-    when {
-      failure != null ->
-          emit(
-              if (failure == FakeMessageRepository.ReadFailure.NETWORK)
-                  HiddenChatsResult.NetworkError
-              else HiddenChatsResult.UnexpectedError
-          )
-      uid == null -> emit(HiddenChatsResult.UnexpectedError)
-      else ->
-          emitAll(
-              combine(hiddenChats.observe(uid), fromCache) { stored, cached ->
-                    HiddenChatsResult.Success(stored, cached)
-                  }
-                  .distinctUntilChanged()
-          )
-    }
-  }
+  override fun observeHiddenChats(): Flow<HiddenChatsResult> =
+      fakeMarkerResults(
+          { hiddenChatsReadFailure ?: readFailure },
+          { currentUid },
+          HiddenChatsResult.Loading,
+          HiddenChatsResult.NetworkError,
+          HiddenChatsResult.UnexpectedError,
+      ) { uid ->
+        combine(hiddenChats.observe(uid), fromCache) { stored, cached ->
+          HiddenChatsResult.Success(stored, cached)
+        }
+      }
 
   /** When set, hiding returns this result instead of writing, like a failed transaction. */
   var hideFailure: HideChatResult? = null
@@ -298,31 +289,25 @@ class FakeOneToOneChatRepository(var currentUid: String? = "test-student") :
     readChats.store(uid, pairId, upTo)
   }
 
-  /** The `readUpTo` of the student [uid]'s read marker on the chat [pairId], or null without one. */
+  /**
+   * The `readUpTo` of the student [uid]'s read marker on the chat [pairId], or null without one.
+   */
   fun readUpToOf(pairId: String, uid: String = checkNotNull(currentUid)): Instant? =
       readChats.hiddenUpToOf(uid, pairId)
 
   /** Only the signed-in student's read markers, as the Security Rules let them read their own. */
-  override fun observeReadChats(): Flow<ReadChatsResult> = flow {
-    emit(ReadChatsResult.Loading)
-    val failure = readChatsReadFailure ?: readFailure
-    val uid = currentUid
-    when {
-      failure != null ->
-          emit(
-              if (failure == FakeMessageRepository.ReadFailure.NETWORK) ReadChatsResult.NetworkError
-              else ReadChatsResult.UnexpectedError
-          )
-      uid == null -> emit(ReadChatsResult.UnexpectedError)
-      else ->
-          emitAll(
-              combine(readChats.observe(uid), fromCache) { stored, cached ->
-                    ReadChatsResult.Success(stored, cached)
-                  }
-                  .distinctUntilChanged()
-          )
-    }
-  }
+  override fun observeReadChats(): Flow<ReadChatsResult> =
+      fakeMarkerResults(
+          { readChatsReadFailure ?: readFailure },
+          { currentUid },
+          ReadChatsResult.Loading,
+          ReadChatsResult.NetworkError,
+          ReadChatsResult.UnexpectedError,
+      ) { uid ->
+        combine(readChats.observe(uid), fromCache) { stored, cached ->
+          ReadChatsResult.Success(stored, cached)
+        }
+      }
 
   /**
    * Checks the ID and the signed-in user, then stores the marker as the server would accept it

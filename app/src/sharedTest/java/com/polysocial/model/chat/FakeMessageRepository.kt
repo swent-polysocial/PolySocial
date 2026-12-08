@@ -226,26 +226,16 @@ class FakeMessageRepository(var currentUid: String? = "test-student") : MessageR
   ): Instant? = hiddenGroupChatId(eventId, groupId)?.let { hiddenGroupChats.hiddenUpToOf(uid, it) }
 
   /** Only the signed-in student's markers, as the Security Rules let them read only their own. */
-  override fun observeHiddenGroupChats(): Flow<HiddenChatsResult> = flow {
-    emit(HiddenChatsResult.Loading)
-    val failure = hiddenGroupChatsReadFailure ?: readFailure
-    val uid = currentUid
-    when {
-      failure != null ->
-          emit(
-              if (failure == ReadFailure.NETWORK) HiddenChatsResult.NetworkError
-              else HiddenChatsResult.UnexpectedError
-          )
-      uid == null -> emit(HiddenChatsResult.UnexpectedError)
-      else ->
-          emitAll(
-              hiddenGroupChats
-                  .observe(uid)
-                  .map { HiddenChatsResult.Success(it, readFromCache) }
-                  .distinctUntilChanged()
-          )
-    }
-  }
+  override fun observeHiddenGroupChats(): Flow<HiddenChatsResult> =
+      fakeMarkerResults(
+          { hiddenGroupChatsReadFailure ?: readFailure },
+          { currentUid },
+          HiddenChatsResult.Loading,
+          HiddenChatsResult.NetworkError,
+          HiddenChatsResult.UnexpectedError,
+      ) { uid ->
+        hiddenGroupChats.observe(uid).map { HiddenChatsResult.Success(it, readFromCache) }
+      }
 
   override suspend fun hideGroupChat(
       eventId: String,
@@ -269,8 +259,8 @@ class FakeMessageRepository(var currentUid: String? = "test-student") : MessageR
   var readGroupChatsReadFailure: ReadFailure? = null
 
   /**
-   * Each student's read markers on group chats, by [hiddenGroupChatId]. A `FakeGroupRepository`
-   * can delete the student's marker when they leave, as for [hiddenGroupChats].
+   * Each student's read markers on group chats, by [hiddenGroupChatId]. A `FakeGroupRepository` can
+   * delete the student's marker when they leave, as for [hiddenGroupChats].
    */
   val readGroupChats = FakeHiddenChatStore()
 
@@ -299,26 +289,16 @@ class FakeMessageRepository(var currentUid: String? = "test-student") : MessageR
   ): Instant? = hiddenGroupChatId(eventId, groupId)?.let { readGroupChats.hiddenUpToOf(uid, it) }
 
   /** Only the signed-in student's read markers, as the Security Rules let them read their own. */
-  override fun observeReadGroupChats(): Flow<ReadChatsResult> = flow {
-    emit(ReadChatsResult.Loading)
-    val failure = readGroupChatsReadFailure ?: readFailure
-    val uid = currentUid
-    when {
-      failure != null ->
-          emit(
-              if (failure == ReadFailure.NETWORK) ReadChatsResult.NetworkError
-              else ReadChatsResult.UnexpectedError
-          )
-      uid == null -> emit(ReadChatsResult.UnexpectedError)
-      else ->
-          emitAll(
-              readGroupChats
-                  .observe(uid)
-                  .map { ReadChatsResult.Success(it, readFromCache) }
-                  .distinctUntilChanged()
-          )
-    }
-  }
+  override fun observeReadGroupChats(): Flow<ReadChatsResult> =
+      fakeMarkerResults(
+          { readGroupChatsReadFailure ?: readFailure },
+          { currentUid },
+          ReadChatsResult.Loading,
+          ReadChatsResult.NetworkError,
+          ReadChatsResult.UnexpectedError,
+      ) { uid ->
+        readGroupChats.observe(uid).map { ReadChatsResult.Success(it, readFromCache) }
+      }
 
   /**
    * Checks the IDs and the signed-in user, then stores the marker as the server would accept it

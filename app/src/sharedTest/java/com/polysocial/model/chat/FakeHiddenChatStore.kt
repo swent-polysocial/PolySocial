@@ -1,17 +1,49 @@
 // Contributors: Claude
-// Contributors: Claude (Opus 5.5, Anthropic) (read markers, #458).
+// Contributors: Claude (Opus 5.5, Anthropic) (read markers and the shared marker listener, #458).
 package com.polysocial.model.chat
 
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 
 /**
- * The stored markers of a chat fake, delete-for-me (#437) or read (#458): each student's markers, as
- * their own marker collection holds them, with each marker's time (`hiddenUpTo` or `readUpTo`) by
- * its document ID. A fake keeps one store per kind of marker, so the kinds' IDs never meet, as in
- * Firestore.
+ * A fake's listener on the signed-in student's markers of one kind (#437, #458), as the Firestore
+ * repositories' listener behaves: it emits [loading], then for a [failure] ([networkError] or
+ * [unexpectedError]) or nobody signed in ([uid] null, [unexpectedError]) that result and ends;
+ * otherwise each distinct result of [success] for the student. [failure] and [uid] are read when
+ * collection starts, as the real repositories read the user.
+ */
+internal fun <R> fakeMarkerResults(
+    failure: () -> FakeMessageRepository.ReadFailure?,
+    uid: () -> String?,
+    loading: R,
+    networkError: R,
+    unexpectedError: R,
+    success: (uid: String) -> Flow<R>,
+): Flow<R> = flow {
+  emit(loading)
+  val failed = failure()
+  val student = uid()
+  when {
+    failed != null ->
+        emit(
+            if (failed == FakeMessageRepository.ReadFailure.NETWORK) networkError
+            else unexpectedError
+        )
+    student == null -> emit(unexpectedError)
+    else -> emitAll(success(student).distinctUntilChanged())
+  }
+}
+
+/**
+ * The stored markers of a chat fake, delete-for-me (#437) or read (#458): each student's markers,
+ * as their own marker collection holds them, with each marker's time (`hiddenUpTo` or `readUpTo`)
+ * by its document ID. A fake keeps one store per kind of marker, so the kinds' IDs never meet, as
+ * in Firestore.
  */
 class FakeHiddenChatStore {
   /** Each student's markers' `hiddenUpTo`, by marker ID, by the student's UID. */
