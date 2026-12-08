@@ -3,8 +3,11 @@
 // owns them).
 // Contributors: Claude (Opus 5.5, Anthropic) (a new wait after a failed one, from Lucas Pinto
 // Ricardo's #618 review); Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (the tests of adding photos, #388); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.event.album
 
+import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
@@ -17,15 +20,20 @@ import com.polysocial.model.network.FakeNetworkMonitor
 import com.polysocial.model.photo.AlbumPhotos
 import com.polysocial.model.photo.CachedPhotoReader
 import com.polysocial.model.photo.FakePhotoCache
+import com.polysocial.model.photo.FakePhotoPreparer
 import com.polysocial.model.photo.FakePhotoRepository
 import com.polysocial.model.photo.Photo
 import com.polysocial.model.photo.PhotoBytesResult
 import com.polysocial.model.photo.PhotoFile
 import com.polysocial.model.photo.PhotoRepository
 import com.polysocial.model.photo.PhotoStatus
+import com.polysocial.model.photo.PhotoUploads
+import com.polysocial.model.photo.PreparePhotoResult
 import com.polysocial.model.photo.PreparedPhoto
+import com.polysocial.model.photo.UploadPhotoResult
 import com.polysocial.ui.event.detail.EventDetailViewModel
 import com.polysocial.utils.MainDispatcherRule
+import io.mockk.mockk
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -78,6 +86,7 @@ class AlbumViewModelTest {
   private val checkIns = FakeCheckInRepository(currentUid = STUDENT)
   private val auth = FakeAuthRepository(AuthUser(STUDENT, "lea@epfl.ch", isEmailVerified = true))
   private val network = FakeNetworkMonitor(online = true)
+  private val preparer = FakePhotoPreparer()
 
   private fun TestScope.viewModel(
       repository: PhotoRepository = photos,
@@ -91,6 +100,7 @@ class AlbumViewModelTest {
             repository,
             CachedPhotoReader(repository, cache, clock),
             cache,
+            PhotoUploads(repository, preparer, auth, backgroundScope),
             checkIns,
             auth,
             network,
@@ -672,6 +682,241 @@ class AlbumViewModelTest {
               (state as AlbumUiState.Loaded).tiles.all { it.thumbnail is AlbumThumbnail.Shown }
             }
         )
+      }
+
+  // Adding photos (#388). The clock is 3 hours after the start: adding is open until Fri 11 Dec.
+
+  private val firstUri = mockk<Uri>()
+  private val secondUri = mockk<Uri>()
+
+  /** The album of a student who checked in, with Add photos open. */
+  private fun TestScope.checkedIn(): AlbumViewModel {
+    checkIns.seedCheckIn(EVENT, STUDENT, eventStart)
+    return viewModel()
+  }
+
+  private fun adding(vm: AlbumViewModel) = loaded(vm).adding
+
+  @Test
+  fun aStudentWhoCheckedIn_canAddUpTo10Photos_until7DaysAfterTheEvent() =
+      runTest(main.dispatcher) {
+        val vm = checkedIn()
+
+        assertEquals(AddPhotos.Open(10, LocalDate.of(2026, 12, 11), 0), adding(vm))
+        assertEquals(emptyList<UploadTile>(), loaded(vm).uploads)
+      }
+
+  @Test
+  fun aStudentWhoDidntCheckIn_cantAdd_butAnOrganizerCan() =
+      runTest(main.dispatcher) {
+        assertEquals(AddPhotos.Hidden, adding(viewModel()))
+
+        events.remove(EVENT)
+        events.seed(
+            validEvent("Balélec warm-up", eventStart, eventStart.plusSeconds(7_200))
+                .copy(id = EVENT, organizerIds = listOf(STUDENT))
+        )
+        assertEquals(AddPhotos.Open(10, LocalDate.of(2026, 12, 11), 0), adding(viewModel()))
+      }
+
+  @Test
+  fun addPhotos_opensThePickerForThePhotosLeft_andAddsThemInOrder() =
+      runTest(main.dispatcher) {
+        seed("${STUDENT}_0", minutesAgo = 20, uploader = STUDENT)
+        val vm = checkedIn()
+
+        vm.addPhotos()
+        assertEquals(AlbumPick.Photos(9), vm.pick.value)
+
+        vm.pickerOpened()
+        vm.onPicked(listOf(firstUri, secondUri))
+        runCurrent()
+
+        assertEquals(null, vm.pick.value)
+        assertEquals(listOf(firstUri, secondUri), preparer.prepared)
+        assertEquals(PhotoStatus.READY, photos.photoOf(EVENT, "${STUDENT}_1")?.status)
+        assertEquals(PhotoStatus.READY, photos.photoOf(EVENT, "${STUDENT}_2")?.status)
+        assertEquals(AddPhotos.Open(7, LocalDate.of(2026, 12, 11), 0), adding(vm))
+      }
+
+  @Test
+  fun aCancelledPicker_addsNothing_andAnAnswerWithNoPickerOpenIsIgnored() =
+      runTest(main.dispatcher) {
+        val vm = checkedIn()
+        // No picker open: an answer is ignored.
+        vm.onPicked(listOf(firstUri))
+        runCurrent()
+        assertEquals(emptyList<Uri>(), preparer.prepared)
+
+        vm.addPhotos()
+        vm.pickerOpened()
+        vm.onPicked(emptyList())
+        runCurrent()
+
+        assertEquals(null, vm.pick.value)
+        assertEquals(emptyList<Uri>(), preparer.prepared)
+      }
+
+  @Test
+  fun morePhotosThanLeft_onlyThoseLeftAreAdded() =
+      runTest(main.dispatcher) {
+        (0 until 9).forEach { seed("${STUDENT}_$it", minutesAgo = 20L + it, uploader = STUDENT) }
+        val vm = checkedIn()
+
+        vm.addPhotos()
+        vm.pickerOpened()
+        vm.onPicked(listOf(firstUri, secondUri))
+        runCurrent()
+
+        assertEquals(listOf(firstUri), preparer.prepared)
+        assertEquals(AddPhotos.Open(0, LocalDate.of(2026, 12, 11), 0), adding(vm))
+        // At the limit, the button does nothing.
+        vm.addPhotos()
+        assertEquals(null, vm.pick.value)
+      }
+
+  @Test
+  fun whileSending_theBarCountsThem_theTilesShowProgress_andAddPhotosWaits() =
+      runTest(main.dispatcher) {
+        val vm = checkedIn()
+        photos.uploadGate = CompletableDeferred()
+        vm.addPhotos()
+        vm.pickerOpened()
+        vm.onPicked(listOf(firstUri, secondUri))
+        runCurrent()
+
+        assertEquals(AddPhotos.Open(8, LocalDate.of(2026, 12, 11), 2), adding(vm))
+        assertEquals(2, loaded(vm).uploads.count { it is UploadTile.Sending })
+        vm.addPhotos()
+        assertEquals(null, vm.pick.value)
+
+        photos.uploadGate!!.complete(Unit)
+        runCurrent()
+        assertEquals(emptyList<UploadTile>(), loaded(vm).uploads)
+        assertEquals(2, loaded(vm).tiles.size)
+      }
+
+  @Test
+  fun offline_addPhotosSaysSo_andTryAgainOnceOnlineOpensThePicker() =
+      runTest(main.dispatcher) {
+        val vm = checkedIn()
+        network.online = false
+        runCurrent()
+
+        vm.addPhotos()
+        assertEquals(AlbumNotice.Offline, vm.notice.value)
+        assertEquals(null, vm.pick.value)
+        vm.tryAgain()
+        assertEquals(AlbumNotice.Offline, vm.notice.value)
+
+        network.online = true
+        runCurrent()
+        vm.tryAgain()
+        assertEquals(null, vm.notice.value)
+        assertEquals(AlbumPick.Photos(10), vm.pick.value)
+      }
+
+  @Test
+  fun aFailedUpload_showsRetry_whichSendsItAgainInItsSlot() =
+      runTest(main.dispatcher) {
+        val vm = checkedIn()
+        photos.failAfterDocument = true
+        vm.addPhotos()
+        vm.pickerOpened()
+        vm.onPicked(listOf(firstUri))
+        runCurrent()
+        val failed = loaded(vm).uploads.single() as UploadTile.Failed
+        // Its document holds a slot, so it isn't counted twice.
+        assertEquals(AddPhotos.Open(9, LocalDate.of(2026, 12, 11), 0), adding(vm))
+
+        photos.failAfterDocument = false
+        vm.retryUpload(failed)
+        runCurrent()
+
+        assertEquals(PhotoStatus.READY, photos.photoOf(EVENT, "${STUDENT}_0")?.status)
+        assertEquals(emptyList<UploadTile>(), loaded(vm).uploads)
+      }
+
+  @Test
+  fun aPhotoLeftUploading_isRetriedByPickingItAgain_inItsOwnSlot() =
+      runTest(main.dispatcher) {
+        val left = seed("${STUDENT}_3", minutesAgo = 20, PhotoStatus.UPLOADING, uploader = STUDENT)
+        val vm = checkedIn()
+        val tile = loaded(vm).uploads.single()
+        assertEquals(UploadTile.Lost(left), tile)
+
+        vm.retryUpload(tile)
+        assertEquals(AlbumPick.Again(left), vm.pick.value)
+        vm.pickerOpened()
+        assertEquals(null, vm.pick.value)
+        vm.onPicked(listOf(secondUri))
+        runCurrent()
+
+        assertEquals(listOf(secondUri), preparer.prepared)
+        assertEquals(PhotoStatus.READY, photos.photoOf(EVENT, "${STUDENT}_3")?.status)
+        assertEquals(null, photos.photoOf(EVENT, "${STUDENT}_0"))
+      }
+
+  @Test
+  fun offline_retryOnAFailedUpload_saysSo_andTryAgainRetriesIt() =
+      runTest(main.dispatcher) {
+        val vm = checkedIn()
+        photos.uploadFailure = UploadPhotoResult.NetworkError
+        vm.addPhotos()
+        vm.pickerOpened()
+        vm.onPicked(listOf(firstUri))
+        runCurrent()
+        photos.uploadFailure = null
+        network.online = false
+        runCurrent()
+
+        vm.retryUpload(loaded(vm).uploads.single())
+        runCurrent()
+        assertEquals(AlbumNotice.Offline, vm.notice.value)
+        assertTrue(loaded(vm).uploads.single() is UploadTile.Failed)
+
+        network.online = true
+        runCurrent()
+        vm.tryAgain()
+        runCurrent()
+        assertEquals(emptyList<UploadTile>(), loaded(vm).uploads)
+      }
+
+  @Test
+  fun photosThatCouldntBeAdded_showANotice_forAFewSeconds() =
+      runTest(main.dispatcher) {
+        val vm = checkedIn()
+        preparer.result = PreparePhotoResult.Unreadable
+        vm.addPhotos()
+        vm.pickerOpened()
+        vm.onPicked(listOf(firstUri, secondUri))
+        runCurrent()
+
+        assertEquals(AlbumNotice.NotAdded(2), vm.notice.value)
+        assertEquals(emptyList<UploadTile>(), loaded(vm).uploads)
+        advanceTimeBy(AlbumViewModel.NOTICE_MILLIS - 1)
+        runCurrent()
+        assertEquals(AlbumNotice.NotAdded(2), vm.notice.value)
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(null, vm.notice.value)
+      }
+
+  @Test
+  fun dismissNotice_closesIt_andTryAgainThenDoesNothing() =
+      runTest(main.dispatcher) {
+        val vm = checkedIn()
+        network.online = false
+        runCurrent()
+        vm.addPhotos()
+
+        vm.dismissNotice()
+        network.online = true
+        runCurrent()
+        vm.tryAgain()
+
+        assertEquals(null, vm.notice.value)
+        assertEquals(null, vm.pick.value)
       }
 
   private companion object {

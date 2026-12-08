@@ -1,7 +1,10 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the album photo model, written test-first, #424, from
 // #421's design); Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (when photos can be added, #388); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.photo
 
+import java.time.Duration
 import java.time.Instant
 
 /**
@@ -9,6 +12,15 @@ import java.time.Instant
  * ([photoId]). The Security Rules accept only these IDs, so this needs no counter.
  */
 const val MAX_PHOTOS_PER_STUDENT = 10
+
+/**
+ * Photos can be added from this long before an event's start (#388): the same window as the
+ * Security Rules' `inAddingWindow`, which decide; the app only shows it.
+ */
+val PHOTOS_OPEN_BEFORE_START: Duration = Duration.ofMinutes(30)
+
+/** Photos can be added until this long after the event's check-in window closes (#388). */
+val PHOTOS_CLOSE_AFTER_WINDOW: Duration = Duration.ofDays(7)
 
 /** The longest side of a full photo, in pixels, after resizing on the phone (#421). */
 const val FULL_PHOTO_MAX_SIDE = 1600
