@@ -1,5 +1,6 @@
-// Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests of the album's frames, #426);
-// Konstantinos Perdikeas (directed, reviewed and owns them).
+// Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests of the album's frames, #426; frame
+// 23, from Lucas Pinto Ricardo's #618 review); Konstantinos Perdikeas (directed, reviewed and owns
+// them).
 package com.polysocial.ui.event.album
 
 import android.content.Context
@@ -11,6 +12,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -180,11 +182,15 @@ class AlbumScreenTest {
   }
 
   @Test
-  fun frame04_emptyOffline_keepsTheBanner() {
+  fun frame23_emptyOffline_saysNothingIsSavedHere_notNoPhotosYet() {
     show(loaded(emptyList(), offline = true))
 
     rule.onNodeWithTag(AlbumTags.EMPTY).assertIsDisplayed()
     rule.onNodeWithTag(AlbumTags.OFFLINE_BANNER).assertIsDisplayed()
+    // Only the server can say the album is empty (#618 review).
+    rule.onNodeWithText(string(R.string.album_empty_offline_title)).assertIsDisplayed()
+    rule.onNodeWithText(string(R.string.album_empty_offline_body)).assertIsDisplayed()
+    rule.onAllNodesWithText(string(R.string.album_empty_title)).assertCountEquals(0)
   }
 
   @Test
