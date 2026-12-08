@@ -1,11 +1,17 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote this end-to-end test of the album, #426);
 // Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (the step that adds a photo, #388); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.endtoend
 
 import android.Manifest.permission.ACCESS_COARSE_LOCATION
 import android.Manifest.permission.ACCESS_FINE_LOCATION
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.net.Uri
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
@@ -15,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import com.polysocial.MainActivity
 import com.polysocial.R
@@ -74,6 +81,7 @@ import com.polysocial.model.network.FakeNetworkMonitor
 import com.polysocial.model.network.NetworkModule
 import com.polysocial.model.network.NetworkMonitor
 import com.polysocial.model.photo.FakePhotoRepository
+import com.polysocial.model.photo.MAX_PHOTOS_PER_STUDENT
 import com.polysocial.model.photo.Photo
 import com.polysocial.model.photo.PhotoBytesResult
 import com.polysocial.model.photo.PhotoModule
@@ -107,9 +115,11 @@ import com.polysocial.model.user.UserProfileModule
 import com.polysocial.model.user.UserProfileRepository
 import com.polysocial.model.user.UsernameModule
 import com.polysocial.model.user.UsernameRepository
+import com.polysocial.ui.event.album.AlbumAddTags
 import com.polysocial.ui.event.album.AlbumEntryTags
 import com.polysocial.ui.event.album.AlbumPhotoTags
 import com.polysocial.ui.event.album.AlbumTags
+import com.polysocial.ui.event.album.DAY_FORMAT
 import com.polysocial.ui.event.checkin.CheckInTags
 import com.polysocial.ui.event.list.EventsTags
 import com.polysocial.ui.map.localMapHttpRule
@@ -118,9 +128,12 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.UninstallModules
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Rule
 import org.junit.Test
@@ -129,9 +142,11 @@ import org.junit.runner.RunWith
 /**
  * The album across features (#426): a registered student opens the event, finds its album locked,
  * checks in at the venue through the real Check in screen, then sees the other students' photos,
- * and still sees them offline from this phone's photo cache. The real MainActivity, navigation,
- * Hilt ViewModels and on-disk photo cache run against the shared fakes and a fixed clock; no
- * Firebase or live network is used.
+ * adds one of their own through the photo picker (#388), and still sees the photos offline from
+ * this phone's photo cache. The picker is answered by an [Instrumentation.ActivityMonitor] with a
+ * real JPEG file, so the real photo preparation runs; CI's emulator has no camera or gallery. The
+ * real MainActivity, navigation, Hilt ViewModels and on-disk photo cache run against the shared
+ * fakes and a fixed clock; no Firebase or live network is used.
  */
 @HiltAndroidTest
 @UninstallModules(
@@ -247,7 +262,7 @@ class AlbumEndToEndTest {
   @get:Rule(order = 3) val compose = createAndroidComposeRule<MainActivity>()
 
   @Test
-  fun studentChecksInToUnlockTheAlbum_thenSeesItsPhotosOnlineAndOffline() {
+  fun studentChecksInToUnlockTheAlbum_addsAPhoto_thenSeesItsPhotosOnlineAndOffline() {
     compose.awaitNode(hasTestTag(EventsTags.card(EVENT.id)), TIMEOUT_MS).performClick()
 
     // Registered but not checked in: the row is locked and leads to Check in, not the album.
@@ -276,6 +291,7 @@ class AlbumEndToEndTest {
     }
     openAlbumAndSeeEveryPhoto()
     node(AlbumTags.OFFLINE_BANNER).assertDoesNotExist()
+    addAPhotoThroughThePicker()
     openPhotoAndClose(PHOTO_IDS.first())
     node(AlbumTags.BACK).performClick()
 
@@ -292,6 +308,52 @@ class AlbumEndToEndTest {
     node(AlbumTags.NOT_SAVED_TILE).assertDoesNotExist()
     // The photo opened online is saved on this phone: it still shows full screen.
     openPhotoAndClose(PHOTO_IDS.first())
+  }
+
+  /**
+   * Taps Add photos, answers Android's photo picker with one real JPEG file, and waits for the
+   * photo in the student's first slot, then for the bar to count one photo fewer.
+   */
+  private fun addAPhotoThroughThePicker() {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    val picked = File(compose.activity.cacheDir, "picked-e2e.jpg").apply { writeBytes(jpeg()) }
+    // Only the picker leaves the app: every activity of our own package starts normally.
+    val picker =
+        object : Instrumentation.ActivityMonitor() {
+          override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? =
+              if (intent.component?.packageName == compose.activity.packageName) null
+              else
+                  Instrumentation.ActivityResult(
+                      Activity.RESULT_OK,
+                      Intent().setData(Uri.fromFile(picked)),
+                  )
+        }
+    instrumentation.addMonitor(picker)
+    try {
+      node(AlbumAddTags.NOTE)
+          .assertTextEquals(
+              compose.activity.getString(
+                  R.string.album_add_up_to,
+                  MAX_PHOTOS_PER_STUDENT,
+                  DAY_FORMAT.format(LAST_ADDING_DAY),
+              )
+          )
+      node(AlbumAddTags.BUTTON).performClick()
+      compose.awaitNode(hasTestTag(AlbumTags.photo(OWN_PHOTO)), TIMEOUT_MS)
+      val left =
+          compose.activity.resources.getQuantityString(
+              R.plurals.album_add_left,
+              MAX_PHOTOS_PER_STUDENT - 1,
+              MAX_PHOTOS_PER_STUDENT - 1,
+              DAY_FORMAT.format(LAST_ADDING_DAY),
+          )
+      compose.awaitNode(hasTestTag(AlbumAddTags.NOTE) and hasText(left), TIMEOUT_MS)
+      assertEquals(PhotoStatus.READY, fakePhotos.photoOf(EVENT.id, OWN_PHOTO)?.status)
+      assertEquals(1, picker.hits)
+    } finally {
+      instrumentation.removeMonitor(picker)
+      picked.delete()
+    }
   }
 
   /** Opens the photo [id] full screen from the album, sees its picture, and closes it. */
@@ -338,6 +400,12 @@ class AlbumEndToEndTest {
             createdBy = "another-student",
             organizerIds = listOf("another-student"),
         )
+
+    /** The student's own photo, in their first slot, once added. */
+    const val OWN_PHOTO = "${UID}_0"
+
+    /** Adding closes 7 days after the check-in window (the event's end), in Zurich's days. */
+    val LAST_ADDING_DAY: LocalDate = LocalDate.of(2026, 3, 9)
 
     /** Two other students' photos, already ready. */
     val PHOTO_IDS = listOf("peer-a_0", "peer-b_0")
