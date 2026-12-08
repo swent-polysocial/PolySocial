@@ -72,7 +72,10 @@ class ProfilePhotoCache(
   /**
    * Deletes the folders of the students shown least recently, so that [keep] (the student just
    * cached) and the [MAX_CACHED_PROFILE_PHOTOS] - 1 others shown most recently remain. [keep] stays
-   * even if the device's clock went back.
+   * even if the device's clock went back. Accepted side effect: after the clock goes back with a
+   * full cache, the students shown since are stamped older than those shown before, so each is
+   * deleted first once another student is cached, until the clock catches up; it only costs
+   * downloads.
    */
   private fun deleteLeastRecentlyShown(keep: File) {
     val others = files.root.listFiles { folder -> folder.isDirectory && folder != keep } ?: return

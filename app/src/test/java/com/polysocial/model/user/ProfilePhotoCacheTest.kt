@@ -119,6 +119,19 @@ class ProfilePhotoCacheTest {
   }
 
   @Test
+  fun aStudentCachedAfterTheClockWentBack_isKept() = runTest {
+    storeEach(students(MAX_CACHED_PROFILE_PHOTOS))
+    // The device's clock is set back a day: the next photo is stamped older than every other.
+    ticks -= 86_400
+
+    assertTrue(store("new", first, byteArrayOf(2)))
+
+    assertEquals(MAX_CACHED_PROFILE_PHOTOS, cachedStudents())
+    assertArrayEquals(byteArrayOf(2), cache.read("new", first))
+    assertNull(cache.read("u0", first))
+  }
+
+  @Test
   fun aPhotoReadFromTheCache_countsAsShown_andIsKeptLonger() = runTest {
     storeEach(students(MAX_CACHED_PROFILE_PHOTOS))
     assertCached(listOf("u0"))
