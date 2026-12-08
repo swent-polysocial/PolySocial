@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; reused the shared friendship fixture, #629).
 // Contributors: Claude Opus 5.5 (wrote this fake for tests, #357; the shared pair check, second
 // PR; the response gates, deleteFriendship and failListeners, #359); Konstantinos Perdikeas
 // (directed, reviewed and owns it).
@@ -98,10 +99,10 @@ class FakeFriendRepository(
    */
   fun seedAcceptedFriendship(uidA: String, uidB: String): Friendship =
       synchronized(lock) {
-        val id = requireNotNull(friendshipId(uidA, uidB)) { "$uidA and $uidB can't be a pair" }
-        Friendship(
-                id = id,
-                uids = listOf(uidA, uidB).sorted(),
+        requireNotNull(friendshipId(uidA, uidB)) { "$uidA and $uidB can't be a pair" }
+        testFriendship(
+                first = uidA,
+                second = uidB,
                 requestedBy = uidA,
                 status = FriendshipStatus.ACCEPTED,
                 createdAt = serverTime(),
@@ -163,16 +164,7 @@ class FakeFriendRepository(
       return it
     }
     if (id in friendships.value) return SendFriendRequestResult.AlreadyExists
-    seedFriendship(
-        Friendship(
-            id = id,
-            uids = listOf(uid, otherUid).sorted(),
-            requestedBy = uid,
-            status = FriendshipStatus.PENDING,
-            createdAt = serverTime(),
-            acceptedAt = null,
-        )
-    )
+    seedFriendship(testFriendship(uid, otherUid, requestedBy = uid, createdAt = serverTime()))
     return SendFriendRequestResult.Sent
   }
 
