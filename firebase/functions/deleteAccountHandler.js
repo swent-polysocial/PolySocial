@@ -258,9 +258,9 @@ function profilePhotoPath(uid) {
  * Deletes the student's profile photo (#453), once the profile transaction has committed: the
  * Storage rules let only an active student upload one (their users/{uid} exists and isn't an
  * association's, and no deletion marker does), so no upload can pass after that transaction, and
- * one that passed before is deleted here (#445 review). A missing file (no photo, or one an earlier attempt deleted) is not
- * an error. The bucket is looked up here, so a missing bucket configuration fails this step like
- * any other, logged with its name.
+ * one that passed before is deleted here (#445 review). A missing file (no photo, or one an
+ * earlier attempt deleted) is not an error. The bucket is looked up here, so a missing bucket
+ * configuration fails this step like any other, logged with its name.
  */
 async function deleteProfilePhoto(storage, uid) {
   await storage.bucket().file(profilePhotoPath(uid)).delete({ ignoreNotFound: true });
