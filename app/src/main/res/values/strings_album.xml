@@ -29,6 +29,7 @@
     <string name="album_error_title">Couldn’t load the album</string>
     <string name="album_error_body">Something went wrong. Check your connection and try again.</string>
     <!-- The full-screen photo (#426, Figma section 26, frames 13 to 17 and 20). -->
+    <string name="album_photo_open">Open photo</string>
     <string name="album_photo_close">Close</string>
     <string name="album_photo_you">You</string>
     <string name="album_photo_delete">Delete photo</string>

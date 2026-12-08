@@ -1,7 +1,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the album screen from Figma section 26, #426);
 // Konstantinos Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (the decoding and tile colors shared with the
-// full-screen photo, #426); Konstantinos Perdikeas (directed, reviewed and owns it).
+// full-screen photo, and a tile opens its photo, #426); Konstantinos Perdikeas (directed, reviewed
+// and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (an empty cached listing, from Lucas Pinto Ricardo's
 // #618 review); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.event.album
@@ -10,6 +11,7 @@ import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -99,24 +101,32 @@ object AlbumTags {
   const val PLACEHOLDER_TILE = "album_placeholder_tile"
 }
 
-/** The album of the event in the navigation arguments (#426); Back calls [onBack]. */
+/**
+ * The album of the event in the navigation arguments (#426); Back calls [onBack], and a tile
+ * [onOpenPhoto] with its photo's ID.
+ */
 @Composable
-fun AlbumRoute(onBack: () -> Unit, viewModel: AlbumViewModel = hiltViewModel()) {
+fun AlbumRoute(
+    onBack: () -> Unit,
+    onOpenPhoto: (photoId: String) -> Unit,
+    viewModel: AlbumViewModel = hiltViewModel(),
+) {
   val state by viewModel.uiState.collectAsStateWithLifecycle()
   BackHandler(onBack = onBack)
-  AlbumScreen(state, onBack, viewModel::retry)
+  AlbumScreen(state, onBack, viewModel::retry, onOpenPhoto)
 }
 
 /**
  * Draws [state] as Figma's "Event album" frames: the photos (02), loading (03), empty (04), offline
- * (05), empty offline (23) and couldn't load (06), whose Retry calls [onRetry]. Adding photos
- * is #388's, and opening one full screen the next part of #426.
+ * (05), empty offline (23) and couldn't load (06), whose Retry calls [onRetry]. A tile, in any
+ * state, calls [onOpenPhoto] to open its photo full screen. Adding photos is #388's.
  */
 @Composable
 fun AlbumScreen(
     state: AlbumUiState,
     onBack: () -> Unit,
     onRetry: () -> Unit,
+    onOpenPhoto: (photoId: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
   Column(
@@ -130,7 +140,8 @@ fun AlbumScreen(
     SubpageHeader(R.string.album_title, AlbumTags.BACK, onBack)
     when (state) {
       is AlbumUiState.Loading -> LoadingAlbum(state.title)
-      is AlbumUiState.Loaded -> if (state.tiles.isEmpty()) EmptyAlbum(state) else PhotoGrid(state)
+      is AlbumUiState.Loaded ->
+          if (state.tiles.isEmpty()) EmptyAlbum(state) else PhotoGrid(state, onOpenPhoto)
       AlbumUiState.Failed ->
           ErrorState(
               title = stringResource(R.string.album_error_title),
@@ -155,7 +166,7 @@ private fun LoadingAlbum(title: String?) {
 
 /** Frames 02 and 05: the photos, with the offline banner above them when offline. */
 @Composable
-private fun PhotoGrid(state: AlbumUiState.Loaded) {
+private fun PhotoGrid(state: AlbumUiState.Loaded, onOpenPhoto: (String) -> Unit) {
   val count = state.tiles.size
   Grid(Modifier.testTag(AlbumTags.GRID)) {
     header(HEADING_GAP) { EventHeading(state.title, metaOf(count, state.date), state.wereThere) }
@@ -163,7 +174,16 @@ private fun PhotoGrid(state: AlbumUiState.Loaded) {
     itemsIndexed(state.tiles, key = { _, tile -> tile.photo.id + "/" + tile.photo.uploadId }) {
         index,
         tile ->
-      PhotoTile(tile, index, count, state.offline)
+      PhotoTile(
+          tile,
+          index,
+          count,
+          state.offline,
+          // On the tile's own node, so its test tag and description stay its own.
+          Modifier.clickable(onClickLabel = stringResource(R.string.album_photo_open)) {
+            onOpenPhoto(tile.photo.id)
+          },
+      )
     }
   }
 }
@@ -298,13 +318,13 @@ private fun AlbumOfflineBanner() {
  * online, like one that doesn't decode.
  */
 @Composable
-private fun PhotoTile(tile: AlbumTile, index: Int, count: Int, offline: Boolean) {
+private fun PhotoTile(tile: AlbumTile, index: Int, count: Int, offline: Boolean, open: Modifier) {
   val description = stringResource(R.string.album_photo, index + 1, count)
   when (val thumbnail = tile.thumbnail) {
-    is AlbumThumbnail.Shown -> ShownTile(tile, thumbnail, index, description)
-    AlbumThumbnail.Loading -> LoadingTile(description)
+    is AlbumThumbnail.Shown -> ShownTile(tile, thumbnail, index, description, open)
+    AlbumThumbnail.Loading -> LoadingTile(description, open)
     AlbumThumbnail.Missing ->
-        if (offline) NotSavedTile(description) else PlaceholderTile(index, description)
+        if (offline) NotSavedTile(description, open) else PlaceholderTile(index, description, open)
   }
 }
 
@@ -315,19 +335,23 @@ private fun ShownTile(
     thumbnail: AlbumThumbnail.Shown,
     index: Int,
     description: String,
+    open: Modifier,
 ) {
   val decoded = decodedImage(thumbnail.bytes)
   val image = decoded?.image
   when {
-    decoded == null -> LoadingTile(description)
-    image == null -> PlaceholderTile(index, description)
+    decoded == null -> LoadingTile(description, open)
+    image == null -> PlaceholderTile(index, description, open)
     else ->
         Image(
             image,
             contentDescription = description,
             contentScale = ContentScale.Crop,
             modifier =
-                Modifier.aspectRatio(1f).clip(TILE_SHAPE).testTag(AlbumTags.photo(tile.photo.id)),
+                Modifier.aspectRatio(1f)
+                    .clip(TILE_SHAPE)
+                    .then(open)
+                    .testTag(AlbumTags.photo(tile.photo.id)),
         )
   }
 }
@@ -349,19 +373,19 @@ internal fun decodedImage(bytes: ByteArray): Decoded? {
 }
 
 @Composable
-private fun LoadingTile(description: String) {
+private fun LoadingTile(description: String, open: Modifier = Modifier) {
   Tile(
       Surface,
-      Modifier.semantics { contentDescription = description }.testTag(AlbumTags.LOADING_TILE),
+      open.semantics { contentDescription = description }.testTag(AlbumTags.LOADING_TILE),
   )
 }
 
 /** A thumbnail that couldn't be read online: Figma's photo placeholder, in one of its colors. */
 @Composable
-private fun PlaceholderTile(index: Int, description: String) {
+private fun PlaceholderTile(index: Int, description: String, open: Modifier) {
   Tile(
       PLACEHOLDER_COLORS[index % PLACEHOLDER_COLORS.size],
-      Modifier.semantics { contentDescription = description }.testTag(AlbumTags.PLACEHOLDER_TILE),
+      open.semantics { contentDescription = description }.testTag(AlbumTags.PLACEHOLDER_TILE),
   ) {
     Icon(
         painterResource(R.drawable.ic_album_photo),
@@ -374,10 +398,11 @@ private fun PlaceholderTile(index: Int, description: String) {
 
 /** Figma's "Not saved" tile. */
 @Composable
-private fun NotSavedTile(description: String) {
+private fun NotSavedTile(description: String, open: Modifier) {
   Tile(
       Surface,
-      Modifier.semantics(mergeDescendants = true) { contentDescription = description }
+      open
+          .semantics(mergeDescendants = true) { contentDescription = description }
           .testTag(AlbumTags.NOT_SAVED_TILE),
   ) {
     Column(

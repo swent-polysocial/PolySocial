@@ -48,6 +48,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the album's route below the event detail and its
 // row, #426);
 // Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (the album photo route, #426); Konstantinos Perdikeas
+// (directed, reviewed and owns it).
 package com.polysocial.ui.navigation
 
 import androidx.compose.foundation.layout.Box
@@ -116,6 +118,8 @@ import com.polysocial.ui.chat.GroupChatRoute
 import com.polysocial.ui.chat.GroupChatViewModel
 import com.polysocial.ui.chat.OneToOneChatRoute
 import com.polysocial.ui.chat.OneToOneChatViewModel
+import com.polysocial.ui.event.album.AlbumPhotoRoute
+import com.polysocial.ui.event.album.AlbumPhotoViewModel
 import com.polysocial.ui.event.album.AlbumRoute
 import com.polysocial.ui.event.create.CreateEventButton
 import com.polysocial.ui.event.create.CreateEventScreen
@@ -266,7 +270,11 @@ fun AppShell(
       )
     },
     entranceQrContent: @Composable (onBack: () -> Unit) -> Unit = { EntranceQrRoute(it) },
-    albumContent: @Composable (onBack: () -> Unit) -> Unit = { AlbumRoute(it) },
+    albumContent: @Composable (onBack: () -> Unit, onOpenPhoto: (photoId: String) -> Unit) -> Unit =
+        { back, open ->
+          AlbumRoute(back, open)
+        },
+    albumPhotoContent: @Composable (onBack: () -> Unit) -> Unit = { AlbumPhotoRoute(it) },
     editEventContent: @Composable (onClose: () -> Unit) -> Unit = { onClose ->
       EditEventScreen(onClose = onClose)
     },
@@ -349,6 +357,7 @@ fun AppShell(
           destination?.route != currentTab.findGroupRoute &&
           destination?.route != currentTab.entranceQrRoute &&
           destination?.route != currentTab.albumRoute &&
+          destination?.route != currentTab.albumPhotoRoute &&
           destination?.route != currentTab.yourGroupRoute &&
           !onGroupChat &&
           destination?.route != currentTab.oneToOneChatRoute &&
@@ -579,7 +588,28 @@ fun AppShell(
                     navArgument(EventDetailViewModel.EVENT_ID_ARG) { type = NavType.StringType }
                 ),
         ) { entry ->
-          albumContent { if (entry.isResumed) navController.popBackStack() }
+          val id = entry.arguments?.getString(EventDetailViewModel.EVENT_ID_ARG)
+          albumContent(
+              { if (entry.isResumed) navController.popBackStack() },
+              { photoId ->
+                if (entry.isResumed && id != null) {
+                  navController.navigate(tab.albumPhotoRoute(id, photoId))
+                }
+              },
+          )
+        }
+        composable(
+            tab.albumPhotoRoute,
+            arguments =
+                listOf(
+                    navArgument(EventDetailViewModel.EVENT_ID_ARG) { type = NavType.StringType },
+                    navArgument(AlbumPhotoViewModel.PHOTO_ID_ARG) { type = NavType.StringType },
+                ),
+        ) { entry ->
+          // Not isResumed: a photo with nothing left to show closes itself, maybe while it opens.
+          albumPhotoContent {
+            if (navController.currentBackStackEntry == entry) navController.popBackStack()
+          }
         }
         composable(
             tab.editEventRoute,
