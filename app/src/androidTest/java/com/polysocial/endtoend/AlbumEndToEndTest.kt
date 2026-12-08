@@ -103,6 +103,7 @@ import com.polysocial.model.user.UserProfileRepository
 import com.polysocial.model.user.UsernameModule
 import com.polysocial.model.user.UsernameRepository
 import com.polysocial.ui.event.album.AlbumEntryTags
+import com.polysocial.ui.event.album.AlbumPhotoTags
 import com.polysocial.ui.event.album.AlbumTags
 import com.polysocial.ui.event.checkin.CheckInTags
 import com.polysocial.ui.event.list.EventsTags
@@ -267,6 +268,7 @@ class AlbumEndToEndTest {
     }
     openAlbumAndSeeEveryPhoto()
     node(AlbumTags.OFFLINE_BANNER).assertDoesNotExist()
+    openPhotoAndClose(PHOTO_IDS.first())
     node(AlbumTags.BACK).performClick()
 
     // Offline, every download fails: the listing comes from the cache and the thumbnails from
@@ -280,6 +282,17 @@ class AlbumEndToEndTest {
     openAlbumAndSeeEveryPhoto()
     compose.awaitNode(hasTestTag(AlbumTags.OFFLINE_BANNER), TIMEOUT_MS)
     node(AlbumTags.NOT_SAVED_TILE).assertDoesNotExist()
+    // The photo opened online is saved on this phone: it still shows full screen.
+    openPhotoAndClose(PHOTO_IDS.first())
+  }
+
+  /** Opens the photo [id] full screen from the album, sees its picture, and closes it. */
+  private fun openPhotoAndClose(id: String) {
+    node(AlbumTags.photo(id)).performClick()
+    compose.awaitNode(hasTestTag(AlbumPhotoTags.photo(id)), TIMEOUT_MS)
+    node(AlbumPhotoTags.NOT_SAVED).assertDoesNotExist()
+    node(AlbumPhotoTags.CLOSE).performClick()
+    compose.awaitNode(hasTestTag(AlbumTags.GRID), TIMEOUT_MS)
   }
 
   private fun openAlbumAndSeeEveryPhoto() {
