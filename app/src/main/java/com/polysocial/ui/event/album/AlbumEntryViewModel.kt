@@ -1,5 +1,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the album's entry on the event detail and manage
 // event, written test-first, #426); Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (the row before the listing, from Lucas Pinto
+// Ricardo's #628 review); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.event.album
 
 import androidx.lifecycle.SavedStateHandle
@@ -22,6 +24,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 
 /** Who opens an event's detail, as far as its album is concerned (#421). */
 sealed interface AlbumViewer {
@@ -97,11 +100,23 @@ constructor(
         CheckInStatus.Error -> flowOf(null)
       }
 
+  /**
+   * The open row: at once without a count, so a confirmed check-in unlocks it before the album is
+   * listed, then with the count once known (#628 review).
+   */
   private fun open(wereThere: Boolean): Flow<AlbumEntry> =
-      photos.observePhotos(eventId).map { album ->
-        AlbumEntry.Open(
-            (album as? AlbumPhotos.Photos)?.photos?.count { it.status == PhotoStatus.READY },
-            wereThere,
-        )
-      }
+      photos
+          .observePhotos(eventId)
+          .map { AlbumEntry.Open(countOf(it), wereThere) }
+          .onStart { emit(AlbumEntry.Open(photoCount = null, wereThere)) }
+
+  /**
+   * The album's ready photos, or null while unknown: it can't be read, or the cache's listing is
+   * empty, which an empty offline cache would give for an album that has photos.
+   */
+  private fun countOf(album: AlbumPhotos): Int? {
+    val listing = album as? AlbumPhotos.Photos ?: return null
+    val ready = listing.photos.count { it.status == PhotoStatus.READY }
+    return if (listing.fromCache && ready == 0) null else ready
+  }
 }
