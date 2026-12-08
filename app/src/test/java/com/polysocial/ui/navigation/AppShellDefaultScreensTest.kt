@@ -12,8 +12,8 @@
 // Contributors: OpenAI Codex (verified the real Hilt-backed event detail and roster, #234).
 // Contributors: Claude Opus 5.5 (test WorkManager initialization, needed once
 // EventDetailViewModel depends on ReminderScheduler for real DI, #123's second PR review).
-// Contributors: Claude (Opus 5.5, Anthropic) (the album's route and row with Hilt, #426);
-// Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (the album's route, row and full-screen photo with
+// Hilt, #426); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.navigation
 
 import android.Manifest.permission.ACCESS_COARSE_LOCATION
@@ -111,6 +111,7 @@ import com.polysocial.model.user.PublicProfileModule
 import com.polysocial.model.user.PublicProfileRepository
 import com.polysocial.resources.C
 import com.polysocial.ui.event.album.AlbumEntryTags
+import com.polysocial.ui.event.album.AlbumPhotoTags
 import com.polysocial.ui.event.album.AlbumTags
 import com.polysocial.ui.event.checkin.CheckInTags
 import com.polysocial.ui.event.create.FORM_NOW
@@ -415,6 +416,17 @@ class AppShellDefaultScreensTest {
             substring = true,
         )
     assertGone(C.Tag.bottom_nav)
+
+    // A tile opens its photo full screen, one level below, still without the bars (#426).
+    composeTestRule.waitUntilAtLeastOneExists(hasTestTag(AlbumTags.PLACEHOLDER_TILE), 10_000)
+    node(AlbumTags.PLACEHOLDER_TILE).performClick()
+    composeTestRule.waitUntilAtLeastOneExists(hasTestTag(AlbumPhotoTags.SCREEN), 10_000)
+    node(AlbumPhotoTags.POSITION).assertTextEquals("1 of 1")
+    assertEquals(Tab.MAP.albumPhotoRoute, navController.currentDestination?.route)
+    assertGone(C.Tag.bottom_nav)
+    node(AlbumPhotoTags.CLOSE).performClick()
+    composeTestRule.waitUntilAtLeastOneExists(hasTestTag(AlbumTags.GRID), 10_000)
+    assertGone(AlbumPhotoTags.SCREEN)
 
     node(AlbumTags.BACK).performClick()
     composeTestRule.waitUntilAtLeastOneExists(hasTestTag(EventDetailTags.SCREEN), 10_000)

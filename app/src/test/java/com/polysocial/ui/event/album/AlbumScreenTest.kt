@@ -1,6 +1,6 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests of the album's frames, #426; frame
-// 23, from Lucas Pinto Ricardo's #618 review); Konstantinos Perdikeas (directed, reviewed and owns
-// them).
+// 23, from Lucas Pinto Ricardo's #618 review; a tile opens its photo, part 3); Konstantinos
+// Perdikeas (directed, reviewed and owns them).
 package com.polysocial.ui.event.album
 
 import android.content.Context
@@ -43,12 +43,15 @@ class AlbumScreenTest {
   private val context = ApplicationProvider.getApplicationContext<Context>()
   private var backs = 0
   private var retries = 0
+  private val opened = mutableListOf<String>()
   private val date = LocalDate.of(2026, 10, 2)
 
   private fun string(id: Int, vararg args: Any) = context.getString(id, *args)
 
   private fun show(state: AlbumUiState) {
-    rule.setContent { PolySocialTheme { AlbumScreen(state, { backs++ }, { retries++ }) } }
+    rule.setContent {
+      PolySocialTheme { AlbumScreen(state, { backs++ }, { retries++ }, { opened += it }) }
+    }
   }
 
   private fun absent(tag: String) = rule.onAllNodesWithTag(tag).assertCountEquals(0)
@@ -139,6 +142,28 @@ class AlbumScreenTest {
     awaitTag(AlbumTags.PLACEHOLDER_TILE, count = 2)
     absent(AlbumTags.NOT_SAVED_TILE)
     absent(AlbumTags.photo("a_0"))
+  }
+
+  @Test
+  fun aTile_opensItsPhoto_whateverItsThumbnailsState() {
+    show(
+        loaded(
+            listOf(
+                tile("a_0", AlbumThumbnail.Shown(jpeg())),
+                tile("b_0", AlbumThumbnail.Missing),
+                tile("c_0", AlbumThumbnail.Loading),
+            ),
+            offline = true,
+        )
+    )
+    awaitTag(AlbumTags.photo("a_0"))
+
+    rule.onNodeWithTag(AlbumTags.photo("a_0")).performClick()
+    // A thumbnail not saved offline still opens: full screen says why (frame 17).
+    rule.onNodeWithTag(AlbumTags.NOT_SAVED_TILE).performClick()
+    rule.onNodeWithTag(AlbumTags.LOADING_TILE).performClick()
+
+    assertEquals(listOf("a_0", "b_0", "c_0"), opened)
   }
 
   @Test

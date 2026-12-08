@@ -22,6 +22,8 @@
 // (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (the album's route, #426); Konstantinos Perdikeas
 // (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (the album photo route, #426); Konstantinos Perdikeas
+// (directed, reviewed and owns it).
 package com.polysocial.ui.navigation
 
 import android.net.Uri
@@ -31,6 +33,7 @@ import com.polysocial.R
 import com.polysocial.resources.C
 import com.polysocial.ui.chat.GroupChatViewModel
 import com.polysocial.ui.chat.OneToOneChatViewModel
+import com.polysocial.ui.event.album.AlbumPhotoViewModel
 import com.polysocial.ui.event.detail.EventDetailViewModel
 import com.polysocial.ui.profile.StudentProfileViewModel
 
@@ -182,6 +185,14 @@ enum class Tab(
 
   /** The route that opens the album of the event [eventId] inside this tab. */
   fun albumRoute(eventId: String): String = "${eventDetailRoute(eventId)}/album"
+
+  /** A photo of the album, full screen (#426), one level below the album, so Back returns to it. */
+  val albumPhotoRoute: String
+    get() = "$albumRoute/photo/{${AlbumPhotoViewModel.PHOTO_ID_ARG}}"
+
+  /** The route that opens the photo [photoId] of the event [eventId]'s album inside this tab. */
+  fun albumPhotoRoute(eventId: String, photoId: String): String =
+      "${albumRoute(eventId)}/photo/${Uri.encode(photoId)}"
 
   /** The student's current group, under the event detail in the same tab. */
   val yourGroupRoute: String
