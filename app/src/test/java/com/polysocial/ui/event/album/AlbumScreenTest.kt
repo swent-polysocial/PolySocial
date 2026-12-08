@@ -1,6 +1,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests of the album's frames, #426; frame
 // 23, from Lucas Pinto Ricardo's #618 review; a tile opens its photo, part 3); Konstantinos
 // Perdikeas (directed, reviewed and owns them).
+// Contributors: Claude (Opus 5.5, Anthropic) (the tests of adding photos' bar, tiles and notices,
+// #388); Konstantinos Perdikeas (directed, reviewed and owns them).
 package com.polysocial.ui.event.album
 
 import android.content.Context
@@ -8,6 +10,7 @@ import android.graphics.Bitmap
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -237,5 +240,149 @@ class AlbumScreenTest {
 
     assertEquals(1, backs)
     rule.onNodeWithText(string(R.string.album_title)).assertIsDisplayed()
+  }
+
+  // Adding photos (#388): frames 02, 04, 07 to 10, 21 and 24.
+
+  private var adds = 0
+  private val retriedUploads = mutableListOf<UploadTile>()
+  private var tryAgains = 0
+  private var dismissals = 0
+  private val lastDay = LocalDate.of(2026, 10, 11)
+
+  private fun showAdding(state: AlbumUiState, notice: AlbumNotice? = null) {
+    rule.setContent {
+      PolySocialTheme {
+        AlbumScreen(
+            state,
+            { backs++ },
+            { retries++ },
+            { opened += it },
+            adding =
+                AlbumAdding(
+                    notice,
+                    onAdd = { adds++ },
+                    onRetryUpload = { retriedUploads += it },
+                    onTryAgain = { tryAgains++ },
+                    onDismissNotice = { dismissals++ },
+                ),
+        )
+      }
+    }
+  }
+
+  private fun note() = rule.onNodeWithTag(AlbumAddTags.NOTE)
+
+  @Test
+  fun noBar_forSomeoneWhoDoesntAdd() {
+    show(loaded(listOf(tile("a_0", AlbumThumbnail.Loading))))
+    absent(AlbumAddTags.BAR)
+  }
+
+  @Test
+  fun frame21_upTo10_andFrame02_theNumberLeft_andTheButtonAddsPhotos() {
+    val emptyAlbum = loaded(emptyList()).copy(adding = AddPhotos.Open(10, lastDay, 0))
+    showAdding(emptyAlbum)
+
+    note().assertTextEquals("You can add up to 10 photos until Sun 11 Oct.")
+    rule.onNodeWithText(string(R.string.album_empty_add_body)).assertIsDisplayed()
+    rule.onNodeWithTag(AlbumAddTags.BUTTON).assertTextEquals("Add photos").performClick()
+    assertEquals(1, adds)
+  }
+
+  @Test
+  fun frame02_aFewLeft() {
+    showAdding(
+        loaded(listOf(tile("a_0", AlbumThumbnail.Loading)))
+            .copy(adding = AddPhotos.Open(4, lastDay, 0))
+    )
+    note().assertTextEquals("You can add 4 more photos until Sun 11 Oct.")
+  }
+
+  @Test
+  fun frame09_atTheLimit_theButtonIsGreyed_andDoesNothing() {
+    showAdding(loaded(emptyList()).copy(adding = AddPhotos.Open(0, lastDay, 0)))
+
+    note()
+        .assertTextEquals(
+            "You’ve added 10 photos, the most for one event. Delete one of yours to add another."
+        )
+    rule.onNodeWithTag(AlbumAddTags.BUTTON).assertIsNotEnabled().performClick()
+    assertEquals(0, adds)
+  }
+
+  @Test
+  fun closed_onlyTheNote_saysWhenAddingClosed_andWhenTheAlbumIsDeleted() {
+    showAdding(
+        loaded(emptyList()).copy(adding = AddPhotos.Closed(lastDay, LocalDate.of(2026, 11, 3)))
+    )
+
+    absent(AlbumAddTags.BUTTON)
+    note()
+        .assertTextEquals(
+            "Adding photos closed on Sun 11 Oct, 7 days after the event. The album is deleted on Tue 3 Nov."
+        )
+  }
+
+  @Test
+  fun frames07And08_whileSending_theButtonCountsThem_andTheTilesComeFirst() {
+    val state =
+        loaded(listOf(tile("a_0", AlbumThumbnail.Loading)))
+            .copy(
+                adding = AddPhotos.Open(7, lastDay, 2),
+                uploads = listOf(UploadTile.Sending(1, 0.62f), UploadTile.Failed(2)),
+            )
+    showAdding(state)
+
+    rule
+        .onNodeWithTag(AlbumAddTags.BUTTON)
+        .assertTextEquals("Uploading 2 photos…")
+        .assertIsNotEnabled()
+    rule.onNodeWithContentDescription("Uploading photo, 62 percent").assertIsDisplayed()
+    // The meta counts only the ready photos.
+    rule
+        .onNodeWithTag(AlbumTags.META)
+        .assertTextEquals(
+            context.resources.getQuantityString(R.plurals.album_meta, 1, 1, "Fri 2 Oct")
+        )
+
+    rule.onNodeWithTag(AlbumAddTags.FAILED_TILE).performClick()
+    assertEquals(listOf<UploadTile>(UploadTile.Failed(2)), retriedUploads)
+  }
+
+  @Test
+  fun aPhotoLeftUploading_showsRetry_evenWithNoReadyPhoto() {
+    val left = Photo("event", "me_3", "me", "up", PhotoStatus.UPLOADING, null, Instant.MAX)
+    showAdding(
+        loaded(emptyList())
+            .copy(adding = AddPhotos.Open(9, lastDay, 0), uploads = listOf(UploadTile.Lost(left)))
+    )
+
+    absent(AlbumTags.EMPTY)
+    rule.onNodeWithTag(AlbumAddTags.FAILED_TILE).performClick()
+    assertEquals(listOf<UploadTile>(UploadTile.Lost(left)), retriedUploads)
+  }
+
+  @Test
+  fun frame10_offline_tryAgain() {
+    showAdding(
+        loaded(emptyList()).copy(adding = AddPhotos.Open(10, lastDay, 0)),
+        AlbumNotice.Offline,
+    )
+
+    rule.onNodeWithText("You’re offline. No photos were added.").assertIsDisplayed()
+    rule.onNodeWithTag(AlbumAddTags.NOTICE_ACTION).performClick()
+    assertEquals(1, tryAgains)
+  }
+
+  @Test
+  fun frame24_photosNotAdded_hasNoButton() {
+    showAdding(
+        loaded(emptyList()).copy(adding = AddPhotos.Open(10, lastDay, 0)),
+        AlbumNotice.NotAdded(1),
+    )
+
+    rule.onNodeWithText("1 photo couldn’t be added.").assertIsDisplayed()
+    absent(AlbumAddTags.NOTICE_ACTION)
   }
 }

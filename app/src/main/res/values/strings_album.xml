@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Contributors: Claude (Opus 5.5, Anthropic) (the event album's screen and the row that opens it, from Figma section 26, #426; frame 23, from the #618 review; the full-screen photo, #426 part 3); Konstantinos Perdikeas (directed, reviewed and owns it). -->
+<!-- Contributors: Claude (Opus 5.5, Anthropic) (the event album's screen and the row that opens it, from Figma section 26, #426; frame 23, from the #618 review; the full-screen photo, #426 part 3; adding photos, #388); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 <resources>
     <string name="album_title">Event album</string>
     <plurals name="album_entry_count">
@@ -42,4 +42,27 @@
     <string name="album_photo_delete_offline">You’re offline. Nothing changed.</string>
     <string name="album_photo_delete_failed">Couldn’t delete the photo.</string>
     <string name="album_photo_try_again">Try again</string>
+    <!-- Adding photos (#388, Figma section 26, frames 02, 04, 07 to 10, 21 and 24). -->
+    <string name="album_add_photos">Add photos</string>
+    <plurals name="album_add_uploading">
+        <item quantity="one">Uploading %d photo…</item>
+        <item quantity="other">Uploading %d photos…</item>
+    </plurals>
+    <string name="album_add_up_to">You can add up to %1$d photos until %2$s.</string>
+    <plurals name="album_add_left">
+        <item quantity="one">You can add %1$d more photo until %2$s.</item>
+        <item quantity="other">You can add %1$d more photos until %2$s.</item>
+    </plurals>
+    <string name="album_add_full">You’ve added %d photos, the most for one event. Delete one of yours to add another.</string>
+    <string name="album_add_closed">Adding photos closed on %1$s, 7 days after the event. The album is deleted on %2$s.</string>
+    <string name="album_add_offline">You’re offline. No photos were added.</string>
+    <plurals name="album_add_not_added">
+        <item quantity="one">%d photo couldn’t be added.</item>
+        <item quantity="other">%d photos couldn’t be added.</item>
+    </plurals>
+    <string name="album_empty_add_body">Add the first photos from the event. Everyone who was there will see them.</string>
+    <string name="album_upload_percent">%d %%</string>
+    <string name="album_upload_sending">Uploading photo, %d percent</string>
+    <string name="album_upload_failed">Couldn’t upload</string>
+    <string name="album_upload_retry">Retry</string>
 </resources>

@@ -5,10 +5,16 @@
 // and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (an empty cached listing, from Lucas Pinto Ricardo's
 // #618 review); Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (adding photos: the bar, the upload tiles, the notice
+// and the picker, #388); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.event.album
 
 import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,6 +37,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -39,6 +46,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
@@ -64,6 +72,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.polysocial.R
+import com.polysocial.model.photo.MAX_PHOTOS_PER_STUDENT
 import com.polysocial.ui.common.ErrorState
 import com.polysocial.ui.common.OfflineBanner
 import com.polysocial.ui.common.SubpageHeader
@@ -112,14 +121,68 @@ fun AlbumRoute(
     viewModel: AlbumViewModel = hiltViewModel(),
 ) {
   val state by viewModel.uiState.collectAsStateWithLifecycle()
+  val notice by viewModel.notice.collectAsStateWithLifecycle()
+  val pick by viewModel.pick.collectAsStateWithLifecycle()
   BackHandler(onBack = onBack)
-  AlbumScreen(state, onBack, viewModel::retry, onOpenPhoto)
+  PhotoPicker(pick, viewModel::pickerOpened, viewModel::onPicked)
+  AlbumScreen(
+      state,
+      onBack,
+      viewModel::retry,
+      onOpenPhoto,
+      adding =
+          AlbumAdding(
+              notice = notice,
+              onAdd = viewModel::addPhotos,
+              onRetryUpload = viewModel::retryUpload,
+              onTryAgain = viewModel::tryAgain,
+              onDismissNotice = viewModel::dismissNotice,
+          ),
+  )
+}
+
+/** The album's adding parts (#388): the [notice] and what the bar, tiles and notice call. */
+data class AlbumAdding(
+    val notice: AlbumNotice? = null,
+    val onAdd: () -> Unit = {},
+    val onRetryUpload: (UploadTile) -> Unit = {},
+    val onTryAgain: () -> Unit = {},
+    val onDismissNotice: () -> Unit = {},
+)
+
+/**
+ * Opens Android's photo picker when [pick] asks for it, once ([onOpened]), and sends what was
+ * picked to [onPicked], nothing when cancelled. It needs no permission: the app reads only the
+ * photos picked. One photo uses the single picker, since the multiple one needs at least 2.
+ */
+@Composable
+private fun PhotoPicker(pick: AlbumPick?, onOpened: () -> Unit, onPicked: (List<Uri>) -> Unit) {
+  val max = ((pick as? AlbumPick.Photos)?.max ?: MAX_PHOTOS_PER_STUDENT).coerceAtLeast(2)
+  val many =
+      rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(max)) {
+        onPicked(it)
+      }
+  val one =
+      rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) {
+        onPicked(listOfNotNull(it))
+      }
+  LaunchedEffect(pick) {
+    val request = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+    when (pick) {
+      null -> return@LaunchedEffect
+      is AlbumPick.Photos -> if (pick.max > 1) many.launch(request) else one.launch(request)
+      is AlbumPick.Again -> one.launch(request)
+    }
+    onOpened()
+  }
 }
 
 /**
  * Draws [state] as Figma's "Event album" frames: the photos (02), loading (03), empty (04), offline
  * (05), empty offline (23) and couldn't load (06), whose Retry calls [onRetry]. A tile, in any
- * state, calls [onOpenPhoto] to open its photo full screen. Adding photos is #388's.
+ * state, calls [onOpenPhoto] to open its photo full screen. Once loaded, the user's photos not
+ * ready yet come first (07, 08), and the Add photos bar and its notice (09, 10, 21, 24) call
+ * [adding].
  */
 @Composable
 fun AlbumScreen(
@@ -128,6 +191,7 @@ fun AlbumScreen(
     onRetry: () -> Unit,
     onOpenPhoto: (photoId: String) -> Unit,
     modifier: Modifier = Modifier,
+    adding: AlbumAdding = AlbumAdding(),
 ) {
   Column(
       modifier
@@ -138,18 +202,30 @@ fun AlbumScreen(
           .testTag(AlbumTags.SCREEN)
   ) {
     SubpageHeader(R.string.album_title, AlbumTags.BACK, onBack)
-    when (state) {
-      is AlbumUiState.Loading -> LoadingAlbum(state.title)
-      is AlbumUiState.Loaded ->
-          if (state.tiles.isEmpty()) EmptyAlbum(state) else PhotoGrid(state, onOpenPhoto)
-      AlbumUiState.Failed ->
-          ErrorState(
-              title = stringResource(R.string.album_error_title),
-              message = stringResource(R.string.album_error_body),
-              onRetry = onRetry,
-              icon = R.drawable.ic_alert,
-          )
+    Box(Modifier.weight(1f)) {
+      when (state) {
+        is AlbumUiState.Loading -> LoadingAlbum(state.title)
+        is AlbumUiState.Loaded ->
+            if (state.tiles.isEmpty() && state.uploads.isEmpty()) EmptyAlbum(state)
+            else PhotoGrid(state, onOpenPhoto, adding.onRetryUpload)
+        AlbumUiState.Failed ->
+            ErrorState(
+                title = stringResource(R.string.album_error_title),
+                message = stringResource(R.string.album_error_body),
+                onRetry = onRetry,
+                icon = R.drawable.ic_alert,
+            )
+      }
+      adding.notice?.let {
+        AlbumNoticeBar(
+            it,
+            adding.onTryAgain,
+            adding.onDismissNotice,
+            Modifier.align(Alignment.BottomCenter),
+        )
+      }
     }
+    if (state is AlbumUiState.Loaded) AddPhotosBar(state.adding, adding.onAdd)
   }
 }
 
@@ -164,13 +240,34 @@ private fun LoadingAlbum(title: String?) {
   }
 }
 
-/** Frames 02 and 05: the photos, with the offline banner above them when offline. */
+private fun uploadKey(tile: UploadTile): String =
+    when (tile) {
+      is UploadTile.Sending -> "local/${tile.id}"
+      is UploadTile.Failed -> "local/${tile.id}"
+      is UploadTile.Lost -> "left/${tile.photo.id}/${tile.photo.uploadId}"
+    }
+
+/**
+ * Frames 02 and 05: the photos, with the offline banner above them when offline, after the user's
+ * photos not ready yet (07, 08).
+ */
 @Composable
-private fun PhotoGrid(state: AlbumUiState.Loaded, onOpenPhoto: (String) -> Unit) {
+private fun PhotoGrid(
+    state: AlbumUiState.Loaded,
+    onOpenPhoto: (String) -> Unit,
+    onRetryUpload: (UploadTile) -> Unit,
+) {
   val count = state.tiles.size
   Grid(Modifier.testTag(AlbumTags.GRID)) {
     header(HEADING_GAP) { EventHeading(state.title, metaOf(count, state.date), state.wereThere) }
     if (state.offline) header { AlbumOfflineBanner() }
+    items(state.uploads, key = ::uploadKey) { tile ->
+      when (tile) {
+        is UploadTile.Sending -> SendingTile(tile.progress)
+        is UploadTile.Failed,
+        is UploadTile.Lost -> FailedTile { onRetryUpload(tile) }
+      }
+    }
     itemsIndexed(state.tiles, key = { _, tile -> tile.photo.id + "/" + tile.photo.uploadId }) {
         index,
         tile ->
@@ -229,7 +326,11 @@ private fun EmptyAlbum(state: AlbumUiState.Loaded) {
         )
         Text(
             stringResource(
-                if (state.offline) R.string.album_empty_offline_body else R.string.album_empty_body
+                when {
+                  state.offline -> R.string.album_empty_offline_body
+                  state.adding is AddPhotos.Open -> R.string.album_empty_add_body
+                  else -> R.string.album_empty_body
+                }
             ),
             style = EMPTY_BODY_STYLE,
             color = AlbumInk2,
@@ -466,7 +567,7 @@ private val BANNER_GAP = 12.dp
 /** Figma section 26's colors (its variables), where they differ from the app theme's. */
 internal val AlbumInk2 = Color(0xFF5D5D68)
 internal val AlbumGreen = Color(0xFF2F9E6B)
-private val AlbumGreenSoft = Color(0xFFE5F4EC)
+internal val AlbumGreenSoft = Color(0xFFE5F4EC)
 
 /** The placeholder tiles' colors, in Figma's order; a full-screen photo uses its tile's. */
 internal val PLACEHOLDER_COLORS =
@@ -481,7 +582,7 @@ internal val PLACEHOLDER_COLORS =
     )
 
 /** Figma's "Fri 3 Oct". */
-private val DAY_FORMAT = DateTimeFormatter.ofPattern("EEE d MMM")
+internal val DAY_FORMAT = DateTimeFormatter.ofPattern("EEE d MMM")
 
 internal fun jakarta(weight: FontWeight, size: Int, lineHeight: Float? = null) =
     TextStyle(
