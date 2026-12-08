@@ -12,6 +12,8 @@
 // Khellaf (reviewed and revised).
 // Contributors: Claude Opus 5.5 (shared the header and row with My friend code, #339); Konstantinos
 // Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (the Event photos entries, #388); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.profile
 
 import androidx.annotation.DrawableRes
@@ -220,6 +222,13 @@ fun PrivacyScreen(
           )
           HorizontalDivider(color = Border)
           PrivacyDataRow(
+              R.string.privacy_photos_title,
+              R.string.privacy_photos_body,
+              R.drawable.ic_album_photo,
+              Modifier.testTag(C.Tag.privacy_photos),
+          )
+          HorizontalDivider(color = Border)
+          PrivacyDataRow(
               R.string.privacy_chats_title,
               R.string.privacy_chats_body,
               R.drawable.privacy_message,
@@ -337,6 +346,11 @@ fun FullPrivacyNoticeScreen(
               R.string.privacy_notice_check_in_title,
               R.string.privacy_notice_check_in_body,
               Modifier.testTag(C.Tag.privacy_notice_check_in),
+          )
+          NoticeSection(
+              R.string.privacy_notice_photos_title,
+              R.string.privacy_notice_photos_body,
+              Modifier.testTag(C.Tag.privacy_notice_photos),
           )
           NoticeSection(
               R.string.privacy_notice_services_title,
