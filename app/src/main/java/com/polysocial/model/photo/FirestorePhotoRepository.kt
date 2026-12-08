@@ -1,5 +1,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the album's Firestore and Storage repository, #424,
 // from #421's design); Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (the shared offline check, #527); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.photo
 
 import com.google.firebase.FirebaseException
@@ -14,11 +16,11 @@ import com.google.firebase.firestore.Source
 import com.google.firebase.storage.FirebaseStorage
 import com.google.firebase.storage.StorageException
 import com.polysocial.model.auth.AuthRepository
-import com.polysocial.model.chat.isOffline
 import com.polysocial.model.checkin.checkInWindow
 import com.polysocial.model.event.EVENTS_COLLECTION
 import com.polysocial.model.event.eventFromFirestore
 import com.polysocial.model.event.isReadableEventId
+import com.polysocial.model.firebase.isOffline
 import com.polysocial.model.firebase.newRandomToken
 import com.polysocial.model.network.NetworkMonitor
 import java.time.Clock
@@ -272,8 +274,7 @@ class FirestorePhotoRepository(
       }
       DeletePhotoResult.Deleted
     } catch (e: FirebaseException) {
-      if ((e as? FirebaseFirestoreException)?.isOffline() == true) DeletePhotoResult.NetworkError
-      else DeletePhotoResult.UnexpectedError
+      if (e.isOffline()) DeletePhotoResult.NetworkError else DeletePhotoResult.UnexpectedError
     } catch (e: CancellationException) {
       currentCoroutineContext().ensureActive()
       DeletePhotoResult.UnexpectedError

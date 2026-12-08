@@ -3,6 +3,8 @@
 // Contributors: Claude (Fable 5.2, Anthropic) (the collection-group read of the student's groups,
 // #363); Claude (Opus 5.5, Anthropic) (corrected its KDoc after review).
 // Contributors: Claude (Opus 5.5, Anthropic) (the leave deletes the read marker too, #458).
+// Contributors: Claude (Opus 5.5, Anthropic) (the shared offline check, #527); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.group
 
 import com.google.firebase.firestore.CollectionReference
@@ -20,6 +22,7 @@ import com.polysocial.model.chat.hiddenGroupChats
 import com.polysocial.model.chat.readGroupChats
 import com.polysocial.model.event.EVENTS_COLLECTION
 import com.polysocial.model.event.isReadableEventId
+import com.polysocial.model.firebase.isOffline
 import com.polysocial.model.network.NetworkMonitor
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicBoolean
@@ -311,7 +314,7 @@ class FirestoreGroupRepository(
   ): Flow<T> = callbackFlow {
     trySend(loading)
     fun fail(error: Exception?) {
-      trySend(failed((error as? FirebaseFirestoreException)?.isOffline() == true))
+      trySend(failed(error.isOffline()))
       close()
     }
     // Nothing in this try suspends, so it can't catch the collector's cancellation, and
@@ -337,10 +340,6 @@ class FirestoreGroupRepository(
     awaitClose { registration?.remove() }
   }
       .buffer(Channel.CONFLATED)
-
-  private fun FirebaseFirestoreException.isOffline() =
-      code == FirebaseFirestoreException.Code.UNAVAILABLE ||
-          code == FirebaseFirestoreException.Code.DEADLINE_EXCEEDED
 
   private companion object {
     /** How many times [write] runs a transaction whose write the rules denied after its reads. */

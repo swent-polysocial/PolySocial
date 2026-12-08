@@ -4,6 +4,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (counted registrations and the classification of a
 // refused one, #373, from #372's JS SDK model by Claude (Fable 5.2 and Opus 5.5, Anthropic)).
 // Contributors: Claude (Opus 5.5, Anthropic) (cancelling deletes the check-in, #467).
+// Contributors: Claude (Opus 5.5, Anthropic) (the shared offline check, #527); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.registration
 
 import androidx.annotation.VisibleForTesting
@@ -23,6 +25,7 @@ import com.polysocial.model.event.EVENTS_COLLECTION
 import com.polysocial.model.event.eventFromFirestore
 import com.polysocial.model.event.isFull
 import com.polysocial.model.event.isReadableEventId
+import com.polysocial.model.firebase.isOffline
 import com.polysocial.model.network.NetworkMonitor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
@@ -313,12 +316,6 @@ class FirestoreRegistrationRepository(
       AttendeesResult.UnexpectedError
     }
   }
-
-  /** The server couldn't be reached, or didn't answer in time. */
-  private fun FirebaseException.isOffline() =
-      this is FirebaseFirestoreException &&
-          (code == FirebaseFirestoreException.Code.UNAVAILABLE ||
-              code == FirebaseFirestoreException.Code.DEADLINE_EXCEEDED)
 
   private fun FirebaseException.isDenied() =
       this is FirebaseFirestoreException &&
