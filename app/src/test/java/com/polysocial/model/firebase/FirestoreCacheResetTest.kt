@@ -1,4 +1,6 @@
 // Contributors: OpenAI Codex (real offline disk-cache isolation proof, #109).
+// Contributors: Claude (Opus 5.5, Anthropic) (gave the real cleanup time under load, #631);
+// Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.firebase
 
 import android.app.Application
@@ -23,7 +25,7 @@ import org.robolectric.annotation.Config
 class FirestoreCacheResetTest {
   @Test
   fun clearingPersistenceRemovesPreviousSessionDocumentsFromTheNextInstance() = runBlocking {
-    withTimeout(30_000) {
+    withTimeout(3 * CLEANUP_TIMEOUT_MILLIS) {
       val app =
           FirebaseApp.initializeApp(
               ApplicationProvider.getApplicationContext<Context>(),
@@ -34,9 +36,11 @@ class FirestoreCacheResetTest {
                   .build(),
               "logout-cache-test",
           )
-      val session = FirestoreSession {
-        FirebaseFirestore.getInstance(app).apply { useEmulator("127.0.0.1", 8080) }
-      }
+      // More than the app's 10 s: the real SDK's cleanup can take longer under load (#631).
+      val session =
+          FirestoreSession(cleanupTimeoutMillis = CLEANUP_TIMEOUT_MILLIS) {
+            FirebaseFirestore.getInstance(app).apply { useEmulator("127.0.0.1", 8080) }
+          }
       try {
         val old = session.database
         old.disableNetwork().await()
@@ -56,5 +60,9 @@ class FirestoreCacheResetTest {
         app.delete()
       }
     }
+  }
+
+  private companion object {
+    const val CLEANUP_TIMEOUT_MILLIS = 60_000L
   }
 }
