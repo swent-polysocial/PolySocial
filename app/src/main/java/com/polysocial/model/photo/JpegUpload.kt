@@ -1,4 +1,5 @@
-// Contributors: Claude
+// Contributors: Claude (Opus 5.5, Anthropic) (the album's Firestore and Storage repository, #424,
+// from #421's design); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.photo
 
 import com.google.firebase.storage.OnProgressListener
