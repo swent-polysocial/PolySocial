@@ -1,5 +1,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the album's photo cache, #424, from #421's design);
 // Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (pruning under the store's lock, from Lucas Pinto
+// Ricardo's #618 review); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.photo
 
 import android.content.Context
@@ -60,7 +62,8 @@ interface PhotoCache {
  * [PhotoCache] in the app's cache folder, `album_photos/<event>/<photo>.<upload
  * ID>.<expiry>.<file>`, where `<event>` is the event ID's SHA-256 (any ID makes a valid folder
  * name) and `<expiry>` the photo's expiry in epoch seconds. Its files are written, read, cleared
- * and tied to the session by a [CacheFolder], shared with the profile photos (#453).
+ * and tied to the session by a [CacheFolder], shared with the profile photos (#453). [keepOnly]
+ * lists and deletes while no store runs, so it can't delete a file being stored.
  *
  * @param writeFile writes a temporary file; a test makes it fail halfway.
  */
@@ -90,14 +93,18 @@ class FilePhotoCache(
       withContext(Dispatchers.IO) {
         val kept =
             photos.flatMap { photo -> PhotoFile.entries.map { fileOf(photo, it).name } }.toSet()
-        val listed = files.folderOf(eventId).listFiles().orEmpty().filter { it.name !in kept }
-        val expired =
-            root
-                .listFiles()
-                .orEmpty()
-                .flatMap { it.listFiles().orEmpty().toList() }
-                .filter { expiryOf(it)?.let { expiry -> expiry <= now.epochSecond } ?: false }
-        (listed + expired).distinct().map { it.delete() || !it.exists() }.all { it }
+        // While no store runs, so a store's temporary file isn't taken for a photo gone (#618
+        // review).
+        files.whileNoStore {
+          val listed = files.folderOf(eventId).listFiles().orEmpty().filter { it.name !in kept }
+          val expired =
+              root
+                  .listFiles()
+                  .orEmpty()
+                  .flatMap { it.listFiles().orEmpty().toList() }
+                  .filter { expiryOf(it)?.let { expiry -> expiry <= now.epochSecond } ?: false }
+          (listed + expired).distinct().map { it.delete() || !it.exists() }.all { it }
+        }
       }
 
   override suspend fun clear() = files.clear()
