@@ -10,6 +10,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (a new event's attendee count, organizer writes with
 // the SDK's default attempts, #373).
 // Contributors: Claude (Opus 5.5, Anthropic) (the student's section followed live, #552).
+// Contributors: Claude (Opus 5.5, Anthropic) (a timeout is offline too, #527); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.event
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -211,6 +213,13 @@ class FirestoreEventRepositoryTest {
   @Test
   fun losingTheConnectionDuringTheWrite_isANetworkError() = runTest {
     failWith(FirebaseFirestoreException.Code.UNAVAILABLE)
+
+    assertEquals(CreateEventResult.NetworkError, repository.createEvent(validEvent()))
+  }
+
+  @Test
+  fun aWriteTheServerDoesntAnswerInTime_isANetworkError() = runTest {
+    failWith(FirebaseFirestoreException.Code.DEADLINE_EXCEEDED)
 
     assertEquals(CreateEventResult.NetworkError, repository.createEvent(validEvent()))
   }
@@ -1408,6 +1417,14 @@ class FirestoreEventRepositoryTest {
   fun update_losingTheConnectionDuringTheWrite_isANetworkError() = runTest {
     stubStoredEvent()
     failTheCommitWith(FirebaseFirestoreException.Code.UNAVAILABLE)
+
+    assertEquals(UpdateEventResult.NetworkError, repository.updateEvent(edit))
+  }
+
+  @Test
+  fun update_aCommitTheServerDoesntAnswerInTime_isANetworkError() = runTest {
+    stubStoredEvent()
+    failTheCommitWith(FirebaseFirestoreException.Code.DEADLINE_EXCEEDED)
 
     assertEquals(UpdateEventResult.NetworkError, repository.updateEvent(edit))
   }

@@ -6,6 +6,8 @@
 // Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (the username copied and read, #448).
 // Contributors: Claude (Opus 5.5, Anthropic) (following one public profile, #552).
+// Contributors: Claude (Opus 5.5, Anthropic) (the shared offline check, #527); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.user
 
 import com.google.android.gms.tasks.Task
@@ -14,6 +16,7 @@ import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
+import com.polysocial.model.firebase.isOffline
 import java.time.Instant
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll

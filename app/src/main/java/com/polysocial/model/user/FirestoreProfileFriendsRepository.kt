@@ -1,5 +1,7 @@
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; #450 under Lucas Pinto Ricardo's supervision and
 // approval).
+// Contributors: Claude (Opus 5.5, Anthropic) (the shared offline check, #527); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.user
 
 import com.google.firebase.firestore.FirebaseFirestore
@@ -7,6 +9,7 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Source
 import com.polysocial.model.auth.AuthRepository
 import com.polysocial.model.firebase.ProfileFriendsCache
+import com.polysocial.model.firebase.isOffline
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
@@ -39,12 +42,13 @@ class FirestoreProfileFriendsRepository(
                     query.get(Source.SERVER).await().documents.map { it.id }
                   }
                 } catch (failure: FirebaseFirestoreException) {
-                  when (failure.code) {
-                    FirebaseFirestoreException.Code.PERMISSION_DENIED -> {
+                  when {
+                    failure.code == FirebaseFirestoreException.Code.PERMISSION_DENIED -> {
                       cache.forget(viewer, owner)
                       return@reportFailures ProfileFriendsResult.Denied
                     }
-                    FirebaseFirestoreException.Code.UNAVAILABLE -> null
+                    // Like this read's own timeout: the phone's copy, if it still matches.
+                    failure.isOffline() -> null
                     else -> throw failure
                   }
                 }

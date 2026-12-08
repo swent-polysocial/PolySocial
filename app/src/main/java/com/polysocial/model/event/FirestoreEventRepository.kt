@@ -10,6 +10,8 @@
 // Contributors: Claude (Sonnet 5.5, Anthropic) (the upcoming events open to the student's section,
 // #369).
 // Contributors: Claude (Opus 5.5, Anthropic) (the student's section followed live, #552).
+// Contributors: Claude (Opus 5.5, Anthropic) (the shared offline check, #527); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.event
 
 import com.google.firebase.FirebaseException
@@ -22,6 +24,7 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Transaction
 import com.google.firebase.firestore.TransactionOptions
 import com.polysocial.model.auth.AuthRepository
+import com.polysocial.model.firebase.isOffline
 import com.polysocial.model.network.NetworkMonitor
 import com.polysocial.model.registration.ATTENDEES_COLLECTION
 import com.polysocial.model.user.ProfileResult
@@ -564,9 +567,6 @@ class FirestoreEventRepository(
         }
         .buffer(Channel.CONFLATED)
   }
-
-  private fun FirebaseException.isOffline() =
-      this is FirebaseFirestoreException && code == FirebaseFirestoreException.Code.UNAVAILABLE
 
   private fun FirebaseException.isDenied() =
       this is FirebaseFirestoreException &&

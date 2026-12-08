@@ -2,6 +2,8 @@
 // Contributors: Claude Opus 5.5 (wrote these tests, #357; a request changed between the read and
 // the commit, from Lucas Pinto Ricardo's review); Konstantinos Perdikeas (directed, reviewed and
 // owns them).
+// Contributors: Claude (Opus 5.5, Anthropic) (a timeout is offline too, #527); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.friend
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -216,6 +218,13 @@ class FirestoreFriendRepositoryTest {
   @Test
   fun sendRequest_losingTheConnectionDuringTheWrite_isANetworkError() = runTest {
     failTheCommitWith(FirebaseFirestoreException.Code.UNAVAILABLE)
+
+    assertEquals(SendFriendRequestResult.NetworkError, repository.sendRequest("bob"))
+  }
+
+  @Test
+  fun sendRequest_aCommitTheServerDoesntAnswerInTime_isANetworkError() = runTest {
+    failTheCommitWith(FirebaseFirestoreException.Code.DEADLINE_EXCEEDED)
 
     assertEquals(SendFriendRequestResult.NetworkError, repository.sendRequest("bob"))
   }

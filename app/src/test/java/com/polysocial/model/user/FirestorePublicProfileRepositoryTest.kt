@@ -7,6 +7,8 @@
 // Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (the username read, #448).
 // Contributors: Claude (Opus 5.5, Anthropic) (following one public profile, #552).
+// Contributors: Claude (Opus 5.5, Anthropic) (a timeout is offline too, #527); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.user
 
 import com.google.android.gms.tasks.TaskCompletionSource
@@ -204,6 +206,14 @@ class FirestorePublicProfileRepositoryTest {
   fun getCachedPublicProfile_notCached_returnsNetworkError() = runTest {
     // Firestore answers UNAVAILABLE when the document isn't in the cache.
     every { ref.get(Source.CACHE) } returns Tasks.forException(offline())
+
+    assertEquals(PublicProfileResult.NetworkError, repository.getCachedPublicProfile("u1"))
+  }
+
+  @Test
+  fun getCachedPublicProfile_aReadThatTimesOut_returnsNetworkError() = runTest {
+    every { ref.get(Source.CACHE) } returns
+        Tasks.forException(firestoreError(FirebaseFirestoreException.Code.DEADLINE_EXCEEDED))
 
     assertEquals(PublicProfileResult.NetworkError, repository.getCachedPublicProfile("u1"))
   }

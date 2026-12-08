@@ -1,6 +1,8 @@
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, #448; a missing uid apart from
 // a wrong-typed one, from Mohamed Khellaf's review).
+// Contributors: Claude (Opus 5.5, Anthropic) (a timeout is offline too, #527); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.user
 
 import com.google.android.gms.tasks.Tasks
@@ -246,6 +248,14 @@ class FirestoreUsernameRepositoryTest {
   fun setUsername_aTransactionFailingOffline_isANetworkError() = runTest {
     every { db.runTransaction(any<Transaction.Function<Any>>()) } returns
         Tasks.forException(failed(FirebaseFirestoreException.Code.UNAVAILABLE))
+
+    assertEquals(SetUsernameResult.NetworkError, repository.setUsername("franek"))
+  }
+
+  @Test
+  fun setUsername_aTransactionTheServerDoesntAnswerInTime_isANetworkError() = runTest {
+    every { db.runTransaction(any<Transaction.Function<Any>>()) } returns
+        Tasks.forException(failed(FirebaseFirestoreException.Code.DEADLINE_EXCEEDED))
 
     assertEquals(SetUsernameResult.NetworkError, repository.setUsername("franek"))
   }

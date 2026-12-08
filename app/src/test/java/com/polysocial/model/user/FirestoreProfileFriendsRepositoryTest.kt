@@ -1,5 +1,7 @@
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; #450 under Lucas Pinto Ricardo's supervision and
 // approval).
+// Contributors: Claude (Opus 5.5, Anthropic) (a timeout is offline too, #527); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.user
 
 import android.content.Context
@@ -111,6 +113,11 @@ class FirestoreProfileFriendsRepositoryTest {
     every { collection.get(Source.SERVER) } returns
         Tasks.forException(
             FirebaseFirestoreException("offline", FirebaseFirestoreException.Code.UNAVAILABLE)
+        )
+    assertEquals(cached, repository.read(profile, true))
+    every { collection.get(Source.SERVER) } returns
+        Tasks.forException(
+            FirebaseFirestoreException("slow", FirebaseFirestoreException.Code.DEADLINE_EXCEEDED)
         )
     assertEquals(cached, repository.read(profile, true))
     every { collection.get(Source.SERVER) } returns TaskCompletionSource<QuerySnapshot>().task
