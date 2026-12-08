@@ -1,6 +1,8 @@
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude (Opus 5.5, Anthropic) (the album repository's unit tests, #424);
 // Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (upload reports its pending photo, #388); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.photo
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -358,6 +360,63 @@ class FirestorePhotoRepositoryTest {
     online = false
     assertEquals(UploadPhotoResult.NetworkError, repository.upload("e1", sized) { progress += it })
     assertEquals(emptyList<Float>(), progress)
+  }
+
+  @Test
+  fun upload_reportsItsPendingPhoto_onceItsDocumentIsWritten_soRetryFinishesThatPhoto() = runTest {
+    val created = mutableListOf<Photo>()
+    uploadFailures.addLast(null)
+    uploadFailures.addLast(storageError(-2))
+
+    assertEquals(
+        UploadPhotoResult.NetworkError,
+        repository.upload("e1", sized, onCreated = { created += it }),
+    )
+
+    val uploadId = server.getValue("u1_0")["uploadId"] as String
+    assertEquals(
+        listOf(Photo("e1", "u1_0", "u1", uploadId, PhotoStatus.UPLOADING, null, expiresAt)),
+        created,
+    )
+    // The server's copy, with its time: this mock keeps the write's server-timestamp placeholder.
+    ownPhotosAre(stored("u1_0", status = "uploading", upload = uploadId))
+    assertEquals(
+        UploadPhotoResult.Uploaded("u1_0"),
+        repository.retryUpload(created.single(), sized),
+    )
+    assertEquals("ready", server.getValue("u1_0")["status"])
+    assertEquals(setOf("u1_0"), server.keys)
+  }
+
+  @Test
+  fun upload_reportsNoPendingPhoto_whenNothingIsWritten() = runTest {
+    val created = mutableListOf<Photo>()
+    commits.addLast(failed(PERMISSION_DENIED))
+    assertEquals(
+        UploadPhotoResult.NotAllowed,
+        repository.upload("e1", prepared, onCreated = { created += it }),
+    )
+
+    online = false
+    assertEquals(
+        UploadPhotoResult.NetworkError,
+        repository.upload("e1", prepared, onCreated = { created += it }),
+    )
+
+    assertEquals(emptyList<Photo>(), created)
+  }
+
+  @Test
+  fun upload_reportsOnlyThePhotoItWrote_whenAnotherPhoneTookItsFirstSlot() = runTest {
+    ownAnswers.clear()
+    ownAnswers.addLast(Tasks.forResult(answer()))
+    ownAnswers.addLast(Tasks.forResult(answer(stored("u1_0", status = "uploading"))))
+    commits.addLast(failed(PERMISSION_DENIED))
+    val created = mutableListOf<String>()
+
+    repository.upload("e1", prepared, onCreated = { created += it.id })
+
+    assertEquals(listOf("u1_1"), created)
   }
 
   @Test

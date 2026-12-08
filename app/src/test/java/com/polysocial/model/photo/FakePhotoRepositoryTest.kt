@@ -1,6 +1,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the fake photo repository's tests, #424);
 // Konstantinos
 // Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (upload reports its pending photo, #388); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.photo
 
 import java.time.Duration
@@ -116,6 +118,21 @@ class FakePhotoRepositoryTest {
     assertSame(prepared, repository.filesOf("e1", "u1_0"))
     // Retry never adds the photo a second time.
     assertNull(repository.photoOf("e1", "u1_1"))
+  }
+
+  @Test
+  fun upload_reportsThePendingPhotoItWrote_andNothingWhenRefused() = runTest {
+    val created = mutableListOf<Photo>()
+    repository.uploadFailure = UploadPhotoResult.NetworkError
+    repository.upload("e1", prepared, onCreated = { created += it })
+    assertEquals(emptyList<Photo>(), created)
+
+    repository.uploadFailure = null
+    repository.failAfterDocument = true
+    repository.upload("e1", prepared, onCreated = { created += it })
+
+    assertEquals(listOf(repository.photoOf("e1", "u1_0")), created)
+    assertEquals(PhotoStatus.UPLOADING, created.single().status)
   }
 
   @Test

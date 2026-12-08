@@ -1,5 +1,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote this fake for tests, #424); Konstantinos
 // Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (upload reports its pending photo, #388); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.photo
 
 import com.polysocial.model.firebase.newRandomToken
@@ -99,6 +101,7 @@ class FakePhotoRepository(
   override suspend fun upload(
       eventId: String,
       photo: PreparedPhoto,
+      onCreated: (Photo) -> Unit,
       onProgress: (Float) -> Unit,
   ): UploadPhotoResult {
     val uid = currentUid ?: return UploadPhotoResult.NotSignedIn
@@ -120,6 +123,7 @@ class FakePhotoRepository(
             now + PHOTO_LIFETIME,
         )
     seedPhoto(pending)
+    onCreated(pending)
     onProgress(0f)
     if (failAfterDocument) return UploadPhotoResult.NetworkError
     finish(pending, photo, onProgress)
