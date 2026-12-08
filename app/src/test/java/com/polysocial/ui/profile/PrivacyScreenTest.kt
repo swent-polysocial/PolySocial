@@ -351,7 +351,7 @@ class PrivacyScreenTest {
     rule.onNodeWithTag(C.Tag.privacy_chats).performScrollTo().assertIsDisplayed()
     rule.onNodeWithText(text(R.string.privacy_chats_body)).assertIsDisplayed()
     rule.onNodeWithTag(C.Tag.privacy_full_notice).performScrollTo().performClick()
-    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 7 December 2026")
+    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 8 December 2026")
   }
 
   @Test
@@ -552,7 +552,7 @@ class PrivacyScreenTest {
                 "before it is uploaded.",
         )
     rule.onNodeWithTag(C.Tag.privacy_full_notice).performScrollTo().performClick()
-    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 7 December 2026")
+    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 8 December 2026")
     rule
         .onNodeWithText(text(R.string.privacy_notice_account_body))
         .says(
@@ -566,7 +566,8 @@ class PrivacyScreenTest {
     rule
         .onNodeWithText(text(R.string.privacy_notice_device_body))
         .says(
-            "Profile photos you have viewed are cached on this device",
+            "Profile photos you have viewed are cached on this device, so they show offline, but " +
+                "only the photos of the 100 students shown most recently.",
             "A photo is deleted from it when the app next shows that profile without the photo or " +
                 "finds the account deleted",
             "logging out, deleting your account or signing in with another account clears them all",
@@ -612,7 +613,7 @@ class PrivacyScreenTest {
                 "there.",
             "Deleting your account doesn't erase a group message's text; only unsending does.",
         )
-    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 7 December 2026")
+    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 8 December 2026")
   }
 
   @Test
