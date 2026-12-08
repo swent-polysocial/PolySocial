@@ -1,3 +1,4 @@
+<!-- Contributors: Claude (Opus 5.5, Anthropic) (adding photos noted as built, #388); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the unread chats design and its rules, section 3.13, #458); Franciszek Najda (directed it). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the album's full-screen photo noted as built, #426); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the album screen noted as built, #426); Konstantinos Perdikeas (directed, reviewed and owns it). -->
@@ -903,7 +904,8 @@ flowchart TB
   classDef s1 fill:#d3f9d8,stroke:#2b8a3e,color:#000
 
   detail["Event detail / manage event<br/><b>AlbumEntryRow</b> · AlbumEntryViewModel<br/>organizer, checked in, or locked: opens Check in<br/>#426"]:::pb --> albumUi
-  albumUi["<b>AlbumScreen</b><br/>grid · loading · empty · offline · couldn't load (#426)<br/>Add photos (#388)"]:::pb --> albumVM["<b>AlbumViewModel</b><br/>ready photos · thumbnails 4 at a time, cache first<br/>slots left · upload progress (#388)"]:::pb
+  albumUi["<b>AlbumScreen</b><br/>grid · loading · empty · offline · couldn't load (#426)<br/>Add photos bar · upload tiles · notices (#388)"]:::pb --> albumVM["<b>AlbumViewModel</b><br/>ready photos · thumbnails 4 at a time, cache first<br/>slots left · upload progress (#388)"]:::pb
+  albumVM --> uploadsQ["<b>PhotoUploads</b> (app-wide)<br/>one at a time · Retry keeps the picture (#388)"]:::pb
   albumUi --> photoUi["<b>AlbumPhotoScreen</b> · AlbumPhotoViewModel<br/>full screen · swipe · Delete your own (#426)"]:::pb
   photoUi --> repo
   photoUi --> cache
