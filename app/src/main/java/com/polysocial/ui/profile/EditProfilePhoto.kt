@@ -16,7 +16,10 @@ data class EditPhotoState(
   }
 
   enum class Problem {
-    /** The device is offline: nothing was changed or queued. */
+    /**
+     * The device is offline: nothing is queued, but a connection lost after the file step may
+     * already have changed the photo, so the message only asks to connect and try again.
+     */
     OFFLINE,
     FAILED,
     /** The picked or taken file isn't an image the app can use. */
