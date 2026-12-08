@@ -312,11 +312,7 @@ class EditProfilePhotoViewModelTest {
   @Test
   fun anImageThatCannotBeRead_isRefused_withoutUploading() {
     for (result in
-        listOf(
-            PrepareProfilePhotoResult.Unreadable,
-            PrepareProfilePhotoResult.TooLarge,
-            PrepareProfilePhotoResult.UnexpectedError,
-        )) {
+        listOf(PrepareProfilePhotoResult.Unreadable, PrepareProfilePhotoResult.TooLarge)) {
       preparer.results[picked] = result
       val vm = viewModel()
 
@@ -327,6 +323,21 @@ class EditProfilePhotoViewModelTest {
       assertNull(vm.photoState().retry)
       assertEquals(emptyList<ByteArray>(), photos.setPhotos)
     }
+  }
+
+  @Test
+  fun aPreparationThatFails_isAFailure_withoutTryAgain_orUploading() {
+    preparer.results[picked] = PrepareProfilePhotoResult.UnexpectedError
+    val vm = viewModel()
+
+    vm.photoPicked(picked)
+    settle()
+
+    // Nothing was prepared to try again with: choosing the photo again is the way out.
+    assertEquals(Problem.FAILED, vm.photoState().problem)
+    assertNull(vm.photoState().retry)
+    assertEquals(emptyList<ByteArray>(), photos.setPhotos)
+    assertFalse(vm.photoState().hasPhoto)
   }
 
   @Test

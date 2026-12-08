@@ -389,8 +389,13 @@ constructor(
           } finally {
             if (taken) camera.delete()
           }
-      if (prepared is PrepareProfilePhotoResult.Prepared) upload(prepared.jpeg)
-      else withProblem(EditPhotoState.Problem.INVALID_IMAGE)
+      when (prepared) {
+        is PrepareProfilePhotoResult.Prepared -> upload(prepared.jpeg)
+        PrepareProfilePhotoResult.Unreadable,
+        PrepareProfilePhotoResult.TooLarge -> withProblem(EditPhotoState.Problem.INVALID_IMAGE)
+        // Nothing was prepared, so nothing to try again: choosing the photo again prepares it.
+        PrepareProfilePhotoResult.UnexpectedError -> withProblem(EditPhotoState.Problem.FAILED)
+      }
     }
   }
 
