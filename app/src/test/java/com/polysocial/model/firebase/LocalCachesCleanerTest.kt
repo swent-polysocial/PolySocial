@@ -11,6 +11,7 @@ import com.polysocial.model.photo.FakePhotoCache
 import com.polysocial.model.photo.Photo
 import com.polysocial.model.photo.PhotoFile
 import com.polysocial.model.photo.PhotoStatus
+import com.polysocial.model.user.AndroidCameraPhotoFile
 import com.polysocial.model.user.FakeCameraPhotoFile
 import com.polysocial.model.user.ProfilePhotoCache
 import com.polysocial.model.user.PublicProfile
@@ -88,5 +89,29 @@ class LocalCachesCleanerTest {
     assertTrue(session.isBlocked)
     photos.failClear = false
     assertEquals(CacheClearResult.Cleared, session.clear())
+  }
+
+  @Test
+  fun aCameraPhotoThatCantBeDeleted_failsTheSessionsCleanup_untilItIsGone() = runTest {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val clean = localCachesCleaner(friends, photos, profilePhotos, AndroidCameraPhotoFile(context))
+    // No photo left: nothing to delete.
+    clean()
+    // A folder with a file in it, in the photo's place: File.delete can't remove it.
+    val left = File(context.cacheDir, "camera/profile_photo.jpg/left")
+    left.parentFile!!.mkdirs()
+    left.writeBytes(byteArrayOf(1))
+
+    try {
+      clean()
+      fail("the cleanup should fail")
+    } catch (expected: IOException) {
+      // The photo still holds its location: FirestoreSession.clear reports UnexpectedError (above),
+      // so logout says so and tries again.
+    }
+
+    left.delete()
+    clean()
+    assertFalse(left.parentFile!!.exists())
   }
 }

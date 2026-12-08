@@ -27,8 +27,12 @@ interface CameraPhotoFile {
    */
   fun create(): Uri?
 
-  /** Deletes the camera's photo, if there is one. */
-  fun delete()
+  /**
+   * Deletes the camera's photo, if there is one: true when none is left, false when it is still
+   * there. Edit profile needn't check, since the next [create] or the session's cleanup deletes a
+   * photo left; the session's cleanup fails on false, so logout reports it and tries again.
+   */
+  fun delete(): Boolean
 }
 
 /**
@@ -52,8 +56,9 @@ class AndroidCameraPhotoFile @Inject constructor(@ApplicationContext private val
         null
       }
 
-  override fun delete() {
-    file.delete()
+  override fun delete(): Boolean {
+    val photo = file
+    return photo.delete() || !photo.exists()
   }
 }
 

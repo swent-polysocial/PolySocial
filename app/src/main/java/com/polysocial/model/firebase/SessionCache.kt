@@ -15,6 +15,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.polysocial.model.photo.PhotoCache
 import com.polysocial.model.user.CameraPhotoFile
 import com.polysocial.model.user.ProfilePhotoCache
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -32,7 +33,7 @@ import kotlinx.coroutines.withTimeout
  * Clears the app's own caches of the account's data, the friends lists' fingerprints, then the
  * album's photos (#424), then the profile photos (#453); a failure throws, so the session's cleanup
  * reports it. Last, it deletes the camera's profile photo, left when the app closed while the
- * camera app was open (#453).
+ * camera app was open (#453); it still holds its location, so a photo it can't delete fails it too.
  */
 internal fun localCachesCleaner(
     friendsCache: ProfileFriendsCache,
@@ -43,7 +44,9 @@ internal fun localCachesCleaner(
   withContext(Dispatchers.IO) { friendsCache.clear() }
   photoCache.clear()
   profilePhotoCache.clear()
-  withContext(Dispatchers.IO) { cameraPhoto.delete() }
+  withContext(Dispatchers.IO) {
+    if (!cameraPhoto.delete()) throw IOException("The camera's photo couldn't be deleted")
+  }
 }
 
 enum class CacheClearResult {
