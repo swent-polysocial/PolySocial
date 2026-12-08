@@ -4,6 +4,8 @@
 // Contributors: OpenAI Codex (connected the roster chat row, #238).
 // Contributors: Claude Opus 5.5 (another member's row opens their public profile, #368; your own
 // row too, #501); Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (the members' check-ins, #471, from Figma section 20
+// "Your group · Check-in statuses"); Ayoub Fechtane (directed and owns it).
 package com.polysocial.ui.group
 
 import androidx.compose.foundation.Image
@@ -58,6 +60,7 @@ import com.polysocial.ui.common.SheetTitle
 import com.polysocial.ui.common.SubpageHeader
 import com.polysocial.ui.common.interestLabel
 import com.polysocial.ui.common.studentInitials
+import com.polysocial.ui.event.checkin.CHECK_IN_TIME
 import com.polysocial.ui.theme.Accent
 import com.polysocial.ui.theme.AccentSoft
 import com.polysocial.ui.theme.AccentText
@@ -81,6 +84,9 @@ internal object YourGroupTags {
   const val CHAT = "your_group_chat"
 
   fun member(uid: String) = "your_group_member_$uid"
+
+  /** A member's check-in status line (#471), shown once the check-in window has opened. */
+  fun checkIn(uid: String) = "your_group_check_in_$uid"
 }
 
 @Composable
@@ -106,7 +112,9 @@ internal fun YourGroupRoute(
       when (val roster = state.roster) {
         GroupRoster.Loading -> LoadingRoster()
         is GroupRoster.Members ->
-            MemberRoster(roster, state.offline, onOpenMember) { onOpenChat(roster.groupId) }
+            MemberRoster(roster, state.checkIns, state.offline, onOpenMember) {
+              onOpenChat(roster.groupId)
+            }
         is GroupRoster.Unavailable -> UnavailableRoster(roster)
       }
     }
@@ -141,6 +149,7 @@ internal fun YourGroupRoute(
 @Composable
 private fun MemberRoster(
     roster: GroupRoster.Members,
+    checkIns: GroupCheckIns?,
     offline: Boolean,
     onOpenMember: (String) -> Unit,
     onOpenChat: () -> Unit,
@@ -153,7 +162,16 @@ private fun MemberRoster(
     )
   }
   Text(
-      stringResource(R.string.group_members_count, roster.people.size, roster.capacity),
+      if (checkIns == null) {
+        stringResource(R.string.group_members_count, roster.people.size, roster.capacity)
+      } else {
+        pluralStringResource(
+            R.plurals.group_members_checked_in,
+            roster.people.size,
+            checkIns.checkedIn,
+            roster.people.size,
+        )
+      },
       style = MaterialTheme.typography.labelLarge,
       color = Ink2,
       modifier = Modifier.semantics { heading() },
@@ -163,6 +181,7 @@ private fun MemberRoster(
         member,
         member.uid == roster.myUid,
         OTHERS_COLORS[index % OTHERS_COLORS.size],
+        checkIns?.members?.get(member.uid),
         onOpenMember,
     )
   }
@@ -209,18 +228,26 @@ private fun MemberRow(
     member: GroupMember,
     isMe: Boolean,
     colorIndex: Int,
+    checkIn: MemberCheckIn?,
     onOpenMember: (String) -> Unit,
 ) {
   val profile = member.profile
   val name = if (isMe) stringResource(R.string.your_group_you) else profile?.displayName
+  // Once the window has opened, a member's status replaces their details (Figma section 20); one
+  // whose check-in can't be read keeps their details.
   val details =
-      if (profile == null) {
-        stringResource(R.string.student_profile_unavailable)
-      } else {
-        val interests = profile.interests.mapNotNull(::interestLabel).map { stringResource(it) }
-        listOf(profile.section, profile.year, interests.joinToString(", "))
-            .filter(String::isNotBlank)
-            .joinToString(" · ")
+      when {
+        checkIn is MemberCheckIn.CheckedIn ->
+            stringResource(R.string.group_member_checked_in, CHECK_IN_TIME.format(checkIn.time))
+        checkIn == MemberCheckIn.NotCheckedIn ->
+            stringResource(R.string.group_member_not_checked_in)
+        profile == null -> stringResource(R.string.student_profile_unavailable)
+        else -> {
+          val interests = profile.interests.mapNotNull(::interestLabel).map { stringResource(it) }
+          listOf(profile.section, profile.year, interests.joinToString(", "))
+              .filter(String::isNotBlank)
+              .joinToString(" · ")
+        }
       }
   // A member with a public profile opens it (#368), and your own row My profile, as the shell picks
   // for your UID (#501); a missing profile opens nothing.
@@ -259,7 +286,14 @@ private fun MemberRow(
           name ?: stringResource(R.string.group_unknown_member),
           style = MaterialTheme.typography.titleSmall,
       )
-      Text(details, color = Ink2, style = MaterialTheme.typography.bodySmall)
+      Text(
+          details,
+          color = Ink2,
+          style = MaterialTheme.typography.bodySmall,
+          modifier =
+              if (checkIn == null) Modifier
+              else Modifier.testTag(YourGroupTags.checkIn(member.uid)),
+      )
     }
   }
 }

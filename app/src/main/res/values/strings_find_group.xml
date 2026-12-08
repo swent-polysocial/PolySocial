@@ -4,6 +4,7 @@
      and the group card on the detail, #233). -->
 <!-- Contributors: OpenAI Codex (group roster, leave and chat entry copy, #234/#238). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the friend reason from #496's frames, #497). -->
+<!-- Contributors: Claude (Opus 5.5, Anthropic) (the members' check-ins and the group note, #471); Ayoub Fechtane (directed and owns it). -->
 <resources>
     <string name="find_group_title">Find a group</string>
     <!-- The event under the header, for example "Fri 3 Oct · 20:00 – 01:00 · Satellite". -->
@@ -35,7 +36,7 @@
     <string name="find_group_joining">Joining…</string>
     <string name="find_group_start">Start a new group</string>
     <string name="find_group_starting">Starting…</string>
-    <string name="find_group_privacy">Groups see your name, section, year and interests. Nothing else.</string>
+    <string name="find_group_privacy">Groups see your name, section, year and interests, and when you check in. Nothing else.</string>
     <string name="find_group_empty_title">No open group yet</string>
     <string name="find_group_empty_body">Start one. Students who tap Find a group for this event will see it and can join.</string>
     <string name="find_group_error_title">Couldn\'t load the groups</string>
@@ -63,6 +64,14 @@
     <string name="your_group_full">The group is full.</string>
     <string name="group_screen_title">Your group</string>
     <string name="group_members_count">Members · %1$d of %2$d</string>
+    <!-- Once the check-in window opens (#471, Figma section 20), for example "Members · 3 of 4 checked in". -->
+    <plurals name="group_members_checked_in">
+        <item quantity="one">Members · %1$d of %2$d checked in</item>
+        <item quantity="other">Members · %1$d of %2$d checked in</item>
+    </plurals>
+    <!-- A member's check-in time, for example "Checked in · 20:04". -->
+    <string name="group_member_checked_in">Checked in · %1$s</string>
+    <string name="group_member_not_checked_in">Not checked in</string>
     <string name="group_unknown_member">Group member</string>
     <string name="group_loading">Loading your group…</string>
     <string name="group_chat_title">Group chat</string>
