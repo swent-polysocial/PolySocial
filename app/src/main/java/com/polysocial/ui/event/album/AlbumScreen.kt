@@ -1,5 +1,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the album screen from Figma section 26, #426);
 // Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (an empty cached listing, from Lucas Pinto Ricardo's
+// #618 review); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.event.album
 
 import android.graphics.BitmapFactory
@@ -105,8 +107,8 @@ fun AlbumRoute(onBack: () -> Unit, viewModel: AlbumViewModel = hiltViewModel()) 
 
 /**
  * Draws [state] as Figma's "Event album" frames: the photos (02), loading (03), empty (04), offline
- * (05) and couldn't load (06), whose Retry calls [onRetry]. Adding photos is #388's, and opening
- * one full screen the next part of #426.
+ * (05), empty offline (23) and couldn't load (06), whose Retry calls [onRetry]. Adding photos
+ * is #388's, and opening one full screen the next part of #426.
  */
 @Composable
 fun AlbumScreen(
@@ -192,14 +194,20 @@ private fun EmptyAlbum(state: AlbumUiState.Loaded) {
               modifier = Modifier.size(26.dp),
           )
         }
+        // Frame 23: an empty listing offline only says nothing is saved here (#618 review).
         Text(
-            stringResource(R.string.album_empty_title),
+            stringResource(
+                if (state.offline) R.string.album_empty_offline_title
+                else R.string.album_empty_title
+            ),
             style = EMPTY_TITLE_STYLE,
             color = Ink,
             modifier = Modifier.semantics { heading() },
         )
         Text(
-            stringResource(R.string.album_empty_body),
+            stringResource(
+                if (state.offline) R.string.album_empty_offline_body else R.string.album_empty_body
+            ),
             style = EMPTY_BODY_STYLE,
             color = AlbumInk2,
             textAlign = TextAlign.Center,

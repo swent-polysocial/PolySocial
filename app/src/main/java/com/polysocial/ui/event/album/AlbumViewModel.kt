@@ -1,5 +1,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the album screen's states, written test-first, #426);
 // Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (an empty cached listing, from Lucas Pinto Ricardo's
+// #618 review); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.event.album
 
 import androidx.lifecycle.SavedStateHandle
@@ -25,6 +27,7 @@ import java.time.Clock
 import java.time.LocalDate
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -154,18 +157,21 @@ constructor(
   }
 
   /**
-   * [content], or [AlbumUiState.Failed] when no listing has come in time; after that, only a
-   * listing replaces it, so a late title can't bring back a loading screen without Retry.
+   * [content], or [AlbumUiState.Failed] when it has been loading for [LOAD_TIMEOUT_MILLIS]; after
+   * that, only a listing replaces it, so a late title can't bring back a loading screen without
+   * Retry. Loading again later (an empty cached listing once back online) starts a new wait.
    */
   private fun album(): Flow<AlbumUiState> = channelFlow {
     var timedOut = false
-    val timeout = launch {
+    fun startTimeout() = launch {
       delay(LOAD_TIMEOUT_MILLIS)
       timedOut = true
       send(AlbumUiState.Failed)
     }
+    var timeout: Job = startTimeout()
     content().collect { state ->
       if (state !is AlbumUiState.Loading) timeout.cancel()
+      else if (!timeout.isActive && !timedOut) timeout = startTimeout()
       if (state !is AlbumUiState.Loading || !timedOut) send(state)
     }
   }
@@ -278,16 +284,22 @@ constructor(
         null -> AlbumUiState.Loading(snapshot.header?.title)
         AlbumPhotos.Error -> AlbumUiState.Failed
         is AlbumPhotos.Photos ->
-            AlbumUiState.Loaded(
-                title = snapshot.header?.title,
-                date = snapshot.header?.date,
-                wereThere = snapshot.wereThere,
-                tiles =
-                    snapshot.ready.map {
-                      AlbumTile(it, thumbnails[keyOf(it)] ?: AlbumThumbnail.Loading)
-                    },
-                offline = album.fromCache && !snapshot.online,
-            )
+            // A first visit can get an empty listing from an empty cache before the server's:
+            // online, keep waiting for it; offline, the screen says nothing is saved here (#618
+            // review).
+            if (album.fromCache && snapshot.online && snapshot.ready.isEmpty())
+                AlbumUiState.Loading(snapshot.header?.title)
+            else
+                AlbumUiState.Loaded(
+                    title = snapshot.header?.title,
+                    date = snapshot.header?.date,
+                    wereThere = snapshot.wereThere,
+                    tiles =
+                        snapshot.ready.map {
+                          AlbumTile(it, thumbnails[keyOf(it)] ?: AlbumThumbnail.Loading)
+                        },
+                    offline = album.fromCache && !snapshot.online,
+                )
       }
 
   private fun keyOf(photo: Photo) = photo.id to photo.uploadId

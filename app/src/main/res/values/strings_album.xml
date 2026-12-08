@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Contributors: Claude (Opus 5.5, Anthropic) (the event album's screen, from Figma section 26, #426); Konstantinos Perdikeas (directed, reviewed and owns it). -->
+<!-- Contributors: Claude (Opus 5.5, Anthropic) (the event album's screen, from Figma section 26, #426; frame 23, from the #618 review); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 <resources>
     <string name="album_title">Event album</string>
     <string name="album_loading">Loading photos…</string>
@@ -14,6 +14,8 @@
     <string name="album_were_there">You were there</string>
     <string name="album_empty_title">No photos yet</string>
     <string name="album_empty_body">Photos from the event will show here. Everyone who was there will see them.</string>
+    <string name="album_empty_offline_title">No photos saved on this device</string>
+    <string name="album_empty_offline_body">This event’s photos show here once you’re back online.</string>
     <string name="album_offline">You’re offline. Showing the photos saved on this phone.</string>
     <string name="album_not_saved">Not saved on\nthis device</string>
     <string name="album_photo">Photo %1$d of %2$d</string>
