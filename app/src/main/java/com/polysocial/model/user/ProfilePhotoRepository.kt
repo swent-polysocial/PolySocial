@@ -101,8 +101,9 @@ interface ProfilePhotoRepository {
    * The photo of the student [uid] whose profile says it changed at [updatedAt]: from the device's
    * cache when it holds that version, otherwise read through the Storage rules (never through a
    * download URL) and cached, replacing the student's older version. The cache is cleared with the
-   * session (#198). Show the initials for a null [PublicProfile.photoUpdatedAt] without calling
-   * this.
+   * session (#198), and bounded: it keeps the photos of the 100 students shown most recently and
+   * deletes the least recently shown first (decided by the Sprint 9 PO on 2026-12-08, #453). Show
+   * the initials for a null [PublicProfile.photoUpdatedAt] without calling this.
    */
   suspend fun readPhoto(uid: String, updatedAt: Instant): ProfilePhotoResult
 }
