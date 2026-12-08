@@ -10,6 +10,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -38,6 +39,23 @@ class AndroidCameraPhotoFileTest {
     assertFalse(photo.exists())
     camera.delete()
     assertFalse(photo.exists())
+  }
+
+  @Test
+  fun delete_saysWhetherAPhotoIsLeft() {
+    assertTrue("nothing to delete", camera.delete())
+    photo.parentFile!!.mkdirs()
+    photo.writeBytes(byteArrayOf(1))
+    assertTrue(camera.delete())
+    assertFalse(photo.exists())
+
+    // A folder with a file in it, in the photo's place: File.delete can't remove it.
+    File(photo, "left").apply {
+      parentFile!!.mkdirs()
+      writeBytes(byteArrayOf(2))
+    }
+    assertFalse(camera.delete())
+    assertTrue(photo.exists())
   }
 
   @Test

@@ -22,7 +22,8 @@ class FakeCameraPhotoFile(var uri: Uri? = Uri.parse("content://com.polysocial.ca
     return uri
   }
 
-  override fun delete() {
+  override fun delete(): Boolean {
     deletes++
+    return true
   }
 }
