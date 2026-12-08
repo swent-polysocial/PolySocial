@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (GPT-6.2 Sol, high; verified the fake clock and stored fields, #629).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared Kotlin test fixtures, #502).
 // Contributors: Claude Opus 5.5 (wrote these tests, #357); Konstantinos Perdikeas (directed,
 // reviewed and owns them).
@@ -40,9 +41,18 @@ class FakeFriendRepositoryTest {
   fun sendRequest_storesAPendingRequestFromTheSender() = runTest {
     assertEquals(SendFriendRequestResult.Sent, repository.sendRequest("bob"))
 
-    val expected = pending(requestedBy = "alice")
+    val expected =
+        Friendship(
+            id = "alice~bob",
+            uids = listOf("alice", "bob"),
+            requestedBy = "alice",
+            status = FriendshipStatus.PENDING,
+            createdAt = now,
+            acceptedAt = null,
+        )
     assertEquals(expected, repository.friendship("alice~bob"))
     assertEquals(FriendshipsResult.Success(listOf(expected), false), myFriendships())
+    assertEquals(now.plusMillis(1), repository.now)
   }
 
   @Test
@@ -80,6 +90,7 @@ class FakeFriendRepositoryTest {
     assertEquals(SendFriendRequestResult.UnexpectedError, repository.sendRequest(""))
 
     assertEquals(FriendshipsResult.Success(emptyList(), false), myFriendships())
+    assertEquals(now, repository.now)
   }
 
   @Test
@@ -469,6 +480,7 @@ class FakeFriendRepositoryTest {
       repository.seedAcceptedFriendship("alice", "b~ob")
     }
     assertNull(repository.friendship("alice~alice"))
+    assertEquals(now, repository.now)
   }
 
   /** Runs [first] and [second] on two threads, started at the same moment, and returns both. */
