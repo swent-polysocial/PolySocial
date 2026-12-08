@@ -9,6 +9,7 @@ import com.polysocial.model.photo.Photo
 import com.polysocial.model.photo.PhotoStatus
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
@@ -44,10 +45,18 @@ class AlbumAddingTest {
   ) = addPhotosOf(canAdd, uid, start, window, photos, local, now, utc)
 
   @Test
-  fun onlyThoseWhoCanAdd_andOnlyFrom30MinutesBeforeTheStart_seeTheBar() {
+  fun onlyThoseWhoCanAdd_seeTheBar_whichOpens30MinutesBeforeTheStart() {
     assertEquals(AddPhotos.Hidden, adding(canAdd = false))
     assertEquals(AddPhotos.Hidden, adding(uid = null))
-    assertEquals(AddPhotos.Hidden, adding(now = Instant.parse("2026-12-04T18:29:59Z")))
+    // Before it opens, those who can add see when it opens (Figma frame 25).
+    assertEquals(
+        AddPhotos.NotYet(LocalDateTime.of(2026, 12, 4, 18, 30)),
+        adding(now = Instant.parse("2026-12-04T18:29:59Z")),
+    )
+    assertEquals(
+        AddPhotos.Hidden,
+        adding(now = Instant.parse("2026-12-04T18:29:59Z"), canAdd = false),
+    )
     assertEquals(
         AddPhotos.Open(10, lastDay, 0),
         adding(now = Instant.parse("2026-12-04T18:30:00Z")),

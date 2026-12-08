@@ -42,6 +42,7 @@ import com.polysocial.ui.theme.Bg
 import com.polysocial.ui.theme.Disabled
 import com.polysocial.ui.theme.Ink
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
 /** Test tags of the album's adding parts (#388). */
@@ -56,8 +57,9 @@ object AlbumAddTags {
 }
 
 /**
- * Frames 02, 04, 07 to 09 and 21: the white bar at the bottom, with "Add photos" (greyed while
- * photos are sent, or at the limit) and a note; once adding closed, the note alone.
+ * Frames 02, 04, 07 to 09, 21 and 25: the white bar at the bottom, with "Add photos" (greyed while
+ * photos are sent, or at the limit) and a note; before adding opens or once it closed, the note
+ * alone.
  */
 @Composable
 internal fun AddPhotosBar(adding: AddPhotos, onAdd: () -> Unit) {
@@ -97,6 +99,12 @@ internal fun AddPhotosBar(adding: AddPhotos, onAdd: () -> Unit) {
 private fun noteOf(adding: AddPhotos): String =
     when (adding) {
       AddPhotos.Hidden -> ""
+      is AddPhotos.NotYet ->
+          stringResource(
+              R.string.album_add_not_yet,
+              DAY_FORMAT.format(adding.opensAt),
+              TIME_FORMAT.format(adding.opensAt),
+          )
       is AddPhotos.Closed ->
           stringResource(R.string.album_add_closed, day(adding.closedOn), day(adding.deletedOn))
       is AddPhotos.Open ->
@@ -230,6 +238,9 @@ internal fun AlbumNoticeBar(
       modifier = modifier.padding(horizontal = 20.dp, vertical = 12.dp),
   )
 }
+
+/** Figma's "18:30". */
+private val TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm")
 
 private val UPLOAD_TILE_SHAPE = RoundedCornerShape(8.dp)
 private val BAR_LINE = Color(0xFFE6E5E0)
