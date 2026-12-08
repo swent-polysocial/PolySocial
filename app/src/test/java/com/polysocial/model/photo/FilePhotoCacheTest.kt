@@ -1,4 +1,5 @@
-// Contributors: Claude (Opus 5.5, Anthropic) (the photo cache's tests, #424);
+// Contributors: Claude (Opus 5.5, Anthropic) (the photo cache's tests, #424; a listing during a
+// write, #618 review);
 // Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.photo
 
@@ -7,6 +8,7 @@ import java.io.IOException
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -118,6 +120,30 @@ class FilePhotoCacheTest {
     assertFalse(failing.store(photo(), PhotoFile.FULL, byteArrayOf(1, 2, 3), failing.session))
     assertNull(failing.read(photo(), PhotoFile.FULL))
     assertEquals(emptyList<String>(), root.listFiles()!!.single().list()!!.toList())
+  }
+
+  @Test
+  fun aListingDuringAWrite_keepsThePhotoItStillLists() = runTest {
+    // A live listing prunes the cache while a thumbnail of a photo it still lists is half stored
+    // (#618 review). Without a shared lock, it deletes the temporary file before its rename.
+    val pruned = CountDownLatch(1)
+    lateinit var racing: FilePhotoCache
+    val listing =
+        thread(start = false) {
+          runBlocking { racing.keepOnly("e1", listOf(photo()), now) }
+          pruned.countDown()
+        }
+    racing =
+        FilePhotoCache(root) { file, bytes ->
+          file.writeBytes(bytes)
+          listing.start()
+          // Gives the prune a second to run now; with the shared lock it waits for this store.
+          pruned.await(1, TimeUnit.SECONDS)
+        }
+
+    assertTrue(racing.store(photo(), PhotoFile.THUMBNAIL, byteArrayOf(7), racing.session))
+    listing.join()
+    assertArrayEquals(byteArrayOf(7), racing.read(photo(), PhotoFile.THUMBNAIL))
   }
 
   @Test

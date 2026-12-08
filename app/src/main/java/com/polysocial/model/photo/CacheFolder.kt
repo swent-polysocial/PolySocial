@@ -1,5 +1,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the album's photo cache, #424, from #421's design);
 // Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (listing while no store runs, from Lucas Pinto
+// Ricardo's #618 review); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.photo
 
 import java.io.File
@@ -13,8 +15,9 @@ import kotlinx.coroutines.withContext
  * shared by the album's photos ([FilePhotoCache], #424) and the profile photos (#453). Files are
  * written whole (to a temporary file first, so a file is never read half-written, and a failed
  * write deletes it), read back, and all deleted by [clear] with the session's Firestore cache.
- * [store] and [clear] take turns, so a store of an old session can't recreate the folder after
- * [clear] deleted it. Android may also delete the cache folder when storage runs low.
+ * [store], [clear] and [whileNoStore] take turns, so a store of an old session can't recreate the
+ * folder after [clear] deleted it, and a listing can't delete a file being stored. Android may also
+ * delete the cache folder when storage runs low.
  *
  * @param writeFile writes a temporary file; a test makes it fail halfway.
  */
@@ -22,7 +25,7 @@ internal class CacheFolder(
     val root: File,
     private val writeFile: (File, ByteArray) -> Unit = File::writeBytes,
 ) {
-  /** Guards [current] and orders [store] and [clear]. */
+  /** Guards [current] and orders [store], [clear] and [whileNoStore]. */
   private val lock = Any()
   private var current = 0L
 
@@ -81,6 +84,12 @@ internal class CacheFolder(
       temporary?.takeIf { it.exists() }?.delete()
     }
   }
+
+  /**
+   * Runs [action], which lists or deletes files, while no [store] or [clear] runs: a store's
+   * temporary file is then never seen, so it can't be taken for a stale file (#618 review).
+   */
+  fun <T> whileNoStore(action: () -> T): T = synchronized(lock, action)
 
   /** Deletes every file and starts a new [session]. Throws an [IOException] when it can't. */
   suspend fun clear() =
