@@ -1,6 +1,7 @@
 <!-- Contributors: OpenAI Codex (GPT-6.2 Sol, high; M3 design and milestone links, #545). -->
 <!-- Contributors: OpenAI Codex (GPT-6.2 Sol, high; #447 under Lucas Pinto Ricardo’s supervision and approval). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (JDK 21 in the prerequisites, #456 review). -->
+<!-- Contributors: Claude (Opus 5.5, Anthropic) (the album's Features row, #388); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the attendee recount and the capacity deploy order, #405; the functions' deploy noted, #373). -->
 <!-- Contributors: OpenAI Codex (group membership account-deletion cleanup and deploy order, #241). -->
 <!-- Contributors: OpenAI Codex (manual association verification guide and PR #245 review revisions, #135). -->
@@ -70,7 +71,7 @@ The barrier to campus life is social rather than informational: PolySocial answe
 | Association accounts: sign up with any email, set up the association, verified by hand by a PolySocial admin; verified associations manage their own events | Done |
 | Account deletion from Profile → Privacy & data | Done |
 | Unread chats on the Chats tab | In progress |
-| Shared event album, unlocked by check-in (photo storage built, no screen yet) | In progress |
+| Shared event album, unlocked by check-in: browse, open full screen, add up to 10 photos | Done |
 | Association members and roles | Planned |
 | Report and block, in-app notifications | Planned |
 
