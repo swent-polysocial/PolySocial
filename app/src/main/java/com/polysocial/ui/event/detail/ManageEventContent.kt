@@ -2,9 +2,10 @@
 // frame, #131).
 // Contributors: Claude (Opus 5.5, Anthropic) (the organizer's way to the Entrance QR, #468);
 // Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (the album row now opens the album, #426);
+// Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.event.detail
 
-import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,7 +27,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -54,6 +54,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.polysocial.R
+import com.polysocial.ui.event.album.AlbumEntry
+import com.polysocial.ui.event.album.AlbumEntryRow
 import com.polysocial.ui.theme.Bg
 import com.polysocial.ui.theme.Border
 import com.polysocial.ui.theme.Info
@@ -95,9 +97,10 @@ object ManageEventTags {
  * instead of the students' detail: Edit, the counts, the Entrance QR, the album and Cancel event.
  *
  * Only "Going" is built: it shows [EventDetailUiState.Loaded.going], and tapping it when it
- * couldn't be read calls [onRetryGoing]. "Show full screen" opens the Entrance QR (#468). The other
- * counts, Download PDF and the album aren't built yet, so they show "—" or a "not available yet"
- * Snackbar, which [onUnavailable] shows.
+ * couldn't be read calls [onRetryGoing]. "Show full screen" opens the Entrance QR (#468), and the
+ * album's row ([album], frame 18 of section 26) opens the album (#426). The other counts and
+ * Download PDF aren't built yet, so they show "—" or a "not available yet" Snackbar, which
+ * [onUnavailable] shows.
  */
 @Composable
 internal fun ManageEventContent(
@@ -107,6 +110,7 @@ internal fun ManageEventContent(
     organizer: EventOrganizerActions,
     onRetryGoing: () -> Unit,
     onUnavailable: () -> Unit,
+    album: EventAlbumEntry = EventAlbumEntry(),
 ) {
   Column(Modifier.fillMaxSize().background(Surface).testTag(ManageEventTags.SCREEN)) {
     ManageHeader(onBack, organizer.onEdit)
@@ -136,7 +140,12 @@ internal fun ManageEventContent(
               tag = ManageEventTags.DOWNLOAD_PDF,
           )
         }
-        AlbumRow(onUnavailable)
+        // The row stays while its count is read, which only changes its title.
+        AlbumEntryRow(
+            album.entry ?: AlbumEntry.Open(photoCount = null, wereThere = false),
+            album.onOpen,
+            tag = ManageEventTags.ALBUM,
+        )
       }
       SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter))
     }
@@ -406,42 +415,6 @@ private fun RowScope.QrButton(
         textAlign = TextAlign.Center,
     )
   }
-}
-
-/** The album row, with its icon and a chevron. */
-@Composable
-private fun AlbumRow(onClick: () -> Unit) {
-  Row(
-      Modifier.fillMaxWidth()
-          .heightIn(min = 62.dp)
-          .clip(RoundedCornerShape(18.dp))
-          .background(Bg)
-          .clickable(role = Role.Button, onClick = onClick)
-          .padding(horizontal = 16.dp, vertical = 12.dp)
-          .testTag(ManageEventTags.ALBUM),
-      verticalAlignment = Alignment.CenterVertically,
-  ) {
-    RowIcon(R.drawable.ic_album, 22)
-    Spacer(Modifier.width(12.dp))
-    Text(
-        stringResource(R.string.manage_event_album),
-        style = ROW_TITLE_STYLE,
-        color = Ink,
-        modifier = Modifier.weight(1f),
-    )
-    RowIcon(R.drawable.ic_chevron_right, 18)
-  }
-}
-
-/** A decorative icon in its own colors, [size] dp wide. */
-@Composable
-private fun RowIcon(@DrawableRes icon: Int, size: Int) {
-  Icon(
-      painterResource(icon),
-      contentDescription = null,
-      tint = Color.Unspecified,
-      modifier = Modifier.size(size.dp),
-  )
 }
 
 @Composable

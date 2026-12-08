@@ -4,6 +4,8 @@
 // Contributors: Claude Opus 5.5 (passed the new reminder scheduler fake, second PR of #123).
 // Contributors: Claude (Opus 5.5, Anthropic) (the organizer's way to the Entrance QR, #468);
 // Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (the album row opens the album, #426); Konstantinos
+// Perdikeas (directed, reviewed and owns them).
 package com.polysocial.ui.event.detail
 
 import android.content.Context
@@ -206,7 +208,7 @@ class ManageEventScreenTest {
   }
 
   @Test
-  fun theCountsNotBuiltYet_thePdfAndTheAlbum_sayTheyArentAvailable() {
+  fun theCountsNotBuiltYet_andThePdf_sayTheyArentAvailable() {
     show(managed())
     val notAvailable = string(R.string.manage_event_not_available)
 
@@ -215,7 +217,6 @@ class ManageEventScreenTest {
             ManageEventTags.GROUPS_FORMED,
             ManageEventTags.CHECKED_IN,
             ManageEventTags.DOWNLOAD_PDF,
-            ManageEventTags.ALBUM,
         )
         .forEach { tag ->
           composeTestRule.onNodeWithTag(tag).performClick()
@@ -279,7 +280,7 @@ class ManageEventScreenTest {
         ManageEventTags.SHOW_FULL_SCREEN,
     )
     assertTextInside(string(R.string.manage_event_download_pdf), ManageEventTags.DOWNLOAD_PDF)
-    assertTextInside(string(R.string.manage_event_album), ManageEventTags.ALBUM)
+    assertTextInside(string(R.string.album_title), ManageEventTags.ALBUM)
     assertTextInside(string(R.string.event_detail_edit), ManageEventTags.EDIT)
   }
 
