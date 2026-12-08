@@ -2,6 +2,8 @@
 // from #421's design); Konstantinos Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (the shared offline check, #527); Konstantinos
 // Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (upload reports its pending photo, #388); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.photo
 
 import com.google.firebase.FirebaseException
@@ -158,6 +160,7 @@ class FirestorePhotoRepository(
   override suspend fun upload(
       eventId: String,
       photo: PreparedPhoto,
+      onCreated: (Photo) -> Unit,
       onProgress: (Float) -> Unit,
   ): UploadPhotoResult {
     if (!isReadableEventId(eventId)) return UploadPhotoResult.NotAllowed
@@ -179,6 +182,7 @@ class FirestorePhotoRepository(
                   ?: return@uploading UploadPhotoResult.NotAllowed
           if (uploadIdOf(stored.data) != uploadId) return@repeat
         }
+        onCreated(Photo(eventId, id, uid, uploadId, PhotoStatus.UPLOADING, null, expiresAt))
         return@uploading finish(eventId, uid, id, uploadId, photo, onProgress)
       }
       // Every attempt lost its slot to another phone: something else is wrong.
