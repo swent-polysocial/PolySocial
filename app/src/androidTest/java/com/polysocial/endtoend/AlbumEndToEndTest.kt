@@ -251,15 +251,20 @@ class AlbumEndToEndTest {
     node(CheckInTags.BACK).performClick()
 
     // Checked in: the same row now counts the album's photos and opens it.
+    // It opens at once, then counts once the album is listed.
     compose.awaitNode(hasText(string(R.string.album_entry_were_there)), TIMEOUT_MS)
-    node(AlbumEntryTags.TITLE)
-        .assertTextEquals(
-            compose.activity.resources.getQuantityString(
-                R.plurals.album_entry_count,
-                PHOTO_IDS.size,
-                PHOTO_IDS.size,
-            )
+    val count =
+        compose.activity.resources.getQuantityString(
+            R.plurals.album_entry_count,
+            PHOTO_IDS.size,
+            PHOTO_IDS.size,
         )
+    compose.waitUntil("the row counts the photos", TIMEOUT_MS) {
+      compose
+          .onAllNodes(hasTestTag(AlbumEntryTags.TITLE) and hasText(count), useUnmergedTree = true)
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
     openAlbumAndSeeEveryPhoto()
     node(AlbumTags.OFFLINE_BANNER).assertDoesNotExist()
     node(AlbumTags.BACK).performClick()

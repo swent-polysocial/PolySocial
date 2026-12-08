@@ -32,6 +32,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -459,15 +460,23 @@ class AppShellDefaultScreensTest {
 
     // Checked in: the row counts the photos and opens the album, without the bottom bar.
     composeTestRule.runOnIdle { fakeCheckIns.seedCheckIn(eventId, student, FORM_NOW) }
+    // It opens at once, then counts once the album is listed (#628 review).
     composeTestRule.waitUntil(10_000) {
       composeTestRule
           .onAllNodesWithText(resources.getString(R.string.album_entry_were_there))
           .fetchSemanticsNodes()
           .isNotEmpty()
     }
-    composeTestRule
-        .onNodeWithTag(AlbumEntryTags.TITLE, useUnmergedTree = true)
-        .assertTextEquals(resources.getQuantityString(R.plurals.album_entry_count, 1, 1))
+    composeTestRule.waitUntil(10_000) {
+      composeTestRule
+          .onAllNodes(
+              hasTestTag(AlbumEntryTags.TITLE) and
+                  hasText(resources.getQuantityString(R.plurals.album_entry_count, 1, 1)),
+              useUnmergedTree = true,
+          )
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
     node(AlbumEntryTags.ROW).performScrollTo().performClick()
     composeTestRule.waitUntilAtLeastOneExists(hasTestTag(AlbumTags.GRID), 10_000)
     node(AlbumTags.TITLE).assertTextEquals(completeForm().title)

@@ -1,12 +1,15 @@
-// Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, test-first, #426); Konstantinos
-// Perdikeas (directed, reviewed and owns them).
+// Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, test-first, #426; the row before
+// the listing, from Lucas Pinto Ricardo's #628 review); Konstantinos Perdikeas (directed, reviewed
+// and owns them).
 package com.polysocial.ui.event.album
 
 import androidx.lifecycle.SavedStateHandle
 import com.polysocial.model.checkin.CheckInWindow
 import com.polysocial.model.checkin.FakeCheckInRepository
+import com.polysocial.model.photo.AlbumPhotos
 import com.polysocial.model.photo.FakePhotoRepository
 import com.polysocial.model.photo.Photo
+import com.polysocial.model.photo.PhotoRepository
 import com.polysocial.model.photo.PhotoStatus
 import com.polysocial.ui.event.detail.EventDetailViewModel
 import com.polysocial.utils.MainDispatcherRule
@@ -15,6 +18,8 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -50,11 +55,11 @@ class AlbumEntryViewModelTest {
   private val viewer = MutableStateFlow<AlbumViewer?>(null)
   private var entry: AlbumEntry? = null
 
-  private fun TestScope.observe() {
+  private fun TestScope.observe(repository: PhotoRepository = photos) {
     val vm =
         AlbumEntryViewModel(
             SavedStateHandle(mapOf(EventDetailViewModel.EVENT_ID_ARG to EVENT)),
-            photos,
+            repository,
             checkIns,
             clock,
         )
@@ -156,6 +161,54 @@ class AlbumEntryViewModelTest {
         runCurrent()
 
         assertEquals(AlbumEntry.Open(photoCount = 0, wereThere = true), entry)
+      }
+
+  /** The album's listings as the test emits them, like a Firestore listener. */
+  private fun scripted(listings: MutableSharedFlow<AlbumPhotos>) =
+      object : PhotoRepository by photos {
+        override fun observePhotos(eventId: String): Flow<AlbumPhotos> = listings
+      }
+
+  @Test
+  fun checkingIn_opensTheRowAtOnce_beforeThePhotosAreListed() =
+      runTest(main.dispatcher) {
+        // The listing hasn't answered yet (#628 review): the row mustn't stay locked meanwhile,
+        // or a tap would open Check in again.
+        val listings = MutableSharedFlow<AlbumPhotos>()
+        advanceTimeBy(40 * 60_000L)
+        viewer.value = attendee
+        observe(scripted(listings))
+        assertEquals(AlbumEntry.Locked, entry)
+
+        checkIns.seedCheckIn(EVENT, STUDENT, clock.instant())
+        runCurrent()
+        assertEquals(AlbumEntry.Open(photoCount = null, wereThere = true), entry)
+
+        listings.emit(AlbumPhotos.Photos(listOf(photo("a_0")), fromCache = false))
+        runCurrent()
+        assertEquals(AlbumEntry.Open(photoCount = 1, wereThere = true), entry)
+      }
+
+  @Test
+  fun anEmptyCachedListing_hasNoCount_untilTheServerConfirmsIt() =
+      runTest(main.dispatcher) {
+        // An empty offline cache says nothing about the album: no "0 photos" (#628 review).
+        val listings = MutableSharedFlow<AlbumPhotos>()
+        viewer.value = AlbumViewer.Organizer
+        observe(scripted(listings))
+        assertEquals(AlbumEntry.Open(photoCount = null, wereThere = false), entry)
+
+        listings.emit(AlbumPhotos.Photos(emptyList(), fromCache = true))
+        runCurrent()
+        assertEquals(AlbumEntry.Open(photoCount = null, wereThere = false), entry)
+
+        listings.emit(AlbumPhotos.Photos(listOf(photo("a_0")), fromCache = true))
+        runCurrent()
+        assertEquals(AlbumEntry.Open(photoCount = 1, wereThere = false), entry)
+
+        listings.emit(AlbumPhotos.Photos(emptyList(), fromCache = false))
+        runCurrent()
+        assertEquals(AlbumEntry.Open(photoCount = 0, wereThere = false), entry)
       }
 
   @Test
