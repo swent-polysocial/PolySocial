@@ -99,6 +99,7 @@ class FakeFriendRepository(
    */
   fun seedAcceptedFriendship(uidA: String, uidB: String): Friendship =
       synchronized(lock) {
+        // Validate before serverTime() so an invalid pair consumes no timestamps.
         requireNotNull(friendshipId(uidA, uidB)) { "$uidA and $uidB can't be a pair" }
         testFriendship(
                 first = uidA,
