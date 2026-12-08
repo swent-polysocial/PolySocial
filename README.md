@@ -64,13 +64,12 @@ The barrier to campus life is social rather than informational: PolySocial answe
 | Create public or private events, with a map location picker, place search, a capacity and the sections it's open to | Done |
 | "I'm going" and **My events**, available offline, with a reminder 1 h before | Done |
 | **Find a group:** join or start a small group for an event, ranked by shared interests, friends, section and year | Done |
-| Group chat and one-to-one chats with friends; unsend a message, delete a one-to-one chat for me | Done |
+| Group chat and one-to-one chats with friends; unsend a message, delete a chat for me | Done |
 | Friends: add by QR code, by username or from a profile | Done |
 | Check-in at the venue (one-off GPS read or entrance QR code) | Done |
 | Association accounts: sign up with any email, set up the association, verified by hand by a PolySocial admin; verified associations manage their own events | Done |
 | Account deletion from Profile → Privacy & data | Done |
 | Unread chats on the Chats tab | In progress |
-| Delete a group chat for me | In progress |
 | Shared event album, unlocked by check-in (photo storage built, no screen yet) | In progress |
 | Association members and roles | Planned |
 | Report and block, in-app notifications | Planned |
