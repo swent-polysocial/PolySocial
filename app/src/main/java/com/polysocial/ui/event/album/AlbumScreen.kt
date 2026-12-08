@@ -1,5 +1,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the album screen from Figma section 26, #426);
 // Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (the decoding and tile colors shared with the
+// full-screen photo, #426); Konstantinos Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (an empty cached listing, from Lucas Pinto Ricardo's
 // #618 review); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.event.album
@@ -314,16 +316,7 @@ private fun ShownTile(
     index: Int,
     description: String,
 ) {
-  val decoded by
-      produceState<Decoded?>(null, thumbnail) {
-        value =
-            withContext(Dispatchers.Default) {
-              Decoded(
-                  BitmapFactory.decodeByteArray(thumbnail.bytes, 0, thumbnail.bytes.size)
-                      ?.asImageBitmap()
-              )
-            }
-      }
+  val decoded = decodedImage(thumbnail.bytes)
   val image = decoded?.image
   when {
     decoded == null -> LoadingTile(description)
@@ -339,8 +332,21 @@ private fun ShownTile(
   }
 }
 
-/** A decoded thumbnail, [image] null when its bytes aren't an image. */
-private class Decoded(val image: ImageBitmap?)
+/** A decoded JPEG, [image] null when its bytes aren't an image. */
+internal class Decoded(val image: ImageBitmap?)
+
+/** [bytes] decoded off the main thread: null while decoding (the thumbnail's or full photo's). */
+@Composable
+internal fun decodedImage(bytes: ByteArray): Decoded? {
+  val decoded by
+      produceState<Decoded?>(null, bytes) {
+        value =
+            withContext(Dispatchers.Default) {
+              Decoded(BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap())
+            }
+      }
+  return decoded
+}
 
 @Composable
 private fun LoadingTile(description: String) {
@@ -429,8 +435,8 @@ internal val AlbumInk2 = Color(0xFF5D5D68)
 internal val AlbumGreen = Color(0xFF2F9E6B)
 private val AlbumGreenSoft = Color(0xFFE5F4EC)
 
-/** The placeholder tiles' colors, in Figma's order. */
-private val PLACEHOLDER_COLORS =
+/** The placeholder tiles' colors, in Figma's order; a full-screen photo uses its tile's. */
+internal val PLACEHOLDER_COLORS =
     listOf(
         Color(0xFFEAF0FD),
         Color(0xFFFDEDED),
@@ -444,7 +450,7 @@ private val PLACEHOLDER_COLORS =
 /** Figma's "Fri 3 Oct". */
 private val DAY_FORMAT = DateTimeFormatter.ofPattern("EEE d MMM")
 
-private fun jakarta(weight: FontWeight, size: Int, lineHeight: Float? = null) =
+internal fun jakarta(weight: FontWeight, size: Int, lineHeight: Float? = null) =
     TextStyle(
             fontFamily = PlusJakartaSans,
             fontWeight = weight,
