@@ -71,6 +71,40 @@ class PhotoUploadsTest {
   }
 
   @Test
+  fun aSecondPick_waitsForTheFirst_soSlotsAreTakenInOrder() = runTest {
+    val uploads = uploads()
+    repository.uploadGate = CompletableDeferred()
+
+    uploads.add("e1", listOf(first))
+    uploads.add("e1", listOf(second))
+    runCurrent()
+
+    assertEquals(2, uploads.uploads.value.size)
+    assertEquals(listOf(first), preparer.prepared)
+    repository.uploadGate!!.complete(Unit)
+    runCurrent()
+    assertEquals(listOf(first, second), preparer.prepared)
+  }
+
+  @Test
+  fun finishingTheSamePhotoTwice_whileTheFirstRuns_startsOnlyOne() = runTest {
+    val uploads = uploads()
+    val left = Photo("e1", "u1_3", "u1", "up3", PhotoStatus.UPLOADING, null, Instant.MAX)
+    repository.seedPhoto(left)
+    repository.uploadGate = CompletableDeferred()
+
+    uploads.finish(left, first)
+    runCurrent()
+    uploads.finish(left, second)
+    runCurrent()
+
+    assertEquals(1, uploads.uploads.value.size)
+    repository.uploadGate!!.complete(Unit)
+    runCurrent()
+    assertEquals(listOf(first), preparer.prepared)
+  }
+
+  @Test
   fun aLostConnection_keepsThePhotoWithItsDocument_andRetryFinishesThatSlot() = runTest {
     val uploads = uploads()
     repository.failAfterDocument = true
