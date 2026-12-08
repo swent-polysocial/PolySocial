@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Contributors: Claude (Opus 5.5, Anthropic) (the event album's screen and the row that opens it, from Figma section 26, #426; frame 23, from the #618 review); Konstantinos Perdikeas (directed, reviewed and owns it). -->
+<!-- Contributors: Claude (Opus 5.5, Anthropic) (the event album's screen and the row that opens it, from Figma section 26, #426; frame 23, from the #618 review; the full-screen photo, #426 part 3); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 <resources>
     <string name="album_title">Event album</string>
     <plurals name="album_entry_count">
@@ -28,4 +28,17 @@
     <string name="album_photo">Photo %1$d of %2$d</string>
     <string name="album_error_title">Couldn’t load the album</string>
     <string name="album_error_body">Something went wrong. Check your connection and try again.</string>
+    <!-- The full-screen photo (#426, Figma section 26, frames 13 to 17 and 20). -->
+    <string name="album_photo_close">Close</string>
+    <string name="album_photo_you">You</string>
+    <string name="album_photo_delete">Delete photo</string>
+    <string name="album_photo_position">%1$d of %2$d</string>
+    <string name="album_photo_not_saved">This photo isn’t saved on this phone.\nIt loads once you’re back online.</string>
+    <string name="album_photo_delete_title">Delete this photo?</string>
+    <string name="album_photo_delete_body">It’s removed from the album for everyone who was there. This can’t be undone.</string>
+    <string name="album_photo_delete_confirm">Delete</string>
+    <string name="album_photo_delete_cancel">Cancel</string>
+    <string name="album_photo_delete_offline">You’re offline. Nothing changed.</string>
+    <string name="album_photo_delete_failed">Couldn’t delete the photo.</string>
+    <string name="album_photo_try_again">Try again</string>
 </resources>
