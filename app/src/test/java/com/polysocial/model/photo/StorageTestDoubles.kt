@@ -1,4 +1,5 @@
-// Contributors: Claude
+// Contributors: Claude (Opus 5.5, Anthropic) (the album repository's unit tests, #424);
+// Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.photo
 
 import com.google.android.gms.tasks.OnCompleteListener
