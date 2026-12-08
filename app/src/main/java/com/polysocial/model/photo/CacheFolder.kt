@@ -47,12 +47,23 @@ internal class CacheFolder(
       }
 
   /**
-   * Writes [bytes] to [file], a file in one of [root]'s folders, read in [session]; false when it
-   * couldn't be written or [clear] ran since [session] began.
+   * Writes [bytes] to [file], a file in one of [root]'s folders, read in [session], then runs
+   * [afterWrite] still in turn with the other stores and [clear], so it can delete other files
+   * without losing one a store is writing; false when it couldn't be written or [clear] ran since
+   * [session] began, and then [afterWrite] doesn't run.
    */
-  suspend fun store(file: File, bytes: ByteArray, session: Long): Boolean =
+  suspend fun store(
+      file: File,
+      bytes: ByteArray,
+      session: Long,
+      afterWrite: () -> Unit = {},
+  ): Boolean =
       withContext(Dispatchers.IO) {
-        synchronized(lock) { session == current && write(file, bytes) }
+        synchronized(lock) {
+          val written = session == current && write(file, bytes)
+          if (written) afterWrite()
+          written
+        }
       }
 
   private fun write(file: File, bytes: ByteArray): Boolean {
