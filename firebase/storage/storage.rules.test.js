@@ -439,6 +439,23 @@ test("a profile recreated as an unverified association can't upload, though its 
   await assertFails(upload(storageAs("u1"), photoPath("u1")));
 });
 
+// Known gap (#453 review), written down in the README and CONTEXT.md instead of widening a rule:
+// a photo uploaded before the profile became an association's stays, readable by any student,
+// and neither its owner (no longer a student) nor deleteAccount (which refuses associations) can
+// remove it, so whoever deletes the association by hand deletes it too.
+test("known gap: a student turned association can't replace or delete its old photo", async () => {
+  await seedPublicProfile("u1");
+  await assertSucceeds(upload(storageAs("u1"), photoPath("u1")));
+  // Allowed while u1 has no username; the public profile stays.
+  await deleteFirestore("users/u1");
+  await seedFirestore({
+    "users/u1": { uid: "u1", accountType: "association", isAssociationVerified: false },
+  });
+  await assertFails(upload(storageAs("u1"), photoPath("u1"), 20 * KB));
+  await assertFails(storageAs("u1").ref(photoPath("u1")).delete());
+  await assertSucceeds(read(storageAs("u2"), photoPath("u1")));
+});
+
 test("a profile photo upload stops at the deletion marker, public profile or not", async () => {
   await seedPublicProfile("u1");
   await seedFirestore({ "deletedAccounts/u1": {} });
