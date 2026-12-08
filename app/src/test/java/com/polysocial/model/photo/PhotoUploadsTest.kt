@@ -1,0 +1,231 @@
+// Contributors: Claude (Opus 5.5, Anthropic) (the tests of the queue of photos being added, #388);
+// Konstantinos Perdikeas (directed, reviewed and owns it).
+package com.polysocial.model.photo
+
+import android.net.Uri
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.polysocial.model.auth.AuthUser
+import com.polysocial.model.auth.FakeAuthRepository
+import java.time.Instant
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class PhotoUploadsTest {
+  private val repository = FakePhotoRepository(currentUid = "u1")
+  private val preparer = FakePhotoPreparer()
+  private val auth = FakeAuthRepository(AuthUser("u1", "u1@epfl.ch", isEmailVerified = true))
+  private val first: Uri = Uri.parse("content://media/1")
+  private val second: Uri = Uri.parse("content://media/2")
+
+  private fun TestScope.uploads() = PhotoUploads(repository, preparer, auth, backgroundScope)
+
+  /** The photos that couldn't be added, as [PhotoUploads.notAdded] reports them from now on. */
+  private fun TestScope.notAddedOf(uploads: PhotoUploads): List<PhotosNotAdded> {
+    val seen = mutableListOf<PhotosNotAdded>()
+    backgroundScope.launch { uploads.notAdded.toList(seen) }
+    runCurrent()
+    return seen
+  }
+
+  @Test
+  fun pickedPhotos_areUploadedInTheOrderPicked_intoTheFirstFreeSlots_thenForgotten() = runTest {
+    val uploads = uploads()
+
+    uploads.add("e1", listOf(first, second))
+    runCurrent()
+
+    assertEquals(listOf(first, second), preparer.prepared)
+    assertEquals(PhotoStatus.READY, repository.photoOf("e1", "u1_0")?.status)
+    assertEquals(PhotoStatus.READY, repository.photoOf("e1", "u1_1")?.status)
+    assertEquals(emptyList<LocalUpload>(), uploads.uploads.value)
+  }
+
+  @Test
+  fun everyPickedPhoto_showsAtOnce_andTheyUploadOneAtATime() = runTest {
+    val uploads = uploads()
+    repository.uploadGate = CompletableDeferred()
+
+    uploads.add("e1", listOf(first, second))
+    runCurrent()
+
+    val waiting = uploads.uploads.value
+    assertEquals(2, waiting.size)
+    assertTrue(waiting.all { it.eventId == "e1" && it.uploaderId == "u1" && !it.failed })
+    assertTrue(waiting.all { it.progress == 0f && it.pending == null })
+    // The second photo isn't even prepared while the first one uploads.
+    assertEquals(listOf(first), preparer.prepared)
+
+    repository.uploadGate!!.complete(Unit)
+    runCurrent()
+    assertEquals(emptyList<LocalUpload>(), uploads.uploads.value)
+  }
+
+  @Test
+  fun aLostConnection_keepsThePhotoWithItsDocument_andRetryFinishesThatSlot() = runTest {
+    val uploads = uploads()
+    repository.failAfterDocument = true
+
+    uploads.add("e1", listOf(first))
+    runCurrent()
+
+    val failed = uploads.uploads.value.single()
+    assertTrue(failed.failed)
+    assertEquals(repository.photoOf("e1", "u1_0"), failed.pending)
+
+    repository.failAfterDocument = false
+    uploads.retry(failed.id)
+    runCurrent()
+
+    assertEquals(PhotoStatus.READY, repository.photoOf("e1", "u1_0")?.status)
+    assertEquals(failed.pending?.uploadId, repository.photoOf("e1", "u1_0")?.uploadId)
+    assertNull(repository.photoOf("e1", "u1_1"))
+    assertEquals(emptyList<LocalUpload>(), uploads.uploads.value)
+    // Retry reused the picture kept on this phone: it wasn't prepared again.
+    assertEquals(listOf(first), preparer.prepared)
+  }
+
+  @Test
+  fun aFailureBeforeTheDocument_keepsThePhoto_andRetryAddsIt() = runTest {
+    val uploads = uploads()
+    repository.uploadFailure = UploadPhotoResult.NetworkError
+
+    uploads.add("e1", listOf(first))
+    runCurrent()
+    val failed = uploads.uploads.value.single()
+    assertTrue(failed.failed)
+    assertNull(failed.pending)
+
+    repository.uploadFailure = null
+    uploads.retry(failed.id)
+    runCurrent()
+
+    assertEquals(PhotoStatus.READY, repository.photoOf("e1", "u1_0")?.status)
+    assertEquals(emptyList<LocalUpload>(), uploads.uploads.value)
+  }
+
+  @Test
+  fun aRetryThatFailsAgain_staysFailed_andAnUnknownOrRunningUploadIsntRetried() = runTest {
+    val uploads = uploads()
+    repository.uploadFailure = UploadPhotoResult.UnexpectedError
+    uploads.add("e1", listOf(first))
+    runCurrent()
+    val failed = uploads.uploads.value.single()
+
+    uploads.retry(failed.id)
+    runCurrent()
+    assertTrue(uploads.uploads.value.single().failed)
+
+    repository.uploadFailure = null
+    uploads.retry(failed.id + 1)
+    runCurrent()
+    assertTrue(uploads.uploads.value.single().failed)
+    assertNull(repository.photoOf("e1", "u1_0"))
+  }
+
+  @Test
+  fun aPickedFileThatCantBePrepared_isDropped_andCounted() = runTest {
+    val uploads = uploads()
+    val notAdded = notAddedOf(uploads)
+    preparer.result = PreparePhotoResult.Unreadable
+
+    uploads.add("e1", listOf(first, second))
+    runCurrent()
+
+    assertEquals(emptyList<LocalUpload>(), uploads.uploads.value)
+    assertEquals(listOf(PhotosNotAdded("e1", 2)), notAdded)
+    assertNull(repository.photoOf("e1", "u1_0"))
+  }
+
+  @Test
+  fun photosTheRulesRefuse_areDropped_andCounted_butNotTheOnesAdded() = runTest {
+    val uploads = uploads()
+    val notAdded = notAddedOf(uploads)
+    repeat(MAX_PHOTOS_PER_STUDENT - 1) { slot ->
+      repository.seedPhoto(
+          Photo(
+              "e1",
+              photoId("u1", slot),
+              "u1",
+              "up$slot",
+              PhotoStatus.READY,
+              Instant.EPOCH,
+              Instant.MAX,
+          )
+      )
+    }
+
+    uploads.add("e1", listOf(first, second))
+    runCurrent()
+
+    assertEquals(PhotoStatus.READY, repository.photoOf("e1", "u1_9")?.status)
+    assertEquals(emptyList<LocalUpload>(), uploads.uploads.value)
+    assertEquals(listOf(PhotosNotAdded("e1", 1)), notAdded)
+  }
+
+  @Test
+  fun anExceptionWhilePreparing_keepsThePhotoForRetry_insteadOfCrashing() = runTest {
+    val throwing =
+        object : PhotoPreparer {
+          override suspend fun prepare(uri: Uri): PreparePhotoResult =
+              throw IllegalStateException("decoder")
+        }
+    val uploads = PhotoUploads(repository, throwing, auth, backgroundScope)
+
+    uploads.add("e1", listOf(first))
+    runCurrent()
+
+    assertTrue(uploads.uploads.value.single().failed)
+  }
+
+  @Test
+  fun finish_completesALeftUploadingPhoto_inItsOwnSlot_withThePhotoPickedAgain() = runTest {
+    val uploads = uploads()
+    val left = Photo("e1", "u1_3", "u1", "up3", PhotoStatus.UPLOADING, null, Instant.MAX)
+    repository.seedPhoto(left)
+
+    uploads.finish(left, second)
+    runCurrent()
+
+    assertEquals(listOf(second), preparer.prepared)
+    assertEquals(PhotoStatus.READY, repository.photoOf("e1", "u1_3")?.status)
+    assertNull(repository.photoOf("e1", "u1_0"))
+    assertEquals(emptyList<LocalUpload>(), uploads.uploads.value)
+  }
+
+  @Test
+  fun finish_withAFileThatCantBePrepared_changesNothing_andIsCounted() = runTest {
+    val uploads = uploads()
+    val notAdded = notAddedOf(uploads)
+    val left = Photo("e1", "u1_3", "u1", "up3", PhotoStatus.UPLOADING, null, Instant.MAX)
+    repository.seedPhoto(left)
+    preparer.result = PreparePhotoResult.TooLarge
+
+    uploads.finish(left, second)
+    runCurrent()
+
+    assertEquals(PhotoStatus.UPLOADING, repository.photoOf("e1", "u1_3")?.status)
+    assertEquals(listOf(PhotosNotAdded("e1", 1)), notAdded)
+  }
+
+  @Test
+  fun signedOut_nothingIsAdded() = runTest {
+    auth.user = null
+    val uploads = uploads()
+
+    uploads.add("e1", listOf(first))
+    runCurrent()
+
+    assertEquals(emptyList<LocalUpload>(), uploads.uploads.value)
+    assertEquals(emptyList<Uri>(), preparer.prepared)
+  }
+}
