@@ -83,17 +83,19 @@ constructor(
           .observeCheckIn(eventId, viewer.uid)
           // Only whether they checked in matters, not when.
           .distinctUntilChanged { old, new -> old::class == new::class }
-          .flatMapLatest { status ->
-            when (status) {
-              is CheckInStatus.CheckedIn -> open(wereThere = true)
-              CheckInStatus.NotCheckedIn ->
-                  checkInAvailability(viewer.window, clock).map {
-                    if (it == CheckInAvailability.OPEN) AlbumEntry.Locked else null
-                  }
-              // A check-in that can't be read hides the row: the album would refuse it too.
-              CheckInStatus.Error -> flowOf(null)
+          .flatMapLatest { status -> attendeeEntry(status, viewer.window) }
+
+  /** The row for a registered student whose check-in is [status], during [window]. */
+  private fun attendeeEntry(status: CheckInStatus, window: CheckInWindow): Flow<AlbumEntry?> =
+      when (status) {
+        is CheckInStatus.CheckedIn -> open(wereThere = true)
+        CheckInStatus.NotCheckedIn ->
+            checkInAvailability(window, clock).map {
+              if (it == CheckInAvailability.OPEN) AlbumEntry.Locked else null
             }
-          }
+        // A check-in that can't be read hides the row: the album would refuse it too.
+        CheckInStatus.Error -> flowOf(null)
+      }
 
   private fun open(wereThere: Boolean): Flow<AlbumEntry> =
       photos.observePhotos(eventId).map { album ->
