@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (removed the unused Events action tag, #381).
 // Contributors: OpenAI Codex (public bio test tag, #449).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; #450 under Lucas Pinto Ricardo's supervision and
 // approval).
@@ -101,7 +102,6 @@ object C {
     const val privacy_notice_chats = "privacy_notice_chats"
     const val privacy_notice_check_in = "privacy_notice_check_in"
 
-    const val app_bar_action_notifications = "app_bar_action_notifications"
     const val app_bar_action_search_chats = "app_bar_action_search_chats"
 
     const val nav_item_events = "nav_item_events"

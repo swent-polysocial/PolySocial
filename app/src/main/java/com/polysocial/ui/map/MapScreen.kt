@@ -101,7 +101,6 @@ object MapTags {
   const val TIME = "map_preview_time"
   const val CLOSE = "map_preview_close"
   const val DETAILS = "map_preview_details"
-  const val FIND_GROUP = "map_preview_find_group"
   const val CATEGORY = "map_preview_category"
   const val CATEGORY_ICON = "map_preview_category_icon"
   const val EMPTY_ICON = "map_empty_icon"
@@ -478,9 +477,9 @@ internal fun MapError(@StringRes message: Int, onRetry: () -> Unit, modifier: Mo
  * The selected event's card, as in the Figma frames "Map · event preview" (132:550) and "Map ·
  * event preview · association" (958:180): the icon tile, then a text column with the category and
  * day, the title and the time line (time, place and, for an association, its name); the
- * straight-line distance in a grey strip; then Details (#381). On an association's own map
- * ([ownEvents], Figma "Association · Map · event preview", #133), Details is the only button, and a
- * private event gets a "Private" chip in the strip.
+ * straight-line distance in a grey strip; then Details, the only button (#381). On an association's
+ * own map ([ownEvents], Figma "Association · Map · event preview", #133), a private event gets a
+ * "Private" chip in the strip.
  */
 @Composable
 private fun EventPreview(

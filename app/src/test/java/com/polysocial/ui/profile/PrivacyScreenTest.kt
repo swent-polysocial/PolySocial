@@ -78,7 +78,6 @@ import com.polysocial.model.user.UserProfile
 import com.polysocial.resources.C
 import com.polysocial.ui.navigation.AppShell
 import com.polysocial.ui.navigation.Tab
-import com.polysocial.ui.navigation.TabAction
 import com.polysocial.ui.theme.PolySocialTheme
 import com.polysocial.utils.FirebaseStartupRule
 import com.polysocial.utils.initializeSynchronousWorkManager
@@ -290,7 +289,7 @@ class PrivacyScreenTest {
     rule.onNodeWithTag(C.Tag.create_event_screen).assertIsDisplayed()
     rule.onNodeWithTag(C.Tag.bottom_nav).assertDoesNotExist()
     rule.runOnIdle { navController.popBackStack() }
-    rule.onNodeWithTag(TabAction.NOTIFICATIONS.tag).assertDoesNotExist()
+    rule.onNodeWithTag(C.Tag.app_bar_title).assertTextEquals(text(Tab.EVENTS.label))
     rule.onNodeWithTag(C.Tag.create_event_button).assertIsDisplayed()
   }
 

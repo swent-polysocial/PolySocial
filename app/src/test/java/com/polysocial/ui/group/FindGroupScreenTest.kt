@@ -241,7 +241,7 @@ class FindGroupScreenTest {
     rule.onNodeWithText(string(R.string.find_group_error_title)).assertIsDisplayed()
 
     groups.readFailure = null
-    rule.onNodeWithText("Try again").assertIsDisplayed().performClick()
+    rule.onNodeWithText(string(R.string.group_try_again)).assertIsDisplayed().performClick()
     settle()
 
     rule.onNodeWithTag(FindGroupTags.card(group.id)).assertIsDisplayed()

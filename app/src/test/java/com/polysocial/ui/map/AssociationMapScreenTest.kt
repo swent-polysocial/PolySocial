@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (assert absence of the group action by its visible label, #381).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high, wired saved state into map tests).
 // Contributors: Claude (Opus 5.5, Anthropic) wrote these tests of an association's own map, its
 // preview and empty state, #133.
@@ -123,7 +124,9 @@ class AssociationMapScreenTest {
     composeRule.onNodeWithTag(MapTags.marker(public.id)).performClick()
 
     composeRule.onNodeWithTag(MapTags.TITLE).assertTextEquals(public.title)
-    composeRule.onNodeWithTag(MapTags.FIND_GROUP).assertDoesNotExist()
+    composeRule
+        .onNodeWithText(context.getString(R.string.event_detail_find_group))
+        .assertDoesNotExist()
     composeRule.onNodeWithTag(MapTags.PRIVATE).assertDoesNotExist()
     composeRule.onNodeWithTag(MapTags.DETAILS).assertIsDisplayed().performClick()
     assertEquals(public.id, detailId)
@@ -140,7 +143,9 @@ class AssociationMapScreenTest {
         .onNodeWithTag(MapTags.PRIVATE)
         .assertIsDisplayed()
         .assertTextEquals(context.getString(R.string.map_private))
-    composeRule.onNodeWithTag(MapTags.FIND_GROUP).assertDoesNotExist()
+    composeRule
+        .onNodeWithText(context.getString(R.string.event_detail_find_group))
+        .assertDoesNotExist()
   }
 
   @Test

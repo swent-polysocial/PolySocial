@@ -149,8 +149,8 @@ class MapPreviewLayoutTest {
     composeTestRule.onNodeWithTag(MapTags.DISTANCE, useUnmergedTree = true).assertDoesNotExist()
   }
 
-  // On a narrow phone at 2x, the distance takes two lines; native graphics give text its real
-  // size, so a line cut off at the bottom shows as an overflow.
+  // At 2x on a narrow phone, native graphics give text its real size so the test can detect
+  // clipping.
   @Config(qualifiers = "w320dp-h800dp-xxhdpi", fontScale = 2.0f)
   @GraphicsMode(GraphicsMode.Mode.NATIVE)
   @Test
