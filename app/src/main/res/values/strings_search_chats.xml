@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Contributors: Gemini 4 Neon (high) (Search chats strings from Figma section 29, #646), under
+     Lucas Pinto Ricardo's supervision and approval. -->
+<resources>
+    <string name="search_chats_placeholder">Search chats</string>
+    <string name="search_chats_clear">Clear search</string>
+    <string name="search_chats_empty_title">Search your chats</string>
+    <string name="search_chats_empty_body">Find a chat by event, friend, member or latest message.</string>
+    <string name="search_chats_no_matches_title">No matching chats</string>
+    <string name="search_chats_no_matches_body">Try another event, name or message.</string>
+</resources>

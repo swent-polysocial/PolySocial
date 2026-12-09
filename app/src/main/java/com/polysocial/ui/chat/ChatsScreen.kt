@@ -4,6 +4,8 @@
 // message's placeholder, #436).
 // Contributors: Claude (Opus 5.5, Anthropic) (unread rows in bold, from #586's Figma section 28,
 // #458).
+// Contributors: Gemini 4 Neon (high) (shared chat row, note and empty composables with Search
+// chats, #646), under Lucas Pinto Ricardo's supervision and approval.
 package com.polysocial.ui.chat
 
 import androidx.compose.foundation.background
@@ -217,7 +219,7 @@ fun ChatsScreen(
  * text. With [onDeleteForMe], a long press opens the Delete for me menu (#442).
  */
 @Composable
-private fun ChatRowItem(row: ChatRow, onClick: () -> Unit, onDeleteForMe: (() -> Unit)?) {
+internal fun ChatRowItem(row: ChatRow, onClick: () -> Unit, onDeleteForMe: (() -> Unit)?) {
   DeleteForMeRow(onClick, onDeleteForMe) { rowModifier ->
     ChatRowContent(
         row,
@@ -263,7 +265,7 @@ private fun ChatRowContent(row: ChatRow, modifier: Modifier) {
 }
 
 /** A unique key per row: a pair ID has a `~`, which no event or group ID needs. */
-private fun rowKey(row: ChatListRow): String =
+internal fun rowKey(row: ChatListRow): String =
     when (row) {
       is ChatRow -> "group/${row.eventId}/${row.groupId}"
       is OneToOneChatRow -> "pair/${row.pairId}"
@@ -274,7 +276,7 @@ private fun rowKey(row: ChatListRow): String =
  * With [onDeleteForMe], a long press opens the Delete for me menu (#438).
  */
 @Composable
-private fun OneToOneRowItem(
+internal fun OneToOneRowItem(
     row: OneToOneChatRow,
     onClick: () -> Unit,
     onDeleteForMe: (() -> Unit)?,
@@ -373,7 +375,7 @@ private fun OneToOneRowContent(row: OneToOneChatRow, name: String?, modifier: Mo
 
 /** One kind of chats couldn't be read: the other is listed above nothing but this note (#432). */
 @Composable
-private fun PartlyFailedNote(onRetry: () -> Unit) {
+internal fun PartlyFailedNote(onRetry: () -> Unit) {
   Row(
       Modifier.fillMaxWidth()
           .padding(start = 20.dp, end = 8.dp, bottom = 8.dp)
@@ -536,7 +538,7 @@ private fun smallTextStyle() = secondaryTextStyle().copy(fontSize = 12.sp, lineH
 
 /** Figma's "Chats · empty": the chat icon in a grey circle, the title and the hint, centred. */
 @Composable
-private fun EmptyChats(modifier: Modifier) {
+internal fun EmptyChats(modifier: Modifier) {
   Column(
       modifier.fillMaxWidth().padding(horizontal = 40.dp).testTag(ChatsTags.EMPTY),
       verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
