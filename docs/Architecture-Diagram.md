@@ -1494,7 +1494,7 @@ How each failure behaves:
 | function `recent-login-required` | back to the password step |
 | function `association` | `NotAllowed` message with the privacy contact; account unchanged |
 | function `unavailable` / `internal` | error with Retry; retrying is safe (idempotent) |
-| marker written, check-ins or profile transaction failed (#425) | user still signed in, account not deleted yet: profile, Auth user and the check-ins left are kept, so it still reads the albums it was at; the marker already refuses new check-ins, registrations and photos; Retry starts again with the marker and finishes |
+| marker written, check-ins or profile transaction failed (#425) | user still signed in, account not deleted yet: profile, Auth user and the check-ins left are kept, so Storage still serves the album files it was checked in for; the marker already refuses new check-ins, registrations and photos, and every read or write the rules guard with `isDeletedAccount` (chats, group messages, album documents, friend requests, profile edits), so the app works only partly until Retry starts again with the marker and finishes |
 | profile deleted, registrations or Auth delete failed | user still signed in; Retry finishes steps 2 and 3 (step 1 is a no-op, and step 2 deletes only what is left); neither the profile nor a registration can be created again meanwhile (`deletedAccounts/{uid}`) |
 | both deleted, answer lost | next attempt sees an invalid user, treated as `Deleted`, then local cleanup |
 | cache clear fails after deletion | blocking Retry, as for logout; the account is already gone |
