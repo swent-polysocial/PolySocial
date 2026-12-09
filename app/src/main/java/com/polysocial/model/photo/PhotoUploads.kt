@@ -1,5 +1,6 @@
-// Contributors: Claude (Opus 5.5, Anthropic) (the queue of photos being added, #388); Konstantinos
-// Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (the queue of photos being added, #388; Retry after a
+// lost create answer, after Lucas's review); Konstantinos Perdikeas (directed, reviewed and owns
+// it).
 package com.polysocial.model.photo
 
 import android.net.Uri
@@ -29,6 +30,9 @@ import kotlinx.coroutines.sync.withLock
  *
  * @property id this phone's own ID for it, for [PhotoUploads.retry].
  * @property pending its document once written, so a Retry finishes that same photo; null before.
+ * @property uploadId the upload ID of its last attempt, from before its create: if the create was
+ *   applied but its answer lost, [pending] stays null and a Retry finds that document by this ID
+ *   ([PhotoRepository.upload]'s `resumeUploadId`) instead of taking another slot.
  * @property progress the share of its files sent, from 0 to 1.
  * @property failed whether it stopped, with its picture kept on this phone for a Retry.
  */
@@ -39,6 +43,7 @@ data class LocalUpload(
     val pending: Photo?,
     val progress: Float,
     val failed: Boolean,
+    val uploadId: String? = null,
 )
 
 /** [count] photos picked for the album of [eventId] that couldn't be added, for a notice. */
@@ -155,13 +160,16 @@ class PhotoUploads(
   /** Uploads [picture] for [upload]: a retry of its pending photo once it has one. */
   private suspend fun send(upload: LocalUpload, picture: PreparedPhoto): Boolean {
     val progress = { share: Float -> change(upload.id) { it.copy(progress = share) } }
-    val pending = current.value.find { it.id == upload.id }?.pending
+    val latest = current.value.find { it.id == upload.id }
+    val pending = latest?.pending
     val result =
         if (pending != null) photos.retryUpload(pending, picture, progress)
         else
             photos.upload(
                 upload.eventId,
                 picture,
+                resumeUploadId = latest?.uploadId,
+                onStart = { id -> change(upload.id) { it.copy(uploadId = id) } },
                 onCreated = { photo -> change(upload.id) { it.copy(pending = photo) } },
                 onProgress = progress,
             )
