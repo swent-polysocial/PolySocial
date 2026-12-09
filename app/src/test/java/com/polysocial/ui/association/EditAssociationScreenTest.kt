@@ -1,6 +1,8 @@
 // Contributors: Claude (testing agent: Edit details while saving, after recreation, for TalkBack
 // and at the largest font size, #127; field labels and errors for TalkBack, after a review, #127;
 // the failure banner's announcement and text style, after review).
+// Contributors: Claude (Opus 5.5, Anthropic) (the "Couldn't connect" wording, #652); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.association
 
 import android.app.Application
@@ -273,7 +275,7 @@ class EditAssociationScreenTest {
     assertEquals(
         listOf(
             "Couldn't save your details",
-            "You're offline. Your changes are kept, so try again once you're back online.",
+            "Couldn't connect. Your changes are kept, so try again.",
         ),
         node(EditAssociationTags.FAILURE)
             .fetchSemanticsNode()
@@ -281,7 +283,7 @@ class EditAssociationScreenTest {
             .map { it.text },
     )
     // The shared banner keeps this screen's Figma-exact rendering, like the rest of the screen.
-    for (text in listOf("Couldn't save your details", "You're offline.")) {
+    for (text in listOf("Couldn't save your details", "Couldn't connect.")) {
       val layouts = mutableListOf<TextLayoutResult>()
       compose
           .onNode(
@@ -309,7 +311,7 @@ class EditAssociationScreenTest {
 
     assertTextWholeInside("Couldn't save your details", EditAssociationTags.FAILURE)
     assertTextWholeInside(
-        "You're offline. Your changes are kept, so try again once you're back online.",
+        "Couldn't connect. Your changes are kept, so try again.",
         EditAssociationTags.FAILURE,
     )
     assertTextWholeInside("Try again", EditAssociationTags.SAVE)

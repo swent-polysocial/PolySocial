@@ -3,6 +3,7 @@
 <!-- Contributors: OpenAI Codex (student profile edit and recovery copy, #235). -->
 <!-- Contributors: OpenAI Codex (username field and errors, #451). -->
 <!-- Contributors: Claude -->
+<!-- Contributors: Claude (Opus 5.5, Anthropic) (the "Couldn't connect" wording, #652); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 <resources>
     <string name="edit_profile_username">Username · optional</string>
     <string name="edit_profile_existing_username">Username</string>
@@ -15,7 +16,7 @@
     <string name="edit_profile_load_failed_body">Try again, or go back to Profile.</string>
     <string name="edit_profile_save">Save changes</string>
     <string name="edit_profile_save_failed">Couldn\'t save your changes</string>
-    <string name="edit_profile_offline">You\'re offline. Your changes are still here. Connect and try again.</string>
+    <string name="edit_profile_offline">Couldn\'t connect. Your changes are still here, so try again.</string>
     <string name="edit_profile_save_failed_body">Your changes are still here. Try again, or go back.</string>
     <string name="edit_profile_bio">Bio · optional</string>
     <string name="edit_profile_bio_hint">Visible to other students, even on a private profile.</string>

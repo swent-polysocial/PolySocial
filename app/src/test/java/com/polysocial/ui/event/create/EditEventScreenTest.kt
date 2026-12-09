@@ -3,6 +3,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the co-organizer repositories, #370).
 // Contributors: Claude (Opus 5.5, Anthropic) (the warning for a capacity below the number going,
 // #407).
+// Contributors: Claude (Opus 5.5, Anthropic) (the "Couldn't connect" wording, #652); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.event.create
 
 import android.app.Application
@@ -160,7 +162,9 @@ class EditEventScreenTest {
 
     node(C.Tag.create_event_failure).performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithText(string(R.string.edit_event_failed_title)).assertIsDisplayed()
-    composeTestRule.onNodeWithText(string(R.string.edit_event_offline_body)).assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText("Couldn't connect. Your changes are kept, so try again.")
+        .assertIsDisplayed()
     node(C.Tag.create_event_submit).assertTextEquals(string(R.string.create_event_try_again))
     node(C.Tag.create_event_title).assertTextContains("Exam review")
     assertEquals(0, closes)

@@ -32,6 +32,7 @@
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (every organizer's name in the privacy notice, #371). -->
 <!-- Contributors: Claude Opus 5.5 (updated the reminders privacy text now that #123's toggle is
      built, instead of "not available yet", #123's second PR review). -->
+<!-- Contributors: Claude (Opus 5.5, Anthropic) (the "Couldn't connect" wording, #652); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 <!-- Contributors: Claude (Fable 5.2, Anthropic) (unverified sign-ups deleted after 7 days in the privacy notice, #226). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (moved that sentence to the notice's deletion section, after review, #226). -->
 <!-- Contributors: Claude Opus 5.5 (a group member's public profile copy, #368); Konstantinos Perdikeas (directed, reviewed and owns it). -->
@@ -183,7 +184,7 @@
     <string name="edit_event_capacity_below_going_detail">Nobody is removed: the event stays full until enough of them cancel.</string>
 
     <string name="create_event_failed_title">Couldn\'t create your event</string>
-    <string name="create_event_offline_body">You\'re offline. Your details are kept, so try again once you\'re back online.</string>
+    <string name="create_event_offline_body">Couldn\'t connect. Your details are kept, so try again.</string>
     <string name="create_event_unexpected_body">Something went wrong. Your details are kept, so try again.</string>
     <!-- Edit event (Figma section 10, #129/#131), on the Create Event form -->
     <string name="edit_event_title">Edit event</string>
@@ -191,7 +192,7 @@
     <string name="edit_event_submit">Save changes</string>
     <string name="edit_event_saving">Saving changes…</string>
     <string name="edit_event_failed_title">Couldn\'t save your changes</string>
-    <string name="edit_event_offline_body">You\'re offline. Your changes are kept, so try again once you\'re back online.</string>
+    <string name="edit_event_offline_body">Couldn\'t connect. Your changes are kept, so try again.</string>
     <string name="edit_event_unexpected_body">Something went wrong. Your changes are kept, so try again.</string>
     <!-- Edit event's refused organizer changes (Figma section 17, #483/#443) -->
     <string name="edit_event_organizers_refused_title">Couldn\'t save the organizers</string>
@@ -311,7 +312,7 @@
     <string name="scan_friend_sent_note">%1$s will see your request in PolySocial.</string>
     <string name="scan_friend_accept_note">%1$s sent you a friend request.</string>
     <string name="scan_friend_friends_note">You and %1$s are friends.</string>
-    <string name="scan_friend_offline">You’re offline. Connect, then try again.</string>
+    <string name="scan_friend_offline">Couldn’t connect. Try again.</string>
     <string name="scan_friend_failed">Something went wrong. Try again.</string>
     <!-- Add by @username on Friends (#452, Figma section 18, #480's frames) -->
     <string name="add_by_username_label">Add by @username</string>
@@ -338,7 +339,7 @@
     <string name="profile_visibility_email">Your email stays private in either setting.</string>
     <string name="profile_visibility_when_private">When your profile is private</string>
     <string name="profile_visibility_public_friend">You can still appear in a public friend\'s list.</string>
-    <string name="profile_visibility_offline">You\'re offline. Connect and try again to change who can see your friends list.</string>
+    <string name="profile_visibility_offline">Couldn\'t connect. Try again to change who can see your friends list.</string>
     <string name="profile_visibility_failed">Couldn\'t save your visibility choice. Try again.</string>
     <string name="privacy_profile_title">Name, section, year, interests, bio, username and photo</string>
     <string name="privacy_profile_body">Verified students see your name, section, year, interests, any bio you add, your optional username and your optional profile photo, even on a private profile. They can find you by your exact username. Your email stays private. Your friend code holds only your account identifier. Scanning a friend’s code uses your camera only while the scanner is open; the picture is read on your phone and never kept. A profile photo is resized on your phone, without its location or other details, before it is uploaded.</string>

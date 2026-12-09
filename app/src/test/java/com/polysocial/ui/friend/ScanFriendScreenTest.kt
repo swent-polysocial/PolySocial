@@ -2,6 +2,8 @@
 // Contributors: Claude Opus 5.5 (wrote these tests, #359, and the review fixes' tests; the card's
 // tags renamed when it was shared, #368); Konstantinos Perdikeas (directed, reviewed and owns
 // them).
+// Contributors: Claude (Opus 5.5, Anthropic) (the "Couldn't connect" wording, #652); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.friend
 
 import androidx.activity.ComponentActivity
@@ -288,9 +290,7 @@ class ScanFriendScreenTest {
         ScanFriendScreen(state, CameraAccess.GRANTED, scanner, {}, {}, {}, {}, {}, {})
       }
     }
-    compose
-        .onNodeWithTag(C.Tag.scan_friend_note)
-        .assertTextEquals("You’re offline. Connect, then try again.")
+    compose.onNodeWithTag(C.Tag.scan_friend_note).assertTextEquals("Couldn’t connect. Try again.")
     compose.onNodeWithTag(C.Tag.scan_friend_button).assertIsEnabled()
 
     state = card(FriendButton.ACCEPT, error = FriendActionError.FAILED)
