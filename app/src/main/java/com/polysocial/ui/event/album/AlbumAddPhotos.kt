@@ -190,14 +190,8 @@ internal fun FailedTile(onRetry: () -> Unit) {
       Modifier.aspectRatio(1f)
           .clip(UPLOAD_TILE_SHAPE)
           .background(FAILED_FILL)
-          .clickable(onClick = onRetry)
-          .semantics(mergeDescendants = true) {
-            contentDescription = description
-            onClick(label = retry) {
-              onRetry()
-              true
-            }
-          }
+          .clickable(onClickLabel = retry, onClick = onRetry)
+          .semantics(mergeDescendants = true) { contentDescription = description }
           .testTag(AlbumAddTags.FAILED_TILE),
       verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
       horizontalAlignment = Alignment.CenterHorizontally,
