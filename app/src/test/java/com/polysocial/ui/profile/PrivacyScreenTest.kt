@@ -25,6 +25,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the notice's new date, for the read markers, #458).
 // Contributors: Claude (Opus 5.5, Anthropic) (the Event photos entries' test, #388); Konstantinos
 // Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (the "Couldn't connect" wording, #652); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.profile
 
 import android.content.Context
@@ -129,7 +131,7 @@ class PrivacyScreenTest {
     private.assertIsSelected()
     rule
         .onNodeWithTag(ProfileVisibilityTags.ERROR)
-        .assertTextEquals(text(R.string.profile_visibility_offline))
+        .assertTextEquals("Couldn't connect. Try again to change who can see your friends list.")
     profiles.updateProfileResult = UpdateProfileResult.Updated
     rule.onNodeWithTag(ProfileVisibilityTags.RETRY).performClick()
     rule.waitForIdle()

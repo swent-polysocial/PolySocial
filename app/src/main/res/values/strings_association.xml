@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Contributors: Claude (the pending association app and its Edit details form, from the Figma "Association · pending" frames, #127). -->
+<!-- Contributors: Claude (Opus 5.5, Anthropic) (the "Couldn't connect" wording, #652); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 <resources>
     <!-- The association's bottom bar (#127; its verified tabs come with #140). -->
     <string name="association_tab_events">Events</string>
@@ -55,6 +56,6 @@
     <string name="association_edit_error_about">Add a description</string>
     <string name="association_edit_error_website">Use a link starting with https://</string>
     <string name="association_edit_failed_title">Couldn\'t save your details</string>
-    <string name="association_edit_offline_body">You\'re offline. Your changes are kept, so try again once you\'re back online.</string>
+    <string name="association_edit_offline_body">Couldn\'t connect. Your changes are kept, so try again.</string>
     <string name="association_edit_unexpected_body">Something went wrong. Your changes are kept, so try again.</string>
 </resources>

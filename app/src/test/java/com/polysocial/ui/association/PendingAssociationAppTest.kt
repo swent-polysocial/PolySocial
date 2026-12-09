@@ -3,6 +3,8 @@
 // Contributors: Claude (wrote these tests, #127; testing agent: each "not available" entry, the
 // replaced Snackbar, the logout dialog's states, leaving once saved, #127).
 // Contributors: Claude Opus 5.5 (passed the new reminder scheduler fake, #123's second PR review).
+// Contributors: Claude (Opus 5.5, Anthropic) (the "Couldn't connect" wording, #652); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.association
 
 import androidx.activity.ComponentActivity
@@ -314,7 +316,7 @@ class PendingAssociationAppTest {
     compose
         .onNodeWithTag(EditAssociationTags.FAILURE)
         .assertTextContains(
-            "You're offline. Your changes are kept, so try again once you're back online.",
+            "Couldn't connect. Your changes are kept, so try again.",
             substring = true,
         )
     compose.onNodeWithTag(EditAssociationTags.SAVE).assertTextEquals("Try again")

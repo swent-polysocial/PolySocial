@@ -3,6 +3,8 @@
 // route's offline retry and confirmed save, #235).
 // Contributors: OpenAI Codex (username field errors and offline retry, #451).
 // Contributors: Claude (Opus 5.5, Anthropic) (Figma review fixes, #451).
+// Contributors: Claude (Opus 5.5, Anthropic) (the "Couldn't connect" wording, #652); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.profile
 
 import android.app.Application
@@ -131,7 +133,9 @@ class EditProfileScreenTest {
     )
 
     composeTestRule.onNodeWithTag(EditProfileTags.ERROR).performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithText(string(R.string.edit_profile_offline)).assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText("Couldn't connect. Your changes are still here, so try again.")
+        .assertIsDisplayed()
     composeTestRule
         .onNodeWithTag(EditProfileTags.interest("music"))
         .performScrollTo()

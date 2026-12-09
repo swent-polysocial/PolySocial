@@ -1,6 +1,8 @@
 // Contributors: Claude (wrote these tests; opening the location picker and its result, #111; the
 // ViewModel's navigation arguments, #131; the organizer's repositories, #134).
 // Contributors: Claude (Opus 5.5, Anthropic) (the co-organizer repositories, #370).
+// Contributors: Claude (Opus 5.5, Anthropic) (the "Couldn't connect" wording, #652); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.event.create
 
 import android.app.Application
@@ -283,6 +285,10 @@ class CreateEventScreenTest {
     submit()
 
     node(C.Tag.create_event_failure).assertIsDisplayed()
+    // A network error may be a slow server, not only no connection (#652).
+    composeTestRule
+        .onNodeWithText("Couldn't connect. Your details are kept, so try again.")
+        .assertIsDisplayed()
     node(C.Tag.create_event_submit).assertTextContains("Try again").assertIsEnabled()
 
     repository.failure = null
