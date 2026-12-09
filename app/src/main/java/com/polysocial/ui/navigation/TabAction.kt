@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (removed the deferred Events action, #381).
 // Contributors: Claude (app bar actions from the Figma Events, Chats and Profile frames, #84).
 // Contributors: Claude (Sonnet 5.5, Anthropic) (the Edit profile pencil removed, #495).
 package com.polysocial.ui.navigation
@@ -22,12 +23,6 @@ enum class TabAction(
     @StringRes val label: Int,
     val tag: String,
 ) {
-  NOTIFICATIONS(
-      "notifications",
-      R.drawable.ic_bell,
-      R.string.action_notifications,
-      C.Tag.app_bar_action_notifications,
-  ),
   SEARCH_CHATS(
       "search",
       R.drawable.ic_search,

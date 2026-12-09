@@ -232,7 +232,9 @@ class MapScreenTest {
         .assertTextEquals(
             context.getString(R.string.map_category_day, "Sports", formattedDate(second.startTime))
         )
-    composeRule.onNodeWithTag(MapTags.FIND_GROUP).assertDoesNotExist()
+    composeRule
+        .onNodeWithText(context.getString(R.string.event_detail_find_group))
+        .assertDoesNotExist()
     composeRule.onNodeWithTag(MapTags.DETAILS).performClick()
     assertEquals(second.id, detailId)
     composeRule.onNodeWithTag(MapTags.CLOSE).performClick()
@@ -361,7 +363,9 @@ class MapScreenTest {
     show(selectedIsTonight = true)
     composeRule.onNodeWithTag(MapTags.marker(first.id)).performClick()
     composeRule.onNodeWithTag(MapTags.CATEGORY).assertTextEquals("Study · Tonight")
-    composeRule.onNodeWithTag(MapTags.FIND_GROUP).assertDoesNotExist()
+    composeRule
+        .onNodeWithText(context.getString(R.string.event_detail_find_group))
+        .assertDoesNotExist()
   }
 
   @Test
@@ -385,7 +389,9 @@ class MapScreenTest {
                   formattedDate(event.startTime),
               )
           )
-      composeRule.onNodeWithTag(MapTags.FIND_GROUP).assertDoesNotExist()
+      composeRule
+          .onNodeWithText(context.getString(R.string.event_detail_find_group))
+          .assertDoesNotExist()
       composeRule.onNodeWithTag(MapTags.CLOSE).performClick()
     }
   }
