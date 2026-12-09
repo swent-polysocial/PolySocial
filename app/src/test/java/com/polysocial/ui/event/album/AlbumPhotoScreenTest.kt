@@ -62,11 +62,12 @@ class AlbumPhotoScreenTest {
       id: String,
       uploader: PhotoUploader,
       image: PhotoImage = PhotoImage.Shown(jpeg()),
+      takenAt: LocalDateTime? = LocalDateTime.of(2026, 10, 3, 22, 2),
   ) =
       PhotoPage(
           Photo("event-1", id, "uid", "upload-$id", PhotoStatus.READY, null, Instant.EPOCH),
           uploader,
-          LocalDateTime.of(2026, 10, 3, 22, 2),
+          takenAt,
           image,
       )
 
@@ -119,6 +120,33 @@ class AlbumPhotoScreenTest {
     rule.onNodeWithTag(AlbumPhotoTags.TIME).assertTextEquals("Sat 3 Oct · 22:02")
     absent(AlbumPhotoTags.UPLOADER)
     absent(AlbumPhotoTags.DELETE)
+  }
+
+  @Test
+  fun someoneElsesPhoto_withoutItsServerTimeYet_showsTheirNameAlone() {
+    show(viewing(page("a_0", PhotoUploader.Named("Léa Martin"), takenAt = null)))
+
+    rule.onNodeWithTag(AlbumPhotoTags.UPLOADER).assertTextEquals("Léa Martin")
+    absent(AlbumPhotoTags.TIME)
+    absent(AlbumPhotoTags.DELETE)
+  }
+
+  @Test
+  fun yourOwnPhoto_withoutItsServerTimeYet_saysYou_andKeepsDelete() {
+    show(viewing(page("a_0", PhotoUploader.You, takenAt = null)))
+
+    rule.onNodeWithTag(AlbumPhotoTags.UPLOADER).assertTextEquals("You")
+    absent(AlbumPhotoTags.TIME)
+    rule.onNodeWithTag(AlbumPhotoTags.DELETE).assertIsDisplayed()
+  }
+
+  @Test
+  fun anUnnamedUploader_withoutItsServerTimeYet_showsAnEmptyHeader_withClose() {
+    show(viewing(page("a_0", PhotoUploader.Unnamed, takenAt = null)))
+
+    absent(AlbumPhotoTags.TIME)
+    absent(AlbumPhotoTags.UPLOADER)
+    rule.onNodeWithTag(AlbumPhotoTags.CLOSE).assertIsDisplayed()
   }
 
   @Test

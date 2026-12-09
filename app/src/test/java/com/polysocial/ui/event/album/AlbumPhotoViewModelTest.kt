@@ -1,5 +1,6 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, test-first, #426; a replaced
-// photo's Delete and bounded reads, after Lucas's review); Konstantinos Perdikeas (directed,
+// photo's Delete and bounded reads, after Lucas's review; a delete that throws or is cancelled);
+// Konstantinos Perdikeas (directed,
 // reviewed and owns them).
 package com.polysocial.ui.event.album
 
@@ -26,6 +27,7 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -433,6 +435,92 @@ class AlbumPhotoViewModelTest {
         runCurrent()
 
         assertEquals(PhotoDeletion.Stage.FAILED, viewing(vm).deletion?.stage)
+      }
+
+  @Test
+  fun aDeleteAfterSigningOut_isAFailure_withTryAgain() =
+      runTest(main.dispatcher) {
+        seed("a_0", minutesAgo = 30, uploader = STUDENT)
+        val vm = viewModel(opened = "a_0")
+        photos.deleteFailure = DeletePhotoResult.NotSignedIn
+
+        vm.askDelete(pageOf(vm, "a_0"))
+        vm.confirmDelete()
+        runCurrent()
+
+        assertEquals(PhotoDeletion.Stage.FAILED, viewing(vm).deletion?.stage)
+        assertEquals("a_0", photos.photoOf(EVENT, "a_0")?.id)
+      }
+
+  @Test
+  fun aDeleteThatThrows_isAFailure_withTryAgain_neverStuckDeleting() =
+      runTest(main.dispatcher) {
+        seed("a_0", minutesAgo = 30, uploader = STUDENT)
+        val throwing =
+            object : PhotoRepository by photos {
+              override suspend fun delete(photo: Photo): DeletePhotoResult =
+                  throw IllegalStateException("The Firestore client was terminated")
+            }
+        val vm = viewModel(opened = "a_0", repository = throwing)
+
+        vm.askDelete(pageOf(vm, "a_0"))
+        vm.confirmDelete()
+        runCurrent()
+
+        assertEquals(PhotoDeletion.Stage.FAILED, viewing(vm).deletion?.stage)
+        assertEquals("a_0", photos.photoOf(EVENT, "a_0")?.id)
+      }
+
+  @Test
+  fun aDeleteWhoseTaskIsCancelled_goesBackToTheConfirmation_neverStuckDeleting() =
+      runTest(main.dispatcher) {
+        seed("a_0", minutesAgo = 30, uploader = STUDENT)
+        var cancelOnce = true
+        val cancelling =
+            object : PhotoRepository by photos {
+              override suspend fun delete(photo: Photo): DeletePhotoResult {
+                if (cancelOnce) {
+                  cancelOnce = false
+                  throw CancellationException("The delete's task was cancelled")
+                }
+                return photos.delete(photo)
+              }
+            }
+        val vm = viewModel(opened = "a_0", repository = cancelling)
+        val asked = pageOf(vm, "a_0")
+
+        vm.askDelete(asked)
+        vm.confirmDelete()
+        runCurrent()
+
+        assertEquals(PhotoDeletion(asked, PhotoDeletion.Stage.CONFIRMING), viewing(vm).deletion)
+        // Confirming again still works: nothing was left half done.
+        vm.confirmDelete()
+        runCurrent()
+        assertNull(photos.photoOf(EVENT, "a_0"))
+      }
+
+  @Test
+  fun yourPhotoJustAdded_withoutItsServerTimeYet_opensWithNoTime() =
+      runTest(main.dispatcher) {
+        // Its create is still on its way: the server's time isn't on this phone yet.
+        val justAdded =
+            Photo(
+                EVENT,
+                "a_0",
+                STUDENT,
+                "upload-a_0",
+                PhotoStatus.READY,
+                null,
+                start.plusSeconds(30L * 86_400),
+            )
+        photos.seedPhoto(justAdded, PreparedPhoto(byteArrayOf(1), byteArrayOf(0)))
+
+        val vm = viewModel(opened = "a_0")
+
+        assertEquals("a_0", shownId(vm))
+        assertNull(viewing(vm).current.takenAt)
+        assertEquals(PhotoUploader.You, viewing(vm).current.uploader)
       }
 
   @Test
