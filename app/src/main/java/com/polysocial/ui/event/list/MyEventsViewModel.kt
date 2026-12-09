@@ -1,6 +1,8 @@
 // Contributors: Claude Opus 5.5 (medium) (My events from the student's registrations, #204).
 // Contributors: Claude (Opus 5.5, Anthropic) showed the private events next to the registered
 // ones, with partial failures, Retry and the omitted count, #320.
+// Contributors: Claude (Opus 5.5, Anthropic) (no count while an event is missing, #378); Ayoub
+// Fechtane (directed and owns it).
 package com.polysocial.ui.event.list
 
 import androidx.lifecycle.ViewModel
@@ -88,15 +90,20 @@ data class MyEventsUiState(
     val message: MyEventsMessage? = null,
 ) {
   /**
-   * The count on the "My events · N" segment: the upcoming chosen events, or null until known and
+   * The count on the "My events · N" segment: the upcoming chosen events, or null until known,
    * while a read failed or hasn't answered yet ([MyEventsList.Events.incomplete] or
-   * [MyEventsList.Events.waiting]), as Figma's notes ask to omit an incomplete count.
+   * [MyEventsList.Events.waiting]), and while a chosen event can't be shown
+   * ([MyEventsList.Events.missingCount], for example one not saved on this device offline): it may
+   * be upcoming too. Figma's notes and its "My events · offline" frame omit an incomplete count
+   * (#378).
    */
   val upcomingCount: Int?
     get() =
         when (list) {
           is MyEventsList.Events ->
-              list.upcoming.size.takeUnless { list.incomplete || list.waiting }
+              list.upcoming.size.takeUnless {
+                list.incomplete || list.waiting || list.missingCount > 0
+              }
           MyEventsList.Empty -> 0
           else -> null
         }
