@@ -1,5 +1,6 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the full-screen photo and its Delete, written
-// test-first, #426); Konstantinos Perdikeas (directed, reviewed and owns it).
+// test-first, #426; Delete bound to its upload, after Lucas's review);
+// Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.event.album
 
 import androidx.lifecycle.SavedStateHandle
@@ -79,8 +80,12 @@ data class PhotoPage(
     val image: PhotoImage,
 )
 
-/** The photo being deleted, [photoId], and where its deletion stands (frames 15 and 16). */
-data class PhotoDeletion(val photoId: String, val stage: Stage) {
+/**
+ * The [photo] being deleted, and where its deletion stands (frames 15 and 16). It is that upload
+ * (its ID **and** upload ID): a new photo added in the same slot meanwhile is another photo, which
+ * Delete never touches.
+ */
+data class PhotoDeletion(val photo: Photo, val stage: Stage) {
   enum class Stage {
     /** The confirmation sheet is open. */
     CONFIRMING,
@@ -130,7 +135,8 @@ sealed interface AlbumPhotoUiState {
  * Uploaders' names come from their public profiles, for a student only: an association never reads
  * students' profiles, so it sees the time alone (#422, frame 20). The viewer's own photos say "You"
  * and have Delete, which asks first and keeps the photo, with Try again, when it is refused offline
- * or fails.
+ * or fails. The question and Try again are about the upload asked for: once it is gone, even if a
+ * new photo took its slot, they close (Lucas's review).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -168,11 +174,13 @@ constructor(
     selected.value = photoId
   }
 
-  /** Asks to delete the viewer's own photo [photoId], replacing a failure's notice. */
-  fun askDelete(photoId: String) {
+  /**
+   * Asks to delete the viewer's own [photo], as its page shows it, replacing a failure's notice.
+   */
+  fun askDelete(photo: Photo) {
     deletion.update {
       if (it?.stage == PhotoDeletion.Stage.DELETING) it
-      else PhotoDeletion(photoId, PhotoDeletion.Stage.CONFIRMING)
+      else PhotoDeletion(photo, PhotoDeletion.Stage.CONFIRMING)
     }
   }
 
@@ -188,9 +196,9 @@ constructor(
   fun confirmDelete() {
     val asked = deletion.value ?: return
     if (asked.stage == PhotoDeletion.Stage.DELETING) return
-    val photo = listed.value.firstOrNull { it.id == asked.photoId }
+    val photo = listed.value.firstOrNull { it.isSameUpload(asked.photo) }
     if (photo == null) {
-      // Gone meanwhile (deleted elsewhere): nothing left to delete.
+      // Gone meanwhile (deleted elsewhere, maybe replaced in its slot): nothing left to delete.
       deletion.compareAndSet(asked, null)
       return
     }
@@ -382,7 +390,7 @@ constructor(
         index = index,
         offline = !snapshot.online,
         // A deletion of a photo gone meanwhile has nothing left to show.
-        deletion = deletion?.takeIf { d -> ready.any { it.id == d.photoId } },
+        deletion = deletion?.takeIf { d -> ready.any { it.isSameUpload(d.photo) } },
     )
   }
 
@@ -396,6 +404,8 @@ constructor(
       }
 
   private fun keyOf(photo: Photo) = photo.id to photo.uploadId
+
+  private fun Photo.isSameUpload(other: Photo) = keyOf(this) == keyOf(other)
 
   companion object {
     /** The navigation argument holding the photo opened. */

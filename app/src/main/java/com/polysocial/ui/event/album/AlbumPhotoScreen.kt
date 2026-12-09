@@ -1,5 +1,6 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the full-screen photo and its Delete, from Figma
-// section 26, #426); Konstantinos Perdikeas (directed, reviewed and owns it).
+// section 26, #426; Delete passes the photo's upload, after Lucas's review); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.event.album
 
 import androidx.activity.compose.BackHandler
@@ -43,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.polysocial.R
+import com.polysocial.model.photo.Photo
 import com.polysocial.ui.common.CenteredConfirmationSheet
 import com.polysocial.ui.common.NoticeSnackbar
 import com.polysocial.ui.theme.Ink
@@ -98,7 +100,7 @@ fun AlbumPhotoRoute(onBack: () -> Unit, viewModel: AlbumPhotoViewModel = hiltVie
 data class AlbumPhotoActions(
     val onClose: () -> Unit,
     val onSelect: (photoId: String) -> Unit,
-    val onAskDelete: (photoId: String) -> Unit,
+    val onAskDelete: (Photo) -> Unit,
     val onConfirmDelete: () -> Unit,
     val onCloseDelete: () -> Unit,
 )
@@ -136,7 +138,7 @@ private fun Viewing(state: AlbumPhotoUiState.Viewing, actions: AlbumPhotoActions
   val current = state.current
   Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
-      Header(current, actions.onClose) { actions.onAskDelete(current.photo.id) }
+      Header(current, actions.onClose) { actions.onAskDelete(current.photo) }
       Pager(state, actions.onSelect, Modifier.weight(1f))
       Text(
           stringResource(R.string.album_photo_position, state.index + 1, state.pages.size),
