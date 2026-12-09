@@ -438,6 +438,38 @@ class AlbumPhotoViewModelTest {
       }
 
   @Test
+  fun whileADeleteRuns_tapsOnDeleteCancelOrConfirm_areIgnored_andItDeletesOnce() =
+      runTest(main.dispatcher) {
+        seed("a_0", minutesAgo = 30, uploader = STUDENT)
+        val answer = CompletableDeferred<Unit>()
+        var deletes = 0
+        val slow =
+            object : PhotoRepository by photos {
+              override suspend fun delete(photo: Photo): DeletePhotoResult {
+                deletes++
+                answer.await()
+                return photos.delete(photo)
+              }
+            }
+        val vm = viewModel(opened = "a_0", repository = slow)
+        val asked = pageOf(vm, "a_0")
+        vm.askDelete(asked)
+        vm.confirmDelete()
+        runCurrent()
+
+        vm.askDelete(asked)
+        vm.closeDelete()
+        vm.confirmDelete()
+        runCurrent()
+
+        assertEquals(PhotoDeletion(asked, PhotoDeletion.Stage.DELETING), viewing(vm).deletion)
+        answer.complete(Unit)
+        runCurrent()
+        assertEquals(1, deletes)
+        assertNull(photos.photoOf(EVENT, "a_0"))
+      }
+
+  @Test
   fun aDeleteAfterSigningOut_isAFailure_withTryAgain() =
       runTest(main.dispatcher) {
         seed("a_0", minutesAgo = 30, uploader = STUDENT)
