@@ -1,7 +1,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote this fake for tests, #424); Konstantinos
 // Perdikeas (directed, reviewed and owns it).
-// Contributors: Claude (Opus 5.5, Anthropic) (upload reports its pending photo, #388); Konstantinos
-// Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (upload reports its pending photo, and resumes an
+// unconfirmed create, #388); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.photo
 
 import com.polysocial.model.firebase.newRandomToken
@@ -50,6 +50,13 @@ class FakePhotoRepository(
    * [UploadPhotoResult.NetworkError]: the photo stays `uploading`, like a lost connection.
    */
   var failAfterDocument = false
+
+  /**
+   * When true, [upload] writes the document but its answer is lost: it returns
+   * [UploadPhotoResult.NetworkError] without calling `onCreated`, as when the create and the read
+   * that would confirm it both fail. Only `resumeUploadId` finds that photo again.
+   */
+  var loseCreateAnswer = false
 
   /** When set, [upload] and [retryUpload] wait for it before writing, like a slow connection. */
   var uploadGate: CompletableDeferred<Unit>? = null
@@ -101,6 +108,8 @@ class FakePhotoRepository(
   override suspend fun upload(
       eventId: String,
       photo: PreparedPhoto,
+      resumeUploadId: String?,
+      onStart: (uploadId: String) -> Unit,
       onCreated: (Photo) -> Unit,
       onProgress: (Float) -> Unit,
   ): UploadPhotoResult {
@@ -111,6 +120,17 @@ class FakePhotoRepository(
     }
     uploadGate?.await()
     val own = photos.value.values.filter { it.eventId == eventId }
+    val resumed = own.find {
+      it.uploaderId == uid && resumeUploadId != null && it.uploadId == resumeUploadId
+    }
+    if (resumed != null) {
+      if (resumed.status == PhotoStatus.UPLOADING) {
+        onCreated(resumed)
+        onProgress(0f)
+        finish(resumed, photo, onProgress)
+      }
+      return UploadPhotoResult.Uploaded(resumed.id)
+    }
     val slot = freeSlot(uid, own) ?: return UploadPhotoResult.LimitReached
     val pending =
         Photo(
@@ -122,7 +142,9 @@ class FakePhotoRepository(
             now,
             now + PHOTO_LIFETIME,
         )
+    onStart(pending.uploadId)
     seedPhoto(pending)
+    if (loseCreateAnswer) return UploadPhotoResult.NetworkError
     onCreated(pending)
     onProgress(0f)
     if (failAfterDocument) return UploadPhotoResult.NetworkError

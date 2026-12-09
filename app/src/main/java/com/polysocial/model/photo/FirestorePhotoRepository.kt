@@ -2,8 +2,8 @@
 // from #421's design); Konstantinos Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (the shared offline check, #527); Konstantinos
 // Perdikeas (directed, reviewed and owns it).
-// Contributors: Claude (Opus 5.5, Anthropic) (upload reports its pending photo, #388); Konstantinos
-// Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (upload reports its pending photo, and resumes an
+// unconfirmed create, #388); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.photo
 
 import com.google.firebase.FirebaseException
@@ -155,11 +155,15 @@ class FirestorePhotoRepository(
    * upload ID tells why: this upload's own (an attempt whose answer was lost was applied, and the
    * SDK's retry hit it) goes on to the files; another (another of the student's phones took the
    * slot) tries the next free slot; no document means the rules refuse it,
-   * [UploadPhotoResult.NotAllowed]. So a lost answer never adds the photo twice.
+   * [UploadPhotoResult.NotAllowed]. So a lost answer never adds the photo twice. With
+   * [resumeUploadId], the student's documents are read first for the one holding it, as
+   * [PhotoRepository.upload] says.
    */
   override suspend fun upload(
       eventId: String,
       photo: PreparedPhoto,
+      resumeUploadId: String?,
+      onStart: (uploadId: String) -> Unit,
       onCreated: (Photo) -> Unit,
       onProgress: (Float) -> Unit,
   ): UploadPhotoResult {
@@ -169,7 +173,20 @@ class FirestorePhotoRepository(
     if (!network.isOnline()) return UploadPhotoResult.NetworkError
     return uploading {
       val expiresAt = expiresAtOf(eventId) ?: return@uploading UploadPhotoResult.NotAllowed
+      if (resumeUploadId != null) {
+        // A create whose answer was lost may have been applied: finish that document, if it is.
+        val resumed = ownDocuments(eventId, uid).find { uploadIdOf(it.data) == resumeUploadId }
+        if (resumed?.data?.get(STATUS_FIELD) == READY_STATUS) {
+          return@uploading UploadPhotoResult.Uploaded(resumed.id)
+        }
+        if (resumed != null) {
+          val id = resumed.id
+          onCreated(Photo(eventId, id, uid, resumeUploadId, PhotoStatus.UPLOADING, null, expiresAt))
+          return@uploading finish(eventId, uid, id, resumeUploadId, photo, onProgress)
+        }
+      }
       val uploadId = newRandomToken()
+      onStart(uploadId)
       repeat(MAX_PHOTOS_PER_STUDENT) {
         val taken = ownDocuments(eventId, uid).mapTo(mutableSetOf()) { it.id }
         val slot =
