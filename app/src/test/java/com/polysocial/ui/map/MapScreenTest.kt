@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (M3 map action regression coverage, #381).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high, wired saved state into map tests).
 // Contributors: OpenAI Codex (rationale-aware results and review regressions, #278).
 // Contributors: OpenAI Codex (fake-renderer map UI and day-label regression tests for #50;
@@ -27,7 +28,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -232,7 +232,7 @@ class MapScreenTest {
         .assertTextEquals(
             context.getString(R.string.map_category_day, "Sports", formattedDate(second.startTime))
         )
-    composeRule.onNodeWithTag(MapTags.FIND_GROUP).assertIsDisplayed().assertIsNotEnabled()
+    composeRule.onNodeWithTag(MapTags.FIND_GROUP).assertDoesNotExist()
     composeRule.onNodeWithTag(MapTags.DETAILS).performClick()
     assertEquals(second.id, detailId)
     composeRule.onNodeWithTag(MapTags.CLOSE).performClick()
@@ -361,7 +361,7 @@ class MapScreenTest {
     show(selectedIsTonight = true)
     composeRule.onNodeWithTag(MapTags.marker(first.id)).performClick()
     composeRule.onNodeWithTag(MapTags.CATEGORY).assertTextEquals("Study · Tonight")
-    composeRule.onNodeWithTag(MapTags.FIND_GROUP).assertIsNotEnabled()
+    composeRule.onNodeWithTag(MapTags.FIND_GROUP).assertDoesNotExist()
   }
 
   @Test
@@ -385,7 +385,7 @@ class MapScreenTest {
                   formattedDate(event.startTime),
               )
           )
-      composeRule.onNodeWithTag(MapTags.FIND_GROUP).assertIsNotEnabled()
+      composeRule.onNodeWithTag(MapTags.FIND_GROUP).assertDoesNotExist()
       composeRule.onNodeWithTag(MapTags.CLOSE).performClick()
     }
   }

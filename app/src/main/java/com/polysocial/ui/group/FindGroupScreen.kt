@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (M3 recovery action wording, #381).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared student UI primitives, #475).
 // Contributors: Claude (Opus 5.5, Anthropic) drafted Find a group from #227's Figma frames, #233,
 // and the friend reason from #496's frames, #497.
@@ -180,6 +181,7 @@ fun FindGroupScreen(
                 title = stringResource(R.string.find_group_error_title),
                 message = stringResource(R.string.find_group_error_body),
                 onRetry = actions.onRetry,
+                retryLabel = stringResource(R.string.group_try_again),
                 modifier = Modifier.testTag(FindGroupTags.ERROR),
             )
         is FindGroupUiState.Loaded -> Groups(state, actions)

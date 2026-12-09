@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (removed the disabled map group action for M3, #381).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared Map tab setup and error states, #389).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; render actual preview verification, #386).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared outlined actions, #475).
@@ -27,7 +28,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -80,7 +80,6 @@ import com.polysocial.ui.event.list.EventsChipRow
 import com.polysocial.ui.event.list.EventsFiltersSheet
 import com.polysocial.ui.event.list.EventsSearchField
 import com.polysocial.ui.event.style
-import com.polysocial.ui.theme.Accent
 import com.polysocial.ui.theme.Bg
 import com.polysocial.ui.theme.Border
 import com.polysocial.ui.theme.Info
@@ -201,7 +200,7 @@ fun MapScreen(
       with(LocalDensity.current) {
         if (state.selectedEvent == null) 12.dp else previewHeight.toDp() + 24.dp
       }
-  // Figma "Map" frames: no "+" while the event card is open (it would cover "Find a group").
+  // Figma "Map" frames: no "+" while the event card is open (it would cover Details).
   val showCreateEvent = onCreateEvent != null && state.selectedEvent == null
   // Figma: the location button sits 12 dp above the "+".
   val locationButtonBottom =
@@ -479,7 +478,7 @@ internal fun MapError(@StringRes message: Int, onRetry: () -> Unit, modifier: Mo
  * The selected event's card, as in the Figma frames "Map · event preview" (132:550) and "Map ·
  * event preview · association" (958:180): the icon tile, then a text column with the category and
  * day, the title and the time line (time, place and, for an association, its name); the
- * straight-line distance in a grey strip; then the two buttons (#222). On an association's own map
+ * straight-line distance in a grey strip; then Details (#381). On an association's own map
  * ([ownEvents], Figma "Association · Map · event preview", #133), Details is the only button, and a
  * private event gets a "Private" chip in the strip.
  */
@@ -593,28 +592,14 @@ private fun EventPreview(
       ) {
         OutlinedActionButton(
             onDetails,
-            // Associations don't join groups: Details alone takes the whole width.
-            Modifier.weight(123.5f).heightIn(min = 48.dp).testTag(MapTags.DETAILS),
+            // Details leads to registration and group actions on the event detail.
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(MapTags.DETAILS),
             contentPadding = PaddingValues(0.dp),
         ) {
           Text(
               stringResource(R.string.map_view_details),
               style = typography.titleSmall.figma(18.9f),
           )
-        }
-        if (!ownEvents) {
-          Button(
-              {},
-              Modifier.weight(170.5f).heightIn(min = 48.dp).testTag(MapTags.FIND_GROUP),
-              enabled = false,
-              colors = ButtonDefaults.buttonColors(containerColor = Accent),
-              contentPadding = PaddingValues(0.dp),
-          ) {
-            Text(
-                stringResource(R.string.map_find_group),
-                style = typography.titleSmall.figma(18.9f),
-            )
-          }
         }
       }
     }

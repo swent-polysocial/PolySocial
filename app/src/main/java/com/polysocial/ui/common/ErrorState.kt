@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (optional recovery action label for M3, #381).
 // Contributors: Claude (shared error state from the Figma "Tab · couldn't load" and "App start ·
 // couldn't load profile" frames, #74; scrolling and heading after review; its Retry button moved to
 // the shared StateButton, #194); Claude (optional secondary link, for Log out at app start, #208).
@@ -56,7 +57,7 @@ data class ErrorAction(val label: String, val onClick: () -> Unit)
  * is too short (landscape with large text), so Retry stays reachable. A [secondaryAction] adds a
  * text link under Retry (app start's Log out, #208). Without [onRetry] there is no Retry button,
  * for a state retrying can't change (a student who isn't on PolySocial any more, #368); [icon]
- * replaces the offline icon there.
+ * replaces the offline icon there. [retryLabel] follows each screen's recovery wording.
  */
 @Composable
 fun ErrorState(
@@ -66,6 +67,7 @@ fun ErrorState(
     modifier: Modifier = Modifier,
     secondaryAction: ErrorAction? = null,
     @DrawableRes icon: Int = R.drawable.ic_couldnt_load,
+    retryLabel: String = stringResource(R.string.retry),
 ) {
   // Figma's texts use the font's own line height ("auto"), not the type scale's fixed one.
   val typography = MaterialTheme.typography
@@ -105,9 +107,7 @@ fun ErrorState(
           textAlign = TextAlign.Center,
           modifier = Modifier.widthIn(max = MAX_TEXT_WIDTH),
       )
-      onRetry?.let { retry ->
-        StateButton(stringResource(R.string.retry), retry, Modifier.testTag(C.Tag.error_retry))
-      }
+      onRetry?.let { retry -> StateButton(retryLabel, retry, Modifier.testTag(C.Tag.error_retry)) }
       secondaryAction?.let { action ->
         // A 48 dp touch target whose text still sits the stack's 10 dp under Retry (Figma 490:26):
         // the padding above the text is exactly that gap, so the target stops at Retry's edge.

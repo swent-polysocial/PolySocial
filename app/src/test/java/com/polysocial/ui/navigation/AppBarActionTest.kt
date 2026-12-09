@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (M3 app bar action regression coverage, #381).
 // Contributors: OpenAI Codex (inject Profile placeholder after logout rebase, #109).
 // Contributors: Claude (UI tests for the app bar actions, #84).
 // Contributors: Claude (Opus 5.5, Anthropic) (the Chats tab's stand-in, #364).
@@ -61,10 +62,9 @@ class AppBarActionTest {
   private val tabsWithActions = Tab.entries.filter { it.action != null }
 
   @Test
-  fun eventsAndChats_showTheirFigmaAction() {
+  fun chats_showTheirFigmaAction() {
     val expected =
         mapOf(
-            Tab.EVENTS to TabAction.NOTIFICATIONS,
             Tab.CHATS to TabAction.SEARCH_CHATS,
         )
     expected.forEach { (tab, action) ->
@@ -77,6 +77,13 @@ class AppBarActionTest {
           .filter { it != action }
           .forEach { composeTestRule.onAllNodesWithTag(it.tag).assertCountEquals(0) }
     }
+  }
+
+  @Test
+  fun theEventsTab_hasNoAction() {
+    select(Tab.EVENTS)
+    assertNoActionShown()
+    assertNull(Tab.EVENTS.action)
   }
 
   @Test
@@ -123,12 +130,14 @@ class AppBarActionTest {
 
   @Test
   fun anOpenAction_staysOpenWhenSwitchingTabsAndBack() {
-    composeTestRule.onNodeWithTag(TabAction.NOTIFICATIONS.tag).performClick()
-
     select(Tab.CHATS)
-    composeTestRule.onNodeWithTag(Tab.CHATS.screenTag).assertIsDisplayed()
-    select(Tab.EVENTS)
+    composeTestRule.onNodeWithTag(TabAction.SEARCH_CHATS.tag).performClick()
 
-    composeTestRule.onNodeWithTag(TabAction.NOTIFICATIONS.screenTag).assertIsDisplayed()
+    select(Tab.EVENTS)
+    composeTestRule.onNodeWithTag(Tab.EVENTS.screenTag).assertIsDisplayed()
+    assertNoActionShown()
+    select(Tab.CHATS)
+
+    composeTestRule.onNodeWithTag(TabAction.SEARCH_CHATS.screenTag).assertIsDisplayed()
   }
 }
