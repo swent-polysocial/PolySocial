@@ -1,5 +1,6 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the queue of photos being added, #388; Retry after a
-// lost create answer, after Lucas's review); Konstantinos Perdikeas (directed, reviewed and owns
+// lost create answer, after Lucas's review; a cancelled task kept for Retry); Konstantinos
+// Perdikeas (directed, reviewed and owns
 // it).
 package com.polysocial.model.photo
 
@@ -13,6 +14,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -135,13 +138,17 @@ class PhotoUploads(
 
   /**
    * Runs [attempt] for [upload], and false when its photo is dropped. Any exception the repository
-   * or the preparer didn't map keeps it for a Retry; the caller's cancellation is let through.
+   * or the preparer didn't map keeps it for a Retry, and so does a task cancelled while the queue
+   * still runs (a Firebase task cancelled), so the photo is never left sending and the rest of its
+   * pick still goes; the queue's own cancellation is let through.
    */
   private suspend fun run(upload: LocalUpload, attempt: suspend () -> Boolean): Boolean =
       try {
         attempt()
       } catch (e: CancellationException) {
-        throw e
+        currentCoroutineContext().ensureActive()
+        fail(upload.id)
+        true
       } catch (e: Exception) {
         fail(upload.id)
         true

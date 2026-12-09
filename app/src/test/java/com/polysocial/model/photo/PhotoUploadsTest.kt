@@ -8,6 +8,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
 import java.time.Instant
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
@@ -243,6 +244,67 @@ class PhotoUploadsTest {
     runCurrent()
 
     assertTrue(uploads.uploads.value.single().failed)
+  }
+
+  @Test
+  fun anUploadWhoseTaskIsCancelled_isKeptForRetry_andTheNextPhotoStillGoes() = runTest {
+    var cancelOnce = true
+    val cancelling =
+        object : PhotoRepository by repository {
+          override suspend fun upload(
+              eventId: String,
+              photo: PreparedPhoto,
+              resumeUploadId: String?,
+              onStart: (uploadId: String) -> Unit,
+              onCreated: (Photo) -> Unit,
+              onProgress: (Float) -> Unit,
+          ): UploadPhotoResult {
+            if (cancelOnce) {
+              cancelOnce = false
+              // A Firebase task cancelled while the app runs, not the queue being stopped.
+              throw CancellationException("The upload's task was cancelled")
+            }
+            return repository.upload(eventId, photo, resumeUploadId, onStart, onCreated, onProgress)
+          }
+        }
+    val uploads = PhotoUploads(cancelling, preparer, auth, backgroundScope)
+
+    uploads.add("e1", listOf(first, second))
+    runCurrent()
+
+    // Never stuck sending: the first waits for Retry, and the second was added.
+    assertTrue(uploads.uploads.value.single().failed)
+    assertEquals(PhotoStatus.READY, repository.photoOf("e1", "u1_0")?.status)
+    uploads.retry(uploads.uploads.value.single().id)
+    runCurrent()
+    assertEquals(PhotoStatus.READY, repository.photoOf("e1", "u1_1")?.status)
+    assertEquals(emptyList<LocalUpload>(), uploads.uploads.value)
+  }
+
+  @Test
+  fun aPhotoRefusedOnceAddingCloses_isDropped_andCounted() = runTest {
+    val uploads = uploads()
+    val notAdded = notAddedOf(uploads)
+    repository.uploadFailure = UploadPhotoResult.NotAllowed
+
+    uploads.add("e1", listOf(first))
+    runCurrent()
+
+    assertEquals(emptyList<LocalUpload>(), uploads.uploads.value)
+    assertEquals(listOf(PhotosNotAdded("e1", 1)), notAdded)
+  }
+
+  @Test
+  fun aPhotoForAnEventDeletedMeanwhile_isForgotten_withoutANotice() = runTest {
+    val uploads = uploads()
+    val notAdded = notAddedOf(uploads)
+    repository.uploadFailure = UploadPhotoResult.NotFound
+
+    uploads.add("e1", listOf(first))
+    runCurrent()
+
+    assertEquals(emptyList<LocalUpload>(), uploads.uploads.value)
+    assertEquals(emptyList<PhotosNotAdded>(), notAdded)
   }
 
   @Test
