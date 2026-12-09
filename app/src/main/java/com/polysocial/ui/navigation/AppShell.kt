@@ -340,7 +340,7 @@ fun AppShell(
           onBack = navigation.onBack,
           onOpenChat = navigation.onOpenChat,
           onOpenOneToOneChat = navigation.onOpenOneToOneChat,
-          chatsViewModelStoreOwner = navigation.chatsViewModelStoreOwner,
+          chatsViewModel = hiltViewModel(navigation.chatsViewModelStoreOwner),
       )
     },
     friendsContent: @Composable (FriendsNavigation) -> Unit = { navigation ->

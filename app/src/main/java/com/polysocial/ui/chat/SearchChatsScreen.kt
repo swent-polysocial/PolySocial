@@ -48,9 +48,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.polysocial.R
 import com.polysocial.resources.C
 import com.polysocial.ui.common.ErrorState
@@ -89,18 +87,15 @@ data class SearchChatsActions(
 
 /**
  * The Search chats destination (#646, Figma section 29), opened from the Chats tab's search icon.
- * Shares the Chats tab's [ChatsViewModel] (scoped to [chatsViewModelStoreOwner]) so loaded chats
- * are searchable immediately without extra Firestore reads, while [searchViewModel] keeps the
- * search query scoped to this screen.
+ * Takes the Chats tab's shared [chatsViewModel] so loaded chats are searchable immediately without
+ * extra Firestore reads, while [searchViewModel] keeps the search query scoped to this screen.
  */
 @Composable
 fun SearchChatsRoute(
     onBack: () -> Unit,
     onOpenChat: (eventId: String, groupId: String) -> Unit,
     onOpenOneToOneChat: (pairId: String) -> Unit,
-    modifier: Modifier = Modifier,
-    chatsViewModelStoreOwner: ViewModelStoreOwner = checkNotNull(LocalViewModelStoreOwner.current),
-    chatsViewModel: ChatsViewModel = hiltViewModel(chatsViewModelStoreOwner),
+    chatsViewModel: ChatsViewModel,
     searchViewModel: SearchChatsViewModel = hiltViewModel(),
 ) {
   val chatsState by chatsViewModel.state.collectAsStateWithLifecycle()
@@ -118,7 +113,6 @@ fun SearchChatsRoute(
               onOpenOneToOneChat = onOpenOneToOneChat,
               onRetry = chatsViewModel::retry,
           ),
-      modifier = modifier,
   )
 }
 
