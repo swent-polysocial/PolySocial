@@ -5,6 +5,8 @@
 // await helper, header).
 // Contributors: Claude (Opus 5.5, Anthropic) (bound the album's fake, #426); Konstantinos
 // Perdikeas (directed, reviewed and owns it).
+// Contributors: Gemini 4 Neon (high) (Search chats end-to-end step, #646), under Lucas Pinto
+// Ricardo's supervision and approval.
 package com.polysocial.endtoend
 
 import androidx.compose.ui.test.assertIsDisplayed
@@ -108,8 +110,10 @@ import com.polysocial.ui.chat.ChatTags
 import com.polysocial.ui.chat.ChatUnsendTags
 import com.polysocial.ui.chat.ChatsTags
 import com.polysocial.ui.chat.OneToOneChatTags
+import com.polysocial.ui.chat.SearchChatsTags
 import com.polysocial.ui.friend.FriendsTags
 import com.polysocial.ui.navigation.Tab
+import com.polysocial.ui.navigation.TabAction
 import dagger.hilt.android.testing.BindValue
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -259,6 +263,21 @@ class FriendChatEndToEndTest {
 
     fakeChats.seedMessage(PAIR_ID, "friend-reply", PEER.uid, REPLY, sent.createdAt.plusSeconds(1))
     compose.awaitNode(chatRow and hasText(PEER.displayName) and hasText(REPLY)).assertIsDisplayed()
+
+    compose.awaitTag(TabAction.SEARCH_CHATS.tag).performClick()
+    compose.awaitTag(SearchChatsTags.EMPTY_QUERY).assertIsDisplayed()
+    compose.typeText(node(SearchChatsTags.INPUT), PEER_FIRST_NAME.lowercase())
+    compose
+        .awaitNode(hasAnyAncestor(hasTestTag(SearchChatsTags.RESULTS)) and chatRow)
+        .assertIsDisplayed()
+        .performClick()
+    compose
+        .awaitNode(hasTestTag(OneToOneChatTags.NAME) and hasText(PEER.displayName))
+        .assertIsDisplayed()
+    node(OneToOneChatTags.BACK).performClick()
+    compose.awaitTag(SearchChatsTags.SCREEN).assertIsDisplayed()
+    node(SearchChatsTags.BACK).performClick()
+    compose.awaitNode(chatRow).assertIsDisplayed()
 
     openFriends()
     compose.awaitTag(FriendsTags.options(PEER.uid)).performClick()
