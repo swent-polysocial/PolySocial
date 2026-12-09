@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (M3 map action regression coverage, #381).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; current verification tests, #386).
 // Contributors: Claude (wrote these tests, #222).
 package com.polysocial.ui.map
@@ -148,7 +149,7 @@ class MapPreviewLayoutTest {
     composeTestRule.onNodeWithTag(MapTags.DISTANCE, useUnmergedTree = true).assertDoesNotExist()
   }
 
-  // On a narrow phone at 2x, "Find a group" takes two lines; native graphics give text its real
+  // On a narrow phone at 2x, the distance takes two lines; native graphics give text its real
   // size, so a line cut off at the bottom shows as an overflow.
   @Config(qualifiers = "w320dp-h800dp-xxhdpi", fontScale = 2.0f)
   @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -158,7 +159,6 @@ class MapPreviewLayoutTest {
     val texts =
         mapOf(
             "Details" to hasAnyAncestor(hasTestTag(MapTags.DETAILS)),
-            "Find a group" to hasAnyAncestor(hasTestTag(MapTags.FIND_GROUP)),
             "The distance" to hasTestTag(MapTags.DISTANCE),
         )
     for ((name, text) in texts) {

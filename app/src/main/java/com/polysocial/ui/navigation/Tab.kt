@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (removed the deferred Events action for M3, #381).
 // Contributors: OpenAI Codex (6.2 Sol, high; Friends destination, #360).
 // Contributors: Claude Opus 5.5 (the Scan a friend's code route, #359); Konstantinos Perdikeas
 // (directed, reviewed and owns it).
@@ -64,7 +65,7 @@ enum class Tab(
       R.string.loading_events,
       C.Tag.nav_item_events,
       C.Tag.screen_events,
-      TabAction.NOTIFICATIONS,
+      null,
   ),
   MAP(
       "map",

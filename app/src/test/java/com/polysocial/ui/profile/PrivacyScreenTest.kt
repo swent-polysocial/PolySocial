@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (Events has no M3 notification action, #381).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared Kotlin test setup, #502).
 // Contributors: OpenAI Codex (updated profile privacy notice tests, #449); Claude (Opus 5.5,
 // Anthropic) (the audience tests use the student-only ViewModel after review, #449).
@@ -289,7 +290,7 @@ class PrivacyScreenTest {
     rule.onNodeWithTag(C.Tag.create_event_screen).assertIsDisplayed()
     rule.onNodeWithTag(C.Tag.bottom_nav).assertDoesNotExist()
     rule.runOnIdle { navController.popBackStack() }
-    rule.onNodeWithTag(TabAction.NOTIFICATIONS.tag).assertIsDisplayed()
+    rule.onNodeWithTag(TabAction.NOTIFICATIONS.tag).assertDoesNotExist()
     rule.onNodeWithTag(C.Tag.create_event_button).assertIsDisplayed()
   }
 

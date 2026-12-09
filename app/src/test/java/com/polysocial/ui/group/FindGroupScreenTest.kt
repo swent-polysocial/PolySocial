@@ -2,6 +2,7 @@
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude (Opus 5.5, Anthropic) wrote these tests of the Find a group screen, #233,
 // and the refusal, place, starting and initials cases after review; the friend reason, #497.
+// Contributors: OpenAI Codex (checked the M3 recovery button label and action, #381).
 package com.polysocial.ui.group
 
 import android.content.Context
@@ -232,7 +233,7 @@ class FindGroupScreenTest {
   }
 
   @Test
-  fun aFailedRead_showsCouldNotLoad_andRetryShowsTheGroups() {
+  fun aFailedRead_showsCouldNotLoad_andTryAgainShowsTheGroups() {
     groups.readFailure = FakeGroupRepository.ReadFailure.UNEXPECTED
     val group = groups.seedGroup(EVENT, listOf("lea"))
     showRoute()
@@ -240,7 +241,7 @@ class FindGroupScreenTest {
     rule.onNodeWithText(string(R.string.find_group_error_title)).assertIsDisplayed()
 
     groups.readFailure = null
-    rule.onNodeWithText(string(R.string.retry)).performClick()
+    rule.onNodeWithText("Try again").assertIsDisplayed().performClick()
     settle()
 
     rule.onNodeWithTag(FindGroupTags.card(group.id)).assertIsDisplayed()
