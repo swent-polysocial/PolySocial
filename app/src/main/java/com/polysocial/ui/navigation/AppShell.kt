@@ -50,6 +50,8 @@
 // Konstantinos Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (the album photo route, #426); Konstantinos Perdikeas
 // (directed, reviewed and owns it).
+// Contributors: Gemini 4 Neon (high) (wired Search chats on TabAction.SEARCH_CHATS and shared the
+// Chats graph ViewModel owner, #646), under Lucas Pinto Ricardo's supervision and approval.
 package com.polysocial.ui.navigation
 
 import androidx.compose.foundation.layout.Box
@@ -91,6 +93,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -118,6 +121,7 @@ import com.polysocial.ui.chat.GroupChatRoute
 import com.polysocial.ui.chat.GroupChatViewModel
 import com.polysocial.ui.chat.OneToOneChatRoute
 import com.polysocial.ui.chat.OneToOneChatViewModel
+import com.polysocial.ui.chat.SearchChatsRoute
 import com.polysocial.ui.event.album.AlbumPhotoRoute
 import com.polysocial.ui.event.album.AlbumPhotoViewModel
 import com.polysocial.ui.event.album.AlbumRoute
@@ -148,6 +152,18 @@ import com.polysocial.ui.theme.Ink
 import com.polysocial.ui.theme.Ink3
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+
+/**
+ * Navigation callbacks for Search chats (#646): [chatsViewModelStoreOwner] shares the Chats tab's
+ * loaded [com.polysocial.ui.chat.ChatsViewModel], [onBack] returns to Chats, and [onOpenChat] /
+ * [onOpenOneToOneChat] open the selected conversation.
+ */
+data class SearchChatsNavigation(
+    val chatsViewModelStoreOwner: ViewModelStoreOwner,
+    val onBack: () -> Unit,
+    val onOpenChat: (eventId: String, groupId: String) -> Unit,
+    val onOpenOneToOneChat: (pairId: String) -> Unit,
+)
 
 /**
  * Tabs that open Create Event from a "+" button: over the Events list, and among the map's overlays
@@ -319,6 +335,14 @@ fun AppShell(
         { onOpenChat, onOpenOneToOneChat ->
           ChatsRoute(onOpenChat, onOpenOneToOneChat = onOpenOneToOneChat)
         },
+    searchChatsContent: @Composable (SearchChatsNavigation) -> Unit = { navigation ->
+      SearchChatsRoute(
+          onBack = navigation.onBack,
+          onOpenChat = navigation.onOpenChat,
+          onOpenOneToOneChat = navigation.onOpenOneToOneChat,
+          chatsViewModelStoreOwner = navigation.chatsViewModelStoreOwner,
+      )
+    },
     friendsContent: @Composable (FriendsNavigation) -> Unit = { navigation ->
       FriendsRoute(
           onBack = navigation.onBack,
@@ -364,6 +388,7 @@ fun AppShell(
           destination?.route != currentTab.studentProfileRoute &&
           destination?.route != currentTab.myProfileRoute &&
           destination?.route != currentTab.editProfileRoute &&
+          destination?.route != Tab.CHATS.routeOf(TabAction.SEARCH_CHATS) &&
           !profileRowScreen
   // The app bar action (TabAction, set per tab in Tab.action) shows only on the current tab's root
   // screen: it is hidden on the screens opened from there, including the one the action opens.
@@ -441,7 +466,10 @@ fun AppShell(
                     )
                 else profileContent(loggedOut)
               }
-              Tab.CHATS ->
+              Tab.CHATS -> {
+                val chatsGraphEntry =
+                    remember(entry) { navController.getBackStackEntry(Tab.CHATS.route) }
+                CompositionLocalProvider(LocalViewModelStoreOwner provides chatsGraphEntry) {
                   chatsContent(
                       { eventId, groupId ->
                         if (entry.isResumed)
@@ -452,6 +480,8 @@ fun AppShell(
                         if (entry.isResumed) navController.navigate(tab.oneToOneChatRoute(pairId))
                       },
                   )
+                }
+              }
             }
           }
         }
@@ -525,7 +555,28 @@ fun AppShell(
           }
         }
         tab.action?.let { action ->
-          composable(tab.routeOf(action)) { PlaceholderActionScreen(action) }
+          composable(tab.routeOf(action)) { entry ->
+            if (action == TabAction.SEARCH_CHATS) {
+              val chatsGraphEntry =
+                  remember(entry) { navController.getBackStackEntry(Tab.CHATS.route) }
+              searchChatsContent(
+                  SearchChatsNavigation(
+                      chatsViewModelStoreOwner = chatsGraphEntry,
+                      onBack = { if (entry.isResumed) navController.popBackStack() },
+                      onOpenChat = { eventId, groupId ->
+                        if (entry.isResumed) {
+                          navController.navigate(tab.groupChatRoute(eventId, groupId))
+                        }
+                      },
+                      onOpenOneToOneChat = { pairId ->
+                        if (entry.isResumed) navController.navigate(tab.oneToOneChatRoute(pairId))
+                      },
+                  )
+              )
+            } else {
+              PlaceholderActionScreen(action)
+            }
+          }
         }
         composable(
             tab.eventDetailRoute,
