@@ -4,9 +4,16 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the Chats tab's stand-in, #364).
 // Contributors: Claude (Opus 5.5, Anthropic) (the Chats tab's stand-in takes the one-to-one opener,
 // #432).
+// Contributors: Gemini 4 Neon (high) (updated tests for Search chats replacing the Chats search
+// placeholder, #646), under Lucas Pinto Ricardo's supervision and approval.
 package com.polysocial.ui.navigation
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -17,11 +24,14 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.polysocial.R
 import com.polysocial.resources.C
 import com.polysocial.ui.theme.PolySocialTheme
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -34,6 +44,9 @@ class AppBarActionTest {
 
   private fun string(id: Int, vararg args: Any) = composeTestRule.activity.getString(id, *args)
 
+  private var chatsOwner: ViewModelStoreOwner? = null
+  private var searchChatsOwner: ViewModelStoreOwner? = null
+
   @Before
   fun setUp() {
     composeTestRule.setContent {
@@ -41,7 +54,32 @@ class AppBarActionTest {
         AppShell(
             eventsContent = { TabRootScreen(Tab.EVENTS) },
             profileContent = { TabRootScreen(Tab.PROFILE) },
-            chatsContent = { _, _ -> TabRootScreen(Tab.CHATS) },
+            chatsContent = { _, _ ->
+              chatsOwner = LocalViewModelStoreOwner.current
+              TabRootScreen(Tab.CHATS)
+            },
+            searchChatsContent = { nav ->
+              searchChatsOwner = nav.chatsViewModelStoreOwner
+              Column(Modifier.testTag(SEARCH_CHATS_STUB_TAG)) {
+                Button(onClick = nav.onBack, modifier = Modifier.testTag(SEARCH_CHATS_BACK_TAG)) {
+                  Text("Back")
+                }
+                Button(
+                    onClick = { nav.onOpenChat("e1", "g1") },
+                    modifier = Modifier.testTag(SEARCH_CHATS_OPEN_GROUP_TAG),
+                ) {
+                  Text("Group")
+                }
+                Button(
+                    onClick = { nav.onOpenOneToOneChat("a~b") },
+                    modifier = Modifier.testTag(SEARCH_CHATS_OPEN_PAIR_TAG),
+                ) {
+                  Text("Direct")
+                }
+              }
+            },
+            groupChatContent = { Text("Group chat", Modifier.testTag(GROUP_CHAT_STUB_TAG)) },
+            oneToOneChatContent = { Text("Direct chat", Modifier.testTag(ONE_TO_ONE_STUB_TAG)) },
             mapContent = { _, _ -> TabRootScreen(Tab.MAP) },
         )
       }
@@ -58,8 +96,6 @@ class AppBarActionTest {
   private fun assertNoActionShown() {
     TabAction.entries.forEach { composeTestRule.onAllNodesWithTag(it.tag).assertCountEquals(0) }
   }
-
-  private val tabsWithActions = Tab.entries.filter { it.action != null }
 
   @Test
   fun chats_showTheirFigmaAction() {
@@ -104,28 +140,97 @@ class AppBarActionTest {
   }
 
   @Test
-  fun anAction_opensItsPlaceholderInsideTheTab_andBackReturnsToTheTabRoot() {
-    tabsWithActions.forEach { tab ->
-      val action = tab.action!!
-      select(tab)
+  fun notificationsAction_opensItsPlaceholderInsideTheTab_andBackReturnsToTheTabRoot() {
+    val tab = Tab.EVENTS
+    val action = TabAction.NOTIFICATIONS
+    select(tab)
 
-      composeTestRule.onNodeWithTag(action.tag).performClick()
+    composeTestRule.onNodeWithTag(action.tag).performClick()
 
-      composeTestRule.onNodeWithTag(action.screenTag).assertIsDisplayed()
-      composeTestRule
-          .onNodeWithText(string(R.string.placeholder_coming_soon, string(action.label)))
-          .assertIsDisplayed()
-      composeTestRule.onNodeWithTag(C.Tag.app_bar_title).assertTextEquals(string(tab.label))
-      composeTestRule.onNodeWithTag(tab.navItemTag).assertIsSelected()
-      // The screen an action opens doesn't offer the action again.
-      assertNoActionShown()
+    composeTestRule.onNodeWithTag(action.screenTag).assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(string(R.string.placeholder_coming_soon, string(action.label)))
+        .assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.app_bar_title).assertTextEquals(string(tab.label))
+    composeTestRule.onNodeWithTag(tab.navItemTag).assertIsSelected()
+    // The screen an action opens doesn't offer the action again.
+    assertNoActionShown()
 
-      pressBack()
+    pressBack()
 
-      composeTestRule.onNodeWithTag(tab.screenTag).assertIsDisplayed()
-      composeTestRule.onAllNodesWithTag(action.screenTag).assertCountEquals(0)
-      composeTestRule.onNodeWithTag(action.tag).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(tab.screenTag).assertIsDisplayed()
+    composeTestRule.onAllNodesWithTag(action.screenTag).assertCountEquals(0)
+    composeTestRule.onNodeWithTag(action.tag).assertIsDisplayed()
+  }
+
+  @Test
+  fun searchChatsAction_opensFullScreenSearch_andNavigatesToChatsAndBack() {
+    select(Tab.CHATS)
+
+    composeTestRule.onNodeWithTag(TabAction.SEARCH_CHATS.tag).performClick()
+
+    composeTestRule.onNodeWithTag(SEARCH_CHATS_STUB_TAG).assertIsDisplayed()
+    assertSame(chatsOwner, searchChatsOwner)
+    composeTestRule.onAllNodesWithTag(C.Tag.app_bar_title).assertCountEquals(0)
+    composeTestRule.onAllNodesWithTag(Tab.CHATS.navItemTag).assertCountEquals(0)
+    assertNoActionShown()
+
+    composeTestRule.onNodeWithTag(SEARCH_CHATS_OPEN_GROUP_TAG).performClick()
+    composeTestRule.onNodeWithTag(GROUP_CHAT_STUB_TAG).assertIsDisplayed()
+    pressBack()
+    composeTestRule.onNodeWithTag(SEARCH_CHATS_STUB_TAG).assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag(SEARCH_CHATS_OPEN_PAIR_TAG).performClick()
+    composeTestRule.onNodeWithTag(ONE_TO_ONE_STUB_TAG).assertIsDisplayed()
+    pressBack()
+    composeTestRule.onNodeWithTag(SEARCH_CHATS_STUB_TAG).assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag(SEARCH_CHATS_BACK_TAG).performClick()
+    composeTestRule.onNodeWithTag(Tab.CHATS.screenTag).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(TabAction.SEARCH_CHATS.tag).assertIsDisplayed()
+  }
+
+  @Test
+  fun searchChats_doubleTapBack_returnsToChatsRootOnce() {
+    select(Tab.CHATS)
+    composeTestRule.onNodeWithTag(TabAction.SEARCH_CHATS.tag).performClick()
+    composeTestRule.onNodeWithTag(SEARCH_CHATS_STUB_TAG).assertIsDisplayed()
+
+    // Second tap lands during the exit transition, before Search chats leaves the stack.
+    composeTestRule.mainClock.autoAdvance = false
+    try {
+      composeTestRule.onNodeWithTag(SEARCH_CHATS_BACK_TAG).performClick()
+      composeTestRule.mainClock.advanceTimeBy(50)
+      composeTestRule.onNodeWithTag(SEARCH_CHATS_BACK_TAG).performClick()
+    } finally {
+      composeTestRule.mainClock.autoAdvance = true
     }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(Tab.CHATS.screenTag).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(TabAction.SEARCH_CHATS.tag).assertIsDisplayed()
+  }
+
+  @Test
+  fun searchChats_doubleTapOpenResult_navigatesOnce() {
+    select(Tab.CHATS)
+    composeTestRule.onNodeWithTag(TabAction.SEARCH_CHATS.tag).performClick()
+    composeTestRule.onNodeWithTag(SEARCH_CHATS_STUB_TAG).assertIsDisplayed()
+
+    composeTestRule.mainClock.autoAdvance = false
+    try {
+      composeTestRule.onNodeWithTag(SEARCH_CHATS_OPEN_GROUP_TAG).performClick()
+      composeTestRule.mainClock.advanceTimeBy(50)
+      composeTestRule.onNodeWithTag(SEARCH_CHATS_OPEN_GROUP_TAG).performClick()
+      composeTestRule.onNodeWithTag(SEARCH_CHATS_OPEN_PAIR_TAG).performClick()
+    } finally {
+      composeTestRule.mainClock.autoAdvance = true
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(GROUP_CHAT_STUB_TAG).assertIsDisplayed()
+    pressBack()
+    composeTestRule.onNodeWithTag(SEARCH_CHATS_STUB_TAG).assertIsDisplayed()
   }
 
   @Test
@@ -139,5 +244,14 @@ class AppBarActionTest {
     select(Tab.CHATS)
 
     composeTestRule.onNodeWithTag(TabAction.SEARCH_CHATS.screenTag).assertIsDisplayed()
+  }
+
+  private companion object {
+    const val SEARCH_CHATS_STUB_TAG = "search_chats_stub"
+    const val SEARCH_CHATS_BACK_TAG = "search_chats_stub_back"
+    const val SEARCH_CHATS_OPEN_GROUP_TAG = "search_chats_stub_group"
+    const val SEARCH_CHATS_OPEN_PAIR_TAG = "search_chats_stub_pair"
+    const val GROUP_CHAT_STUB_TAG = "group_chat_stub"
+    const val ONE_TO_ONE_STUB_TAG = "one_to_one_stub"
   }
 }
