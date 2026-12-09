@@ -1,5 +1,6 @@
-// Contributors: Claude (Opus 5.5, Anthropic) (the tests of the queue of photos being added, #388);
-// Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (the tests of the queue of photos being added, #388;
+// Retry after a lost create answer, after Lucas's review); Konstantinos Perdikeas (directed,
+// reviewed and owns it).
 package com.polysocial.model.photo
 
 import android.net.Uri
@@ -126,6 +127,29 @@ class PhotoUploadsTest {
     assertEquals(emptyList<LocalUpload>(), uploads.uploads.value)
     // Retry reused the picture kept on this phone: it wasn't prepared again.
     assertEquals(listOf(first), preparer.prepared)
+  }
+
+  @Test
+  fun aCreateWhoseAnswerIsLost_isFinishedByRetry_inItsOwnSlot_neverASecond() = runTest {
+    val uploads = uploads()
+    repository.loseCreateAnswer = true
+
+    uploads.add("e1", listOf(first))
+    runCurrent()
+    val failed = uploads.uploads.value.single()
+    assertTrue(failed.failed)
+    assertNull(failed.pending)
+    val lost = repository.photoOf("e1", "u1_0")!!
+    assertEquals(lost.uploadId, failed.uploadId)
+
+    repository.loseCreateAnswer = false
+    uploads.retry(failed.id)
+    runCurrent()
+
+    assertEquals(PhotoStatus.READY, repository.photoOf("e1", "u1_0")?.status)
+    assertEquals(lost.uploadId, repository.photoOf("e1", "u1_0")?.uploadId)
+    assertNull(repository.photoOf("e1", "u1_1"))
+    assertEquals(emptyList<LocalUpload>(), uploads.uploads.value)
   }
 
   @Test
