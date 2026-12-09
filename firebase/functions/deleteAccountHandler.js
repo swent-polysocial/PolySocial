@@ -13,6 +13,7 @@
 // format shared with the tests, #517 review).
 // Contributors: Claude (Opus 5.5, Anthropic) (the user's check-ins, #472); Konstantinos Perdikeas
 // (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (the read markers in the KDoc, #458).
 
 const { HttpsError } = require("firebase-functions/v2/https");
 const { leaveUserChats } = require("./chats");
@@ -61,7 +62,8 @@ const TRANSIENT_CODES = new Set([
  * profile `publicProfiles/{uid}` (#229), together, with their username (#448), then their
  * registrations for events (#275), then their check-ins (#472), then their friend requests and
  * friendships (#357), then their
- * place in their one-to-one chats and their delete-for-me markers (#429, see chats.js), then their
+ * place in their one-to-one chats, their delete-for-me markers (#429) and their read markers
+ * (#458, see chats.js), then their
  * messages' author links and group memberships (#241), then their Firebase Auth user.
  * Returns `{ deleted: true }` only once all are gone. The same
  * transaction writes the deletion marker `deletedAccounts/{uid}`: the deleted user's ID token stays
