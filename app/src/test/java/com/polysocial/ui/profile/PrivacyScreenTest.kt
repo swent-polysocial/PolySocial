@@ -351,7 +351,7 @@ class PrivacyScreenTest {
     rule.onNodeWithTag(C.Tag.privacy_chats).performScrollTo().assertIsDisplayed()
     rule.onNodeWithText(text(R.string.privacy_chats_body)).assertIsDisplayed()
     rule.onNodeWithTag(C.Tag.privacy_full_notice).performScrollTo().performClick()
-    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 8 December 2026")
+    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 9 December 2026")
   }
 
   @Test
@@ -552,13 +552,13 @@ class PrivacyScreenTest {
                 "before it is uploaded.",
         )
     rule.onNodeWithTag(C.Tag.privacy_full_notice).performScrollTo().performClick()
-    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 8 December 2026")
+    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 9 December 2026")
     rule
         .onNodeWithText(text(R.string.privacy_notice_account_body))
         .says(
             "resized on your phone to at most 512 × 512 pixels and saved again as a JPEG of at " +
                 "most 500 KB, which drops its location, camera details and time taken",
-            "only that copy is uploaded, to Firebase Cloud Storage",
+            "only that copy is uploaded, to Firebase Cloud Storage in the United States",
             "Any verified EPFL student can view it, even on a private profile; associations " +
                 "cannot.",
             "Removing it in Edit profile deletes it, and deleting your account deletes it too.",
@@ -613,7 +613,7 @@ class PrivacyScreenTest {
                 "there.",
             "Deleting your account doesn't erase a group message's text; only unsending does.",
         )
-    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 8 December 2026")
+    rule.onNodeWithTag(C.Tag.privacy_notice_date).assertTextEquals("Updated 9 December 2026")
   }
 
   @Test
