@@ -7,7 +7,11 @@ package com.polysocial.ui.event.album
 
 import android.content.Context
 import android.graphics.Bitmap
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -20,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.polysocial.R
@@ -376,6 +381,25 @@ class AlbumScreenTest {
     absent(AlbumTags.EMPTY)
     rule.onNodeWithTag(AlbumAddTags.FAILED_TILE).performClick()
     assertEquals(listOf<UploadTile>(UploadTile.Lost(left)), retriedUploads)
+  }
+
+  @Test
+  fun aFailedPhoto_offersRetry_toTalkBack_byName() {
+    showAdding(
+        loaded(emptyList())
+            .copy(adding = AddPhotos.Open(9, lastDay, 0), uploads = listOf(UploadTile.Failed(2)))
+    )
+
+    val retry = context.getString(R.string.album_upload_retry)
+    rule
+        .onNodeWithTag(AlbumAddTags.FAILED_TILE)
+        .assert(
+            SemanticsMatcher("its click is named $retry") {
+              it.config.getOrNull(SemanticsActions.OnClick)?.label == retry
+            }
+        )
+        .performSemanticsAction(SemanticsActions.OnClick)
+    assertEquals(listOf<UploadTile>(UploadTile.Failed(2)), retriedUploads)
   }
 
   @Test
