@@ -22,7 +22,7 @@ const {
 
 // emulators:exec sets these for the emulators it starts.
 emulatorHost("FIRESTORE_EMULATOR_HOST");
-emulatorHost("FIREBASE_AUTH_EMULATOR_HOST");
+const AUTH_HOST = emulatorHost("FIREBASE_AUTH_EMULATOR_HOST");
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PASSWORD = "fictional-password";
 
