@@ -1,5 +1,6 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, test-first, #426; a replaced
-// photo's Delete, after Lucas's review); Konstantinos Perdikeas (directed, reviewed and owns them).
+// photo's Delete and bounded reads, after Lucas's review); Konstantinos Perdikeas (directed,
+// reviewed and owns them).
 package com.polysocial.ui.event.album
 
 import androidx.lifecycle.SavedStateHandle
@@ -25,6 +26,7 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -492,6 +494,77 @@ class AlbumPhotoViewModelTest {
 
         assertEquals(replacement, photos.photoOf(EVENT, "b_0"))
       }
+
+  @Test
+  fun swiping_readsAtMostThreePhotosAtOnce_andSkipsThoseSwipedPastBeforeTheirTurn() =
+      runTest(main.dispatcher) {
+        // Twelve photos, p11 the newest, so the album lists p11, p10, …, p0.
+        for (i in 0..11) seed("p${i}_0", minutesAgo = 100L - i, full = i.toByte())
+        val reads = CountingReads(photos)
+        photos.readGate = CompletableDeferred()
+        val vm = viewModel(opened = "p11_0", repository = reads)
+
+        // Eight swipes while every download is slow.
+        for (i in 10 downTo 3) {
+          vm.select("p${i}_0")
+          runCurrent()
+        }
+        assertEquals("p3_0", shownId(vm))
+        assertEquals(3, reads.most)
+
+        photos.readGate?.complete(Unit)
+        runCurrent()
+
+        // The three started first, then only the pages near p3: those swiped past were skipped.
+        assertEquals(listOf("p11_0", "p10_0", "p9_0"), reads.started.take(3))
+        assertEquals(setOf("p4_0", "p3_0", "p2_0"), reads.started.drop(3).toSet())
+        assertEquals(6, reads.started.size)
+        assertArrayEquals(byteArrayOf(3), (viewing(vm).current.image as PhotoImage.Shown).bytes)
+      }
+
+  @Test
+  fun aSlowPhotoSwipedAwayAndBack_isDownloadedOnce() =
+      runTest(main.dispatcher) {
+        for (i in 0..11) seed("p${i}_0", minutesAgo = 100L - i, full = i.toByte())
+        val reads = CountingReads(photos)
+        val slow = CompletableDeferred<Unit>()
+        reads.gates["p11_0"] = slow
+        val vm = viewModel(opened = "p11_0", repository = reads)
+        // p11 leaves the pages kept, then comes back while its download still runs.
+        for (id in listOf("p10_0", "p9_0", "p8_0", "p9_0", "p10_0")) {
+          vm.select(id)
+          runCurrent()
+        }
+
+        slow.complete(Unit)
+        runCurrent()
+
+        assertEquals(1, reads.started.count { it == "p11_0" })
+        assertArrayEquals(byteArrayOf(11), (imageOf(vm, "p11_0") as PhotoImage.Shown).bytes)
+      }
+
+  /**
+   * Records the full-photo downloads started, and the most running at once. A photo with a gate
+   * downloads only once its gate completes.
+   */
+  private class CountingReads(private val photos: FakePhotoRepository) : PhotoRepository by photos {
+    val started = mutableListOf<String>()
+    val gates = mutableMapOf<String, CompletableDeferred<Unit>>()
+    var most = 0
+    private var running = 0
+
+    override suspend fun readFullPhoto(photo: Photo): PhotoBytesResult {
+      started += photo.id
+      running++
+      most = maxOf(most, running)
+      try {
+        gates[photo.id]?.await()
+        return photos.readFullPhoto(photo)
+      } finally {
+        running--
+      }
+    }
+  }
 
   /** Deletes [id] and adds a new upload in its slot, as another of the student's phones would. */
   private fun FakePhotoRepository.replaceInItsSlot(id: String): Photo {

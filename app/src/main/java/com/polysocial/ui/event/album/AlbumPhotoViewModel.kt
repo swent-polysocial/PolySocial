@@ -1,5 +1,5 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the full-screen photo and its Delete, written
-// test-first, #426; Delete bound to its upload, after Lucas's review);
+// test-first, #426; Delete bound to its upload and bounded reads, after Lucas's review);
 // Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.event.album
 
@@ -41,6 +41,8 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 /** A full-screen photo's picture. */
 sealed interface PhotoImage {
@@ -137,6 +139,10 @@ sealed interface AlbumPhotoUiState {
  * and have Delete, which asks first and keeps the photo, with Try again, when it is refused offline
  * or fails. The question and Try again are about the upload asked for: once it is gone, even if a
  * new photo took its slot, they close (Lucas's review).
+ *
+ * At most [MAX_PARALLEL_READS] pictures download at once, and a download still waiting for its turn
+ * is skipped once its page is no longer near the photo shown, so fast swipes on a slow connection
+ * don't pile up downloads (Lucas's review).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -336,13 +342,25 @@ constructor(
       }
       kept
     }
-    for (photo in toRead) viewModelScope.launch { read(photo) }
+    for (photo in toRead) {
+      // Already waiting for its turn or downloading: that read fills it in.
+      if (queued.add(keyOf(photo))) viewModelScope.launch { read(photo) }
+    }
   }
 
   private suspend fun read(photo: Photo) {
-    val result = reader.fullPhoto(photo)
     val image =
-        if (result is PhotoBytesResult.Bytes) PhotoImage.Shown(result.bytes) else PhotoImage.Missing
+        try {
+          reads.withPermit {
+            // Swiped far away while waiting for its turn: no longer needed, so not downloaded.
+            if (keyOf(photo) !in images.value) return
+            val result = reader.fullPhoto(photo)
+            if (result is PhotoBytesResult.Bytes) PhotoImage.Shown(result.bytes)
+            else PhotoImage.Missing
+          }
+        } finally {
+          queued.remove(keyOf(photo))
+        }
     // Only while it is still among the pages kept: one swiped far away meanwhile is forgotten.
     images.update { if (keyOf(photo) in it) it + (keyOf(photo) to image) else it }
   }
@@ -407,12 +425,21 @@ constructor(
 
   private fun Photo.isSameUpload(other: Photo) = keyOf(this) == keyOf(other)
 
+  /** Bounds the downloads running at once. */
+  private val reads = Semaphore(MAX_PARALLEL_READS)
+
+  /** The pictures ([keyOf]) waiting for their turn or downloading, each read once. */
+  private val queued = mutableSetOf<Pair<String, String>>()
+
   companion object {
     /** The navigation argument holding the photo opened. */
     const val PHOTO_ID_ARG = "photoId"
 
     /** How long the album's first listing may take before the screen goes back to the album. */
     const val LOAD_TIMEOUT_MILLIS = 10_000L
+
+    /** The most pictures downloading at once: the photo shown and its two neighbours. */
+    const val MAX_PARALLEL_READS = 3
 
     private const val STOP_TIMEOUT_MILLIS = 5_000L
   }
