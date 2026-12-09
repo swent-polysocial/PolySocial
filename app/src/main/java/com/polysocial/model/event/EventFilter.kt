@@ -1,11 +1,11 @@
-// Contributors: Claude (event filter and search, #114).
+// Contributors: Claude (event filter and search, #114); Gemini 4 Neon (high) (reused shared
+// normalizedForSearch helper, #646), under Lucas Pinto Ricardo's supervision and approval.
 package com.polysocial.model.event
 
 import com.polysocial.model.location.straightLineDistanceMeters
-import java.text.Normalizer
+import com.polysocial.model.text.normalizedForSearch
 import java.time.LocalDate
 import java.time.ZoneId
-import java.util.Locale
 
 /**
  * What the student filters the loaded events by (#114). Every criterion is optional: the empty
@@ -79,19 +79,3 @@ fun filterEvents(
             straightLineDistanceMeters(userLocation, event.location) <= maxDistance)
   }
 }
-
-/**
- * Lower case without accents, so a search ignores both. NFD splits "é" into "e" and its accent, but
- * leaves letters such as "œ" whole, so those are spelled out ("cœur" becomes "coeur").
- */
-private fun String.normalizedForSearch(): String =
-    Normalizer.normalize(this, Normalizer.Form.NFD)
-        .replace(COMBINING_MARKS, "")
-        .lowercase(Locale.ROOT)
-        .replace(UNDECOMPOSED_LETTERS) { LETTER_SPELLINGS.getValue(it.value) }
-
-private val COMBINING_MARKS = Regex("\\p{Mn}+")
-
-private val LETTER_SPELLINGS = mapOf("œ" to "oe", "æ" to "ae", "ß" to "ss", "ø" to "o")
-
-private val UNDECOMPOSED_LETTERS = Regex("[œæßø]")
