@@ -1,5 +1,5 @@
-// Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, test-first, #426); Konstantinos
-// Perdikeas (directed, reviewed and owns them).
+// Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, test-first, #426; a replaced
+// photo's Delete, after Lucas's review); Konstantinos Perdikeas (directed, reviewed and owns them).
 package com.polysocial.ui.event.album
 
 import androidx.lifecycle.SavedStateHandle
@@ -126,6 +126,10 @@ class AlbumPhotoViewModelTest {
 
   private fun imageOf(vm: AlbumPhotoViewModel, id: String) =
       viewing(vm).pages.single { it.photo.id == id }.image
+
+  /** The photo of the page [id], as the screen passes it to Delete. */
+  private fun pageOf(vm: AlbumPhotoViewModel, id: String) =
+      viewing(vm).pages.single { it.photo.id == id }.photo
 
   private fun scripted(listings: MutableSharedFlow<AlbumPhotos>) =
       object : PhotoRepository by photos {
@@ -344,10 +348,10 @@ class AlbumPhotoViewModelTest {
         seed("a_0", minutesAgo = 30, uploader = STUDENT)
         val vm = viewModel(opened = "a_0")
 
-        vm.askDelete("a_0")
+        vm.askDelete(pageOf(vm, "a_0"))
         runCurrent()
         assertEquals(
-            PhotoDeletion("a_0", PhotoDeletion.Stage.CONFIRMING),
+            PhotoDeletion(photos.photoOf(EVENT, "a_0")!!, PhotoDeletion.Stage.CONFIRMING),
             viewing(vm).deletion,
         )
 
@@ -364,7 +368,7 @@ class AlbumPhotoViewModelTest {
         seed("b_0", minutesAgo = 20, uploader = STUDENT)
         val vm = viewModel(opened = "b_0")
 
-        vm.askDelete("b_0")
+        vm.askDelete(pageOf(vm, "b_0"))
         vm.confirmDelete()
         runCurrent()
 
@@ -381,10 +385,13 @@ class AlbumPhotoViewModelTest {
         val vm = viewModel(opened = "b_0")
         photos.deleteFailure = DeletePhotoResult.NetworkError
 
-        vm.askDelete("b_0")
+        vm.askDelete(pageOf(vm, "b_0"))
         vm.confirmDelete()
         runCurrent()
-        assertEquals(PhotoDeletion("b_0", PhotoDeletion.Stage.OFFLINE), viewing(vm).deletion)
+        assertEquals(
+            PhotoDeletion(photos.photoOf(EVENT, "b_0")!!, PhotoDeletion.Stage.OFFLINE),
+            viewing(vm).deletion,
+        )
         assertEquals("b_0", shownId(vm))
 
         photos.deleteFailure = null
@@ -401,11 +408,14 @@ class AlbumPhotoViewModelTest {
         val vm = viewModel(opened = "a_0")
         photos.deleteFailure = DeletePhotoResult.UnexpectedError
 
-        vm.askDelete("a_0")
+        vm.askDelete(pageOf(vm, "a_0"))
         vm.confirmDelete()
         runCurrent()
 
-        assertEquals(PhotoDeletion("a_0", PhotoDeletion.Stage.FAILED), viewing(vm).deletion)
+        assertEquals(
+            PhotoDeletion(photos.photoOf(EVENT, "a_0")!!, PhotoDeletion.Stage.FAILED),
+            viewing(vm).deletion,
+        )
         assertEquals("a_0", photos.photoOf(EVENT, "a_0")?.id)
       }
 
@@ -416,7 +426,7 @@ class AlbumPhotoViewModelTest {
         val vm = viewModel(opened = "a_0")
         photos.deleteFailure = DeletePhotoResult.NotAllowed
 
-        vm.askDelete("a_0")
+        vm.askDelete(pageOf(vm, "a_0"))
         vm.confirmDelete()
         runCurrent()
 
@@ -429,7 +439,7 @@ class AlbumPhotoViewModelTest {
         seed("a_0", minutesAgo = 30, uploader = STUDENT)
         seed("b_0", minutesAgo = 20, uploader = STUDENT)
         val vm = viewModel(opened = "b_0")
-        vm.askDelete("b_0")
+        vm.askDelete(pageOf(vm, "b_0"))
         photos.deletePhotoDirectly("b_0")
         runCurrent()
         // The sheet no longer asks about a photo that's gone.
@@ -441,6 +451,56 @@ class AlbumPhotoViewModelTest {
         assertNull(viewing(vm).deletion)
         assertEquals("a_0", shownId(vm))
       }
+
+  @Test
+  fun aConfirmation_whosePhotoIsReplacedInItsSlot_closes_andNeverDeletesTheReplacement() =
+      runTest(main.dispatcher) {
+        seed("a_0", minutesAgo = 30, uploader = STUDENT)
+        seed("b_0", minutesAgo = 20, uploader = STUDENT)
+        val vm = viewModel(opened = "b_0")
+        vm.askDelete(pageOf(vm, "b_0"))
+        runCurrent()
+
+        // Another phone deletes b_0 and adds a new photo in the same slot meanwhile.
+        val replacement = photos.replaceInItsSlot("b_0")
+        runCurrent()
+        assertNull(viewing(vm).deletion)
+
+        vm.confirmDelete()
+        runCurrent()
+        assertEquals(replacement, photos.photoOf(EVENT, "b_0"))
+      }
+
+  @Test
+  fun tryAgain_afterThePhotoWasReplacedInItsSlot_neverDeletesTheReplacement() =
+      runTest(main.dispatcher) {
+        seed("b_0", minutesAgo = 20, uploader = STUDENT)
+        val vm = viewModel(opened = "b_0")
+        photos.deleteFailure = DeletePhotoResult.NetworkError
+        vm.askDelete(pageOf(vm, "b_0"))
+        vm.confirmDelete()
+        runCurrent()
+        assertEquals(PhotoDeletion.Stage.OFFLINE, viewing(vm).deletion?.stage)
+
+        photos.deleteFailure = null
+        val replacement = photos.replaceInItsSlot("b_0")
+        runCurrent()
+        assertNull(viewing(vm).deletion)
+        // Try again, as a notice still on screen would.
+        vm.confirmDelete()
+        runCurrent()
+
+        assertEquals(replacement, photos.photoOf(EVENT, "b_0"))
+      }
+
+  /** Deletes [id] and adds a new upload in its slot, as another of the student's phones would. */
+  private fun FakePhotoRepository.replaceInItsSlot(id: String): Photo {
+    val old = requireNotNull(photoOf(EVENT, id))
+    deletePhotoDirectly(id)
+    val replacement = old.copy(uploadId = "upload-$id-new")
+    seedPhoto(replacement, PreparedPhoto(byteArrayOf(9), byteArrayOf(9)))
+    return replacement
+  }
 
   /** Deletes the photo [id] as another device would, so the listener drops it. */
   private fun FakePhotoRepository.deletePhotoDirectly(id: String) {

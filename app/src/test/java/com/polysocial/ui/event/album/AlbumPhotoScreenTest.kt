@@ -45,7 +45,7 @@ class AlbumPhotoScreenTest {
       AlbumPhotoActions(
           onClose = { calls += "close" },
           onSelect = { calls += "select $it" },
-          onAskDelete = { calls += "ask $it" },
+          onAskDelete = { calls += "ask ${it.id}/${it.uploadId}" },
           onConfirmDelete = { calls += "confirm" },
           onCloseDelete = { calls += "keep" },
       )
@@ -100,7 +100,7 @@ class AlbumPhotoScreenTest {
     rule.onNodeWithTag(AlbumPhotoTags.TIME).assertTextEquals("Sat 3 Oct · 22:02")
     rule.onNodeWithTag(AlbumPhotoTags.POSITION).assertTextEquals("2 of 3")
     rule.onNodeWithTag(AlbumPhotoTags.DELETE).assertIsDisplayed().performClick()
-    assertEquals(listOf("select b_0", "ask b_0"), calls)
+    assertEquals(listOf("select b_0", "ask b_0/upload-b_0"), calls)
   }
 
   @Test
@@ -156,7 +156,8 @@ class AlbumPhotoScreenTest {
     show(
         viewing(
             page("a_0", PhotoUploader.You),
-            deletion = PhotoDeletion("a_0", PhotoDeletion.Stage.CONFIRMING),
+            deletion =
+                PhotoDeletion(page("a_0", PhotoUploader.You).photo, PhotoDeletion.Stage.CONFIRMING),
         )
     )
 
@@ -171,7 +172,8 @@ class AlbumPhotoScreenTest {
     show(
         viewing(
             page("a_0", PhotoUploader.You),
-            deletion = PhotoDeletion("a_0", PhotoDeletion.Stage.CONFIRMING),
+            deletion =
+                PhotoDeletion(page("a_0", PhotoUploader.You).photo, PhotoDeletion.Stage.CONFIRMING),
         )
     )
 
@@ -185,7 +187,8 @@ class AlbumPhotoScreenTest {
     show(
         viewing(
             page("a_0", PhotoUploader.You),
-            deletion = PhotoDeletion("a_0", PhotoDeletion.Stage.FAILED),
+            deletion =
+                PhotoDeletion(page("a_0", PhotoUploader.You).photo, PhotoDeletion.Stage.FAILED),
         )
     )
 
@@ -199,7 +202,8 @@ class AlbumPhotoScreenTest {
     show(
         viewing(
             page("a_0", PhotoUploader.You),
-            deletion = PhotoDeletion("a_0", PhotoDeletion.Stage.OFFLINE),
+            deletion =
+                PhotoDeletion(page("a_0", PhotoUploader.You).photo, PhotoDeletion.Stage.OFFLINE),
         )
     )
 
@@ -213,7 +217,8 @@ class AlbumPhotoScreenTest {
     show(
         viewing(
             page("a_0", PhotoUploader.You),
-            deletion = PhotoDeletion("a_0", PhotoDeletion.Stage.DELETING),
+            deletion =
+                PhotoDeletion(page("a_0", PhotoUploader.You).photo, PhotoDeletion.Stage.DELETING),
         )
     )
 
