@@ -1,7 +1,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the album photo repository contract, #424, from
 // #421's design); Konstantinos Perdikeas (directed, reviewed and owns it).
-// Contributors: Claude (Opus 5.5, Anthropic) (upload reports its pending photo, #388); Konstantinos
-// Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (upload reports its pending photo, and resumes an
+// unconfirmed create, #388); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.photo
 
 import kotlinx.coroutines.flow.Flow
@@ -127,6 +127,14 @@ interface PhotoRepository {
    * full photo, and `ready`. The upload's retries are bounded, so a lost connection ends in
    * [UploadPhotoResult.NetworkError] instead of waiting for minutes.
    *
+   * [onStart] gets the upload ID once, before the document's create, which may be applied even when
+   * its answer is lost. Passed back as [resumeUploadId], a later call first looks for the student's
+   * own document holding it: one still `uploading` is finished like [retryUpload] does (through
+   * [onCreated]), one already `ready` is [UploadPhotoResult.Uploaded] without writing, so Retry
+   * never takes a second slot for it (Lucas's review). When no document holds it, the photo is
+   * added as new, with a new upload ID: reusing one could put its files where a deleted photo's
+   * clean-up is deleting them.
+   *
    * [onCreated] gets the photo once its document is written (`uploading`, without its server time
    * yet), once, so a failure after that can be finished by [retryUpload] in the same slot (#388).
    * It is never called when nothing is written.
@@ -138,6 +146,8 @@ interface PhotoRepository {
   suspend fun upload(
       eventId: String,
       photo: PreparedPhoto,
+      resumeUploadId: String? = null,
+      onStart: (uploadId: String) -> Unit = {},
       onCreated: (Photo) -> Unit = {},
       onProgress: (Float) -> Unit = {},
   ): UploadPhotoResult

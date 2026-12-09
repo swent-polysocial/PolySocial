@@ -1,8 +1,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the fake photo repository's tests, #424);
 // Konstantinos
 // Perdikeas (directed, reviewed and owns it).
-// Contributors: Claude (Opus 5.5, Anthropic) (upload reports its pending photo, #388); Konstantinos
-// Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (upload reports its pending photo, and resumes an
+// unconfirmed create, #388); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.photo
 
 import java.time.Duration
@@ -133,6 +133,54 @@ class FakePhotoRepositoryTest {
 
     assertEquals(listOf(repository.photoOf("e1", "u1_0")), created)
     assertEquals(PhotoStatus.UPLOADING, created.single().status)
+  }
+
+  @Test
+  fun upload_whoseCreateAnswerIsLost_isFoundAgainOnlyByItsUploadId() = runTest {
+    val started = mutableListOf<String>()
+    val created = mutableListOf<Photo>()
+    repository.loseCreateAnswer = true
+    assertEquals(
+        UploadPhotoResult.NetworkError,
+        repository.upload(
+            "e1",
+            prepared,
+            onStart = { started += it },
+            onCreated = { created += it },
+        ),
+    )
+    assertEquals(emptyList<Photo>(), created)
+    val lost = repository.photoOf("e1", "u1_0")!!
+    assertEquals(started.single(), lost.uploadId)
+
+    repository.loseCreateAnswer = false
+    assertEquals(
+        UploadPhotoResult.Uploaded("u1_0"),
+        repository.upload(
+            "e1",
+            prepared,
+            resumeUploadId = lost.uploadId,
+            onCreated = { created += it },
+        ),
+    )
+
+    assertEquals(listOf(lost), created)
+    assertEquals(PhotoStatus.READY, repository.photoOf("e1", "u1_0")?.status)
+    assertSame(prepared, repository.filesOf("e1", "u1_0"))
+    assertNull(repository.photoOf("e1", "u1_1"))
+  }
+
+  @Test
+  fun upload_resumingAnUploadIdNoPhotoHolds_addsANewPhoto() = runTest {
+    val started = mutableListOf<String>()
+
+    assertEquals(
+        UploadPhotoResult.Uploaded("u1_0"),
+        repository.upload("e1", prepared, resumeUploadId = "gone", onStart = { started += it }),
+    )
+
+    assertNotEquals("gone", started.single())
+    assertEquals(started.single(), repository.photoOf("e1", "u1_0")?.uploadId)
   }
 
   @Test

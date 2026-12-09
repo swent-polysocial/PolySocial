@@ -457,6 +457,115 @@ class FirestorePhotoRepositoryTest {
   }
 
   @Test
+  fun upload_whoseCreateIsUnconfirmed_resumesThatDocumentOnRetry_neverASecondSlot() = runTest {
+    // The create commits, but its answer and the server read that would confirm it both fail.
+    failAfterCommitOn[1] = failed(UNAVAILABLE)
+    ownAnswers.addLast(Tasks.forResult(answer()))
+    ownAnswers.addLast(Tasks.forException(failed(UNAVAILABLE)))
+    val started = mutableListOf<String>()
+    val created = mutableListOf<Photo>()
+
+    assertEquals(
+        UploadPhotoResult.NetworkError,
+        repository.upload(
+            "e1",
+            prepared,
+            onStart = { started += it },
+            onCreated = { created += it },
+        ),
+    )
+    val first = started.single()
+    assertEquals(first, server.getValue("u1_0")["uploadId"])
+    assertEquals(emptyList<Photo>(), created)
+    assertTrue(uploads.isEmpty())
+
+    // Retry, with the connection back: the server's copy of that document is finished.
+    ownAnswers.clear()
+    started.clear()
+    assertEquals(
+        UploadPhotoResult.Uploaded("u1_0"),
+        repository.upload(
+            "e1",
+            prepared,
+            resumeUploadId = first,
+            onStart = { started += it },
+            onCreated = { created += it },
+        ),
+    )
+
+    assertEquals(setOf("u1_0"), server.keys)
+    assertEquals("ready", server.getValue("u1_0")["status"])
+    assertEquals(
+        listOf("albums/e1/u1_0/$first/thumb.jpg", "albums/e1/u1_0/$first/full.jpg"),
+        uploads,
+    )
+    assertEquals(
+        listOf(Photo("e1", "u1_0", "u1", first, PhotoStatus.UPLOADING, null, expiresAt)),
+        created,
+    )
+    assertEquals(emptyList<String>(), started)
+  }
+
+  @Test
+  fun upload_resumingAnUploadIdNoDocumentHolds_addsANewPhoto_withANewUploadId() = runTest {
+    // u1_0 is another upload now (the unconfirmed one was deleted and replaced): it stays as it is.
+    ownPhotosAre(stored("u1_0", status = "uploading", upload = "ZZZZZZZZZZZZZZZZZZZZZZ"))
+    val started = mutableListOf<String>()
+
+    assertEquals(
+        UploadPhotoResult.Uploaded("u1_1"),
+        repository.upload("e1", prepared, resumeUploadId = uploadId, onStart = { started += it }),
+    )
+
+    val fresh = started.single()
+    assertNotEquals(uploadId, fresh)
+    assertEquals(fresh, server.getValue("u1_1")["uploadId"])
+    assertEquals("ZZZZZZZZZZZZZZZZZZZZZZ", server.getValue("u1_0")["uploadId"])
+    assertEquals("uploading", server.getValue("u1_0")["status"])
+  }
+
+  @Test
+  fun upload_resumingAReadyPhoto_isUploaded_withoutWritingAgain() = runTest {
+    ownPhotosAre(stored("u1_0", status = "ready"))
+    val started = mutableListOf<String>()
+    val created = mutableListOf<Photo>()
+
+    assertEquals(
+        UploadPhotoResult.Uploaded("u1_0"),
+        repository.upload(
+            "e1",
+            prepared,
+            resumeUploadId = uploadId,
+            onStart = { started += it },
+            onCreated = { created += it },
+        ),
+    )
+
+    assertEquals(0, transactionsRun)
+    assertTrue(uploads.isEmpty())
+    assertEquals(emptyList<String>(), started)
+    assertEquals(emptyList<Photo>(), created)
+  }
+
+  @Test
+  fun upload_reportsItsUploadId_beforeItsCreate_andNoneWhenRefusedBeforeAnything() = runTest {
+    val started = mutableListOf<String>()
+    online = false
+    repository.upload("e1", prepared, onStart = { started += it })
+    assertEquals(emptyList<String>(), started)
+
+    online = true
+    commits.addLast(failed(DEADLINE_EXCEEDED))
+    assertEquals(
+        UploadPhotoResult.NetworkError,
+        repository.upload("e1", prepared, onStart = { started += it }),
+    )
+    // Reported although the create failed: a Retry then finds nothing under it and starts anew.
+    assertEquals(1, started.size)
+    assertTrue(server.isEmpty())
+  }
+
+  @Test
   fun upload_whoseCreateTimesOutWithoutCommitting_fails_withoutFiles() = runTest {
     commits.addLast(failed(DEADLINE_EXCEEDED))
 
