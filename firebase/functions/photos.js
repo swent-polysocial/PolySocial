@@ -45,7 +45,10 @@ async function deleteFolder(storage, folder) {
  * document, in one batch per page, so every file is gone before `deleteAccount` deletes the Auth
  * user and reports success (Lucas's review of #566); the `deletePhotoFiles` trigger each deleted
  * document fires then finds nothing. A failure leaves the documents of the page whose files it
- * was deleting, so a retry finds them again and finishes.
+ * was deleting, so a retry finds them again and finishes. A page's folders are deleted all at
+ * once, up to three Storage requests a photo, without a limit: a student has at most 10 photos
+ * an event (their slots, #421), so a full page of 500 means photos at 50 events or more, and if
+ * the callable still runs out of time, Retry carries on with the documents left.
  *
  * It must run after the deletion marker: from then on the Firestore rules refuse the student a
  * new photo document and the `ready` update, and the Storage rules refuse a new file (#423), so
