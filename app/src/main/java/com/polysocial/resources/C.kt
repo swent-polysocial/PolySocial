@@ -18,6 +18,8 @@
 // Contributors: Claude Opus 5.5 (student profile tags, #368); Konstantinos Perdikeas (directed,
 // reviewed and owns them).
 // Contributors: OpenAI Codex (profile username test tag, #451).
+// Contributors: Gemini 4 Neon (high) (Search chats test tags, #646), under Lucas Pinto Ricardo's
+// supervision and approval.
 package com.polysocial.resources
 
 // Like R, but C
@@ -103,6 +105,16 @@ object C {
     const val privacy_notice_check_in = "privacy_notice_check_in"
 
     const val app_bar_action_search_chats = "app_bar_action_search_chats"
+
+    const val search_chats_screen = "search_chats_screen"
+    const val search_chats_back = "search_chats_back"
+    const val search_chats_input = "search_chats_input"
+    const val search_chats_clear = "search_chats_clear"
+    const val search_chats_empty_query = "search_chats_empty_query"
+    const val search_chats_no_matches = "search_chats_no_matches"
+    const val search_chats_clear_action = "search_chats_clear_action"
+    const val search_chats_results = "search_chats_results"
+    const val search_chats_offline_banner = "search_chats_offline_banner"
 
     const val nav_item_events = "nav_item_events"
     const val nav_item_map = "nav_item_map"
