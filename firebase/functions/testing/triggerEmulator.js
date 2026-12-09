@@ -10,28 +10,14 @@
 const { after, before, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const { deleteApp } = require("firebase-admin/app");
-const { createEmulatorAdmin, clearEmulatorData } = require("./emulatorAdmin");
+const { PROJECT_ID, emulatorHost, createEmulatorAdmin, clearEmulatorData } = require("./emulatorAdmin");
 const { albumFiles } = require("./paths");
 
-// A "demo-" project never reaches a real Firebase project.
-const PROJECT_ID = "demo-polysocial";
 // The demo project's default bucket, the one the Functions emulator gives the functions (#453).
 const BUCKET = `${PROJECT_ID}.appspot.com`;
 const FUNCTIONS_ORIGIN = "http://127.0.0.1:5001";
 // How long a trigger may take to run in the emulator.
 const TIMEOUT_MS = 15_000;
-
-/** The value of the environment variable `name`, which `firebase emulators:exec` sets. */
-function emulatorEnv(name) {
-  const value = process.env[name];
-  if (!value) {
-    throw new Error(
-      `${name} is not set: run this test inside ` +
-        '`firebase emulators:exec --project demo-polysocial --only firestore,auth,functions,storage "..."`.',
-    );
-  }
-  return value;
-}
 
 /**
  * Turns the Functions emulator's background triggers (all but the callables) on or off through
@@ -39,7 +25,7 @@ function emulatorEnv(name) {
  * writes fire none. Turning them on reloads the functions, which takes a few seconds.
  */
 async function setBackgroundTriggers(enabled) {
-  const hub = emulatorEnv("FIREBASE_EMULATOR_HUB");
+  const hub = emulatorHost("FIREBASE_EMULATOR_HUB");
   const action = enabled ? "enableBackgroundTriggers" : "disableBackgroundTriggers";
   const response = await fetch(`http://${hub}/functions/${action}`, { method: "PUT" });
   if (!response.ok) {
@@ -73,7 +59,7 @@ async function clearFirestore() {
  * tests run.
  */
 function useTriggerEmulators(appName) {
-  emulatorEnv("FIRESTORE_EMULATOR_HOST");
+  emulatorHost("FIRESTORE_EMULATOR_HOST");
   let app;
   let db;
   before(async () => {
@@ -146,7 +132,7 @@ async function filesIn(storage, prefix = "albums/") {
 
 module.exports = {
   BUCKET,
-  emulatorEnv,
+  emulatorEnv: emulatorHost,
   filesIn,
   pathsIn,
   seedAlbumPhoto,

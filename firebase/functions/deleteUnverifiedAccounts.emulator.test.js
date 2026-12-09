@@ -14,27 +14,17 @@ const { after, before, beforeEach, test } = require("node:test");
 const assert = require("node:assert/strict");
 const { deleteApp, getApps } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
-const { createEmulatorAdmin, clearEmulatorData } = require("./testing/emulatorAdmin");
-
+const { PROJECT_ID, emulatorHost, createEmulatorAdmin, clearEmulatorData } = require("./testing/emulatorAdmin");
 const {
   UNVERIFIED_ACCOUNT_RETENTION_DAYS,
   deleteUnverifiedAccountsHandler,
 } = require("./deleteUnverifiedAccountsHandler");
 
-// A "demo-" project never reaches a real Firebase project.
-const PROJECT_ID = "demo-polysocial";
 // emulators:exec sets these for the emulators it starts.
-const FIRESTORE_HOST = process.env.FIRESTORE_EMULATOR_HOST;
-const AUTH_HOST = process.env.FIREBASE_AUTH_EMULATOR_HOST;
+emulatorHost("FIRESTORE_EMULATOR_HOST");
+emulatorHost("FIREBASE_AUTH_EMULATOR_HOST");
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PASSWORD = "fictional-password";
-
-if (!FIRESTORE_HOST || !AUTH_HOST) {
-  throw new Error(
-    "FIRESTORE_EMULATOR_HOST and FIREBASE_AUTH_EMULATOR_HOST are not set: run this test inside " +
-      '`firebase emulators:exec --project demo-polysocial --only firestore,auth,functions,storage "..."`.',
-  );
-}
 
 let app;
 let db;

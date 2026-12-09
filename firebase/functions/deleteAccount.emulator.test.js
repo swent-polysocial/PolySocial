@@ -24,7 +24,7 @@ const { after, before, beforeEach, test } = require("node:test");
 const assert = require("node:assert/strict");
 const { deleteApp } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
-const { createEmulatorAdmin, clearEmulatorData } = require("./testing/emulatorAdmin");
+const { PROJECT_ID, emulatorHost, createEmulatorAdmin, clearEmulatorData } = require("./testing/emulatorAdmin");
 const { DocumentReference, Timestamp } = require("firebase-admin/firestore");
 const { getStorage } = require("firebase-admin/storage");
 const {
@@ -43,23 +43,13 @@ const {
 } = require("./testing/triggerEmulator");
 const { albumFiles, uploadIdOf } = require("./testing/paths");
 
-// A "demo-" project never reaches a real Firebase project.
-const PROJECT_ID = "demo-polysocial";
 // emulators:exec sets these for the emulators it starts; the Functions port is in firebase.json.
-const FIRESTORE_HOST = process.env.FIRESTORE_EMULATOR_HOST;
-const AUTH_HOST = process.env.FIREBASE_AUTH_EMULATOR_HOST;
-const STORAGE_HOST = process.env.FIREBASE_STORAGE_EMULATOR_HOST;
+const FIRESTORE_HOST = emulatorHost("FIRESTORE_EMULATOR_HOST");
+const AUTH_HOST = emulatorHost("FIREBASE_AUTH_EMULATOR_HOST");
+const STORAGE_HOST = emulatorHost("FIREBASE_STORAGE_EMULATOR_HOST");
 const FUNCTIONS_ORIGIN = "http://127.0.0.1:5001";
 const DELETE_ACCOUNT_URL = `${FUNCTIONS_ORIGIN}/${PROJECT_ID}/${REGION}/deleteAccount`;
 const PASSWORD = "fictional-password";
-
-if (!FIRESTORE_HOST || !AUTH_HOST || !STORAGE_HOST) {
-  throw new Error(
-    "FIRESTORE_EMULATOR_HOST, FIREBASE_AUTH_EMULATOR_HOST and FIREBASE_STORAGE_EMULATOR_HOST are " +
-      "not set: run this test inside `firebase emulators:exec --project demo-polysocial " +
-      '--only firestore,auth,functions,storage "..."`.',
-  );
-}
 
 let app;
 let db;
@@ -88,6 +78,7 @@ before(async () => {
       { cause: error },
     );
   }
+  // Use the default Admin app, as the callable does.
   ({ app, db } = createEmulatorAdmin(undefined, { storageBucket: BUCKET }));
   auth = getAuth(app);
   storage = getStorage(app);
@@ -1142,6 +1133,7 @@ test("without a deletion, the same save succeeds", async () => {
   assert.equal(await saveProfilesAs(idToken, uid), 200);
   assert.equal(await documentExists(`publicProfiles/${uid}`), true);
 });
+
 
 test("chat cleanup covers former/orphaned groups and resumes after a partially committed batch", async () => {
   const uid = await seedUser("student@epfl.ch", {accountType: "student"});

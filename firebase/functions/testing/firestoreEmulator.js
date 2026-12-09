@@ -7,7 +7,7 @@
 // functions "ignore").
 const { after, before, beforeEach } = require("node:test");
 const { deleteApp } = require("firebase-admin/app");
-const { createEmulatorAdmin, clearEmulatorData } = require("./emulatorAdmin");
+const { emulatorHost, createEmulatorAdmin, clearEmulatorData } = require("./emulatorAdmin");
 
 /**
  * Registers the test file's hooks: before its tests, makes an Admin app named `appName` on the
@@ -16,13 +16,7 @@ const { createEmulatorAdmin, clearEmulatorData } = require("./emulatorAdmin");
  * giving the app's Firestore once the tests run.
  */
 function useFirestoreEmulator(appName) {
-  const host = process.env.FIRESTORE_EMULATOR_HOST;
-  if (!host) {
-    throw new Error(
-      "FIRESTORE_EMULATOR_HOST is not set: run this test inside " +
-        '`firebase emulators:exec --project demo-polysocial --only firestore "..."`.',
-    );
-  }
+  emulatorHost("FIRESTORE_EMULATOR_HOST");
   let app;
   let db;
   before(() => {

@@ -147,7 +147,7 @@ async function assertDenied(label, operation) {
   try {
     await assertFails(operation);
   } catch (error) {
-    throw new Error(label, { cause: error });
+    throw new Error(`${label} was allowed`, { cause: error });
   }
 }
 
@@ -1416,6 +1416,7 @@ for (const [name, change] of [
 ]) {
   test(`an organizer can't ${name}`, async () => {
     await seedManagedEvent();
+    // Register the proposed co-organizer so the allowlist test reaches the allowlist check.
     await seedAttendee("managed", "u4");
     await assertFails(updateDoc(doc(studentDb("u5"), "events/managed"), change));
   });
