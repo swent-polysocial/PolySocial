@@ -2,6 +2,8 @@
 // Contributors: Claude Opus 5.5 (medium) (wrote these tests, #204).
 // Contributors: Claude (Opus 5.5, Anthropic) tested private events in My events (split, count,
 // partial failures, Retry, loading and timeout), #320.
+// Contributors: Claude (Opus 5.5, Anthropic) (no count while an event is missing, #378); Ayoub
+// Fechtane (directed and owns it).
 package com.polysocial.ui.event.list
 
 import com.polysocial.model.event.Event
@@ -275,6 +277,22 @@ class MyEventsViewModelTest {
   }
 
   @Test
+  fun offline_anEventNotSavedOnTheDevice_omitsTheCount() {
+    choose(tomorrow)
+    registrations.seedRegistration("never-read", STUDENT)
+    registrations.readFromCache = true
+    fakeEvents.readFromCache = true
+    online = false
+
+    val viewModel = createViewModel()
+
+    // The missing event may be upcoming too, so "My events · 1" could be wrong: Figma's
+    // "My events · offline" frame shows no count (#378).
+    assertEquals(listOf(tomorrow), viewModel.events.upcoming)
+    assertNull(viewModel.state.value.upcomingCount)
+  }
+
+  @Test
   fun cachedResults_areNotOffline_whileTheDeviceIsOnline() {
     choose(tomorrow)
     fakeEvents.readFromCache = true
@@ -334,6 +352,7 @@ class MyEventsViewModelTest {
 
     assertEquals(listOf(tomorrow), viewModel.events.upcoming)
     assertEquals(1, viewModel.events.missingCount)
+    assertNull(viewModel.state.value.upcomingCount)
   }
 
   @Test
