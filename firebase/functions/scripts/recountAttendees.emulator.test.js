@@ -6,23 +6,14 @@
 // Runs the recount against the Firestore emulator, with the Admin SDK as the script does. Run from
 // the repository root (see the README, "Recounting attendees"):
 // firebase emulators:exec --project demo-polysocial --only firestore "node firebase/functions/scripts/recountAttendees.emulator.test.js"
-// A "demo-" project never reaches a real Firebase project.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { useFirestoreEmulator } = require("../testing/firestoreEmulator");
-const { seedEventAttendees } = require("../testing/emulatorAdmin");
+const { PROJECT_ID, emulatorHost, seedEventAttendees } = require("../testing/emulatorAdmin");
 const { recountAttendees } = require("./recountAttendees");
 
-const PROJECT_ID = "demo-polysocial";
-const FIRESTORE_HOST = process.env.FIRESTORE_EMULATOR_HOST;
+const FIRESTORE_HOST = emulatorHost("FIRESTORE_EMULATOR_HOST");
 const ROOT = `projects/${PROJECT_ID}/databases/(default)/documents`;
-
-if (!FIRESTORE_HOST) {
-  throw new Error(
-    "FIRESTORE_EMULATOR_HOST is not set: run this test inside " +
-      '`firebase emulators:exec --project demo-polysocial --only firestore "..."`.',
-  );
-}
 
 const database = useFirestoreEmulator("recount-attendees-test");
 

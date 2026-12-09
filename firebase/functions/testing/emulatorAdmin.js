@@ -4,6 +4,7 @@
 const { initializeApp } = require("firebase-admin/app");
 const { getFirestore } = require("firebase-admin/firestore");
 
+// A "demo-" project never reaches a real Firebase project.
 const PROJECT_ID = "demo-polysocial";
 
 /** Require an emulator address before constructing an Admin client or clearing its data. */
@@ -26,6 +27,9 @@ function createEmulatorAdmin(appName, options = {}) {
 
 /** Delete the selected emulator's documents or Auth accounts and fail clearly on an HTTP error. */
 async function clearEmulatorData(service) {
+  if (service !== "firestore" && service !== "auth") {
+    throw new Error(`Unknown emulator service: ${service}.`);
+  }
   const host = emulatorHost(
     service === "firestore" ? "FIRESTORE_EMULATOR_HOST" : "FIREBASE_AUTH_EMULATOR_HOST",
   );
@@ -46,4 +50,4 @@ async function seedEventAttendees(db, eventId, { count, attendees, ...fields }) 
   }
 }
 
-module.exports = { createEmulatorAdmin, clearEmulatorData, seedEventAttendees };
+module.exports = { PROJECT_ID, emulatorHost, createEmulatorAdmin, clearEmulatorData, seedEventAttendees };
