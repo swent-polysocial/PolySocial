@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (shared emulator setup and registration fixtures, #503).
 // Contributors: Claude (Opus 5.5, Anthropic) (the attendee recount against the Firestore emulator,
 // from #372's prototype, #405).
 "use strict";
@@ -6,10 +7,10 @@
 // the repository root (see the README, "Recounting attendees"):
 // firebase emulators:exec --project demo-polysocial --only firestore "node firebase/functions/scripts/recountAttendees.emulator.test.js"
 // A "demo-" project never reaches a real Firebase project.
-const { after, before, beforeEach, test } = require("node:test");
+const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { deleteApp, initializeApp } = require("firebase-admin/app");
-const { getFirestore } = require("firebase-admin/firestore");
+const { useFirestoreEmulator } = require("../testing/firestoreEmulator");
+const { seedEventAttendees } = require("../testing/emulatorAdmin");
 const { recountAttendees } = require("./recountAttendees");
 
 const PROJECT_ID = "demo-polysocial";
@@ -23,35 +24,15 @@ if (!FIRESTORE_HOST) {
   );
 }
 
-let app;
-let db;
-
-before(() => {
-  app = initializeApp({ projectId: PROJECT_ID }, "recount-attendees-test");
-  db = getFirestore(app);
-});
-
-after(() => deleteApp(app));
-
-beforeEach(async () => {
-  const response = await fetch(`http://${FIRESTORE_HOST}/emulator/v1/${ROOT}`, {
-    method: "DELETE",
-  });
-  if (!response.ok) throw new Error(`Couldn't clear the Firestore emulator: HTTP ${response.status}`);
-});
+const database = useFirestoreEmulator("recount-attendees-test");
 
 /** Stores the event [eventId] with [fields], [count] as attendeeCount if given, and [attendees]. */
-async function seed(eventId, { count, attendees, ...fields }) {
-  const data = { title: eventId, ...fields };
-  if (count !== undefined) data.attendeeCount = count;
-  await db.doc(`events/${eventId}`).set(data);
-  for (const uid of attendees) {
-    await db.doc(`events/${eventId}/attendees/${uid}`).set({ uid, registeredAt: new Date(0) });
-  }
+function seed(eventId, data) {
+  return seedEventAttendees(database(), eventId, data);
 }
 
 async function countOf(eventId) {
-  const event = await db.doc(`events/${eventId}`).get();
+  const event = await database().doc(`events/${eventId}`).get();
   return event.exists ? (event.get("attendeeCount") ?? "missing") : "no event";
 }
 
@@ -70,24 +51,24 @@ test("every event gets the number of its registrations, and running it again cha
   await seed("drifted", { count: 5, attendees: ["u1"] });
   await seed("right", { count: 2, attendees: ["u1", "u2"] });
   // Registrations left under a deleted event, which the recount must not bring back.
-  await db.doc("events/deleted/attendees/u1").set({ uid: "u1", registeredAt: new Date(0) });
+  await database().doc("events/deleted/attendees/u1").set({ uid: "u1", registeredAt: new Date(0) });
 
-  assert.deepEqual(await recountAttendees(db), { events: 4, changed: 3 });
+  assert.deepEqual(await recountAttendees(database()), { events: 4, changed: 3 });
   assert.equal(await countOf("legacy"), 3);
   assert.equal(await countOf("empty"), 0);
   assert.equal(await countOf("drifted"), 1);
   assert.equal(await countOf("right"), 2);
   assert.equal(await countOf("deleted"), "no event");
 
-  assert.deepEqual(await recountAttendees(db), { events: 4, changed: 0 });
+  assert.deepEqual(await recountAttendees(database()), { events: 4, changed: 0 });
 });
 
 test("every other field of the event is left alone", async () => {
   await seed("legacy", { capacity: 20, isPrivate: false, attendees: ["u1"] });
 
-  await recountAttendees(db);
+  await recountAttendees(database());
 
-  assert.deepEqual((await db.doc("events/legacy").get()).data(), {
+  assert.deepEqual((await database().doc("events/legacy").get()).data(), {
     title: "legacy",
     capacity: 20,
     isPrivate: false,
@@ -113,11 +94,11 @@ test("a counter stored as a decimal (3.0) is written back as the whole number 3"
   });
   if (!response.ok) throw new Error(`Couldn't seed the decimal counter: HTTP ${response.status}`);
   for (const uid of ["u1", "u2", "u3"]) {
-    await db.doc(`events/decimal/attendees/${uid}`).set({ uid, registeredAt: new Date(0) });
+    await database().doc(`events/decimal/attendees/${uid}`).set({ uid, registeredAt: new Date(0) });
   }
   assert.deepEqual(await rawCount("events/decimal"), { doubleValue: 3 });
 
   // Node reads 3.0 as 3, so nothing differed, but the count is written all the same.
-  assert.deepEqual(await recountAttendees(db), { events: 1, changed: 0 });
+  assert.deepEqual(await recountAttendees(database()), { events: 1, changed: 0 });
   assert.deepEqual(await rawCount("events/decimal"), { integerValue: "3" });
 });
