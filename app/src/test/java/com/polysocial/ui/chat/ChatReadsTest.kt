@@ -54,6 +54,18 @@ class ChatReadsTest {
   }
 
   @Test
+  fun aHistoryThatIsntReady_forgetsTheTimeWritten_soRejoiningWritesItAgain() {
+    reads.shown(ready(message("m1", LEA, AT_10)))
+    // Left the group, whose leave deleted the marker, then rejoined: the same history shows again.
+    reads.shown(ChatHistory.Left)
+    reads.shown(ready(message("m1", LEA, AT_10)))
+    reads.shown(ChatHistory.Loading)
+    reads.shown(ready(message("m1", LEA, AT_10)))
+
+    assertEquals(listOf(AT_10, AT_10, AT_10), written)
+  }
+
+  @Test
   fun aFailedWrite_isTriedAgainWithTheNextHistory() {
     result = MarkChatReadResult.UnexpectedError
     reads.shown(ready(message("m1", LEA, AT_10)))
