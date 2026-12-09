@@ -1,15 +1,13 @@
+// Contributors: OpenAI Codex (shared emulator setup and registration fixtures, #503).
 // Contributors: Claude
 "use strict";
 
-// Setup shared by the scripts' tests against the Firestore emulator alone (no Functions emulator,
-// so no trigger runs while a script deletes). This folder isn't deployed (firebase.json's
+// Setup for tests that clear Firestore directly. Trigger-driven suites use triggerEmulator.js,
+// which disables background triggers while clearing. This folder isn't deployed (firebase.json's
 // functions "ignore").
 const { after, before, beforeEach } = require("node:test");
-const { deleteApp, initializeApp } = require("firebase-admin/app");
-const { getFirestore } = require("firebase-admin/firestore");
-
-// A "demo-" project never reaches a real Firebase project.
-const PROJECT_ID = "demo-polysocial";
+const { deleteApp } = require("firebase-admin/app");
+const { createEmulatorAdmin, clearEmulatorData } = require("./emulatorAdmin");
 
 /**
  * Registers the test file's hooks: before its tests, makes an Admin app named `appName` on the
@@ -28,21 +26,12 @@ function useFirestoreEmulator(appName) {
   let app;
   let db;
   before(() => {
-    app = initializeApp({ projectId: PROJECT_ID }, appName);
-    db = getFirestore(app);
+    ({ app, db } = createEmulatorAdmin(appName));
   });
   after(async () => {
     if (app) await deleteApp(app);
   });
-  beforeEach(async () => {
-    const response = await fetch(
-      `http://${host}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`,
-      { method: "DELETE" },
-    );
-    if (!response.ok) {
-      throw new Error(`Couldn't clear the Firestore emulator: HTTP ${response.status}`);
-    }
-  });
+  beforeEach(() => clearEmulatorData("firestore"));
   return () => db;
 }
 

@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (shared Firestore test setup and strengthened access assertions, #503).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; #447 under Lucas Pinto Ricardo’s supervision and approval).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; #446 rules tests under Lucas Pinto Ricardo’s supervision and approval).
 // Contributors: OpenAI Codex (deleted-token chat reads and immutable deleted authors, #241).
@@ -141,11 +142,37 @@ const ACCESSES = {
   "subcollection create": (db) => setDoc(doc(db, "groups/g1/messages/m2"), { text: "Hi" }),
 };
 
+/** Preserve the denial assertion and identify its case if it fails. */
+async function assertDenied(label, operation) {
+  try {
+    await assertFails(operation);
+  } catch (error) {
+    throw new Error(label, { cause: error });
+  }
+}
+
+/** Common Firestore identities used in access tables. Each case gets its own client on demand. */
+const ACCOUNTS = {
+  signedOut: () => env.unauthenticatedContext().firestore(),
+  unverifiedStudent: () => firestoreAs("student@epfl.ch", false, "u1"),
+  outsideStudent: () => firestoreAs("student@gmail.com", true, "u1"),
+  missingVerification: () => env.authenticatedContext("u1", { email: "student@epfl.ch" }).firestore(),
+  pendingClub: () => associationDb("club"),
+  verifiedClub: () => associationDb("verifiedClub"),
+  epflClub: () => epflAssociationDb("epflClub"),
+  withoutProfile: () => associationDb("nobody"),
+};
+
+/** Association cases for suites that need both the UID and the client. */
+const ASSOCIATIONS = [
+  ["a verified association", "verifiedClub", ACCOUNTS.verifiedClub],
+  ["an unverified association", "club", ACCOUNTS.pendingClub],
+];
+
+/** Checks each uncovered path and reports the operation when a denial assertion fails. */
 async function assertAllAccessDenied(db) {
   for (const [name, access] of Object.entries(ACCESSES)) {
-    await assertFails(access(db)).catch((error) => {
-      throw new Error(`${name} was allowed: ${error.message}`);
-    });
+    await assertDenied(name, access(db));
   }
 }
 
@@ -164,35 +191,43 @@ test("a verified non-EPFL user can't read or write", async () => {
 });
 
 test("a verified @epfl.ch user is denied every access to uncovered collections", async () => {
-  await assertAllAccessDenied(firestoreAs("student@epfl.ch", true));
+  const db = studentDb();
+  await assertSucceeds(getDoc(doc(db, "events/e1")));
+  await assertAllAccessDenied(db);
 });
 
+/** Check a seeded public event that a verified student can read, as well as uncovered paths. */
+async function assertStudentAccessDenied(db) {
+  await assertAllAccessDenied(db);
+  await assertDenied("read public event", getDoc(doc(db, "events/e1")));
+}
+
 test("a signed-out user is denied every access", async () => {
-  await assertAllAccessDenied(env.unauthenticatedContext().firestore());
+  await assertStudentAccessDenied(env.unauthenticatedContext().firestore());
 });
 
 test("an unverified @epfl.ch user is denied every access", async () => {
-  await assertAllAccessDenied(firestoreAs("student@epfl.ch", false));
+  await assertStudentAccessDenied(firestoreAs("student@epfl.ch", false));
 });
 
 test("a verified non-EPFL user is denied every access", async () => {
-  await assertAllAccessDenied(firestoreAs("student@gmail.com", true));
+  await assertStudentAccessDenied(firestoreAs("student@gmail.com", true));
 });
 
 test("a verified user without an email claim is denied", async () => {
   const db = env.authenticatedContext("u1", { email_verified: true }).firestore();
 
-  await assertAllAccessDenied(db);
+  await assertStudentAccessDenied(db);
 });
 
 test("an @epfl.ch user without an email_verified claim is denied", async () => {
   const db = env.authenticatedContext("u1", { email: "student@epfl.ch" }).firestore();
 
-  await assertAllAccessDenied(db);
+  await assertStudentAccessDenied(db);
 });
 
 test('an @epfl.ch user whose email_verified is the string "true" is denied', async () => {
-  await assertAllAccessDenied(firestoreAs("student@epfl.ch", "true"));
+  await assertStudentAccessDenied(firestoreAs("student@epfl.ch", "true"));
 });
 
 // Emails that are not exactly <name>@epfl.ch. Subdomains and an uppercase domain stay denied
@@ -208,7 +243,7 @@ for (const email of [
   "student@EPFL.CH",
 ]) {
   test(`a verified look-alike email (${email}) is denied`, async () => {
-    await assertAllAccessDenied(firestoreAs(email, true));
+    await assertStudentAccessDenied(firestoreAs(email, true));
   });
 }
 
@@ -411,15 +446,14 @@ test("creating your own users/{uid} with isAssociationVerified false is allowed"
 
 test("creating your own users/{uid} with isAssociationVerified set is denied", async () => {
   for (const value of [true, "true", 1]) {
-    await assertFails(
+    await assertDenied(
+      `isAssociationVerified ${JSON.stringify(value)}`,
       setDoc(doc(associationDb("newClub"), "users/newClub"), {
         uid: "newClub",
         accountType: "association",
         isAssociationVerified: value,
       }),
-    ).catch((error) => {
-      throw new Error(`isAssociationVerified ${JSON.stringify(value)} was allowed: ${error.message}`);
-    });
+    );
   }
 });
 
@@ -549,6 +583,7 @@ const NAME_AT_LIMIT = "a".repeat(50);
 const NAME_OVER_LIMIT = "a".repeat(51);
 const EMOJI = "\u{1F600}"; // 😀: one character, two UTF-16 units
 
+/** Store the exact fixture, including deliberately missing fields. */
 async function storeUserAsAdmin(uid, data) {
   await env.withSecurityRulesDisabled(async (context) => {
     await setDoc(doc(context.firestore(), `users/${uid}`), data);
@@ -806,17 +841,13 @@ const OTHER_PATHS = [
 for (const [name, db] of [
   ["a verified student", () => studentDb("u1")],
   ["a verified association", () => associationDb("u1")],
-  ["an unverified student", () => firestoreAs("student@epfl.ch", false, "u1")],
-  ["a signed-out user", () => env.unauthenticatedContext().firestore()],
+  ["an unverified student", ACCOUNTS.unverifiedStudent],
+  ["a signed-out user", ACCOUNTS.signedOut],
 ]) {
   test(`${name} can't read or write other collections or deeper paths`, async () => {
     for (const p of OTHER_PATHS) {
-      await assertFails(getDoc(doc(db(), p))).catch((error) => {
-        throw new Error(`get ${p} was allowed: ${error.message}`);
-      });
-      await assertFails(setDoc(doc(db(), p), { uid: "u1" })).catch((error) => {
-        throw new Error(`create ${p} was allowed: ${error.message}`);
-      });
+      await assertDenied(`get ${p}`, getDoc(doc(db(), p)));
+      await assertDenied(`create ${p}`, setDoc(doc(db(), p), { uid: "u1" }));
     }
   });
 }
@@ -883,10 +914,8 @@ test("an unrelated student can't read a private event", async () => {
 });
 
 test("a creator omitted from allowedUids can't bypass the private allowlist", async () => {
-  await env.withSecurityRulesDisabled(async (context) => {
-    await setDoc(doc(context.firestore(), "events/omittedCreator"), {
-      isPrivate: true, createdBy: "u1", organizerIds: ["u1"], allowedUids: ["u2"],
-    });
+  await seedEvent("omittedCreator", {
+    isPrivate: true, createdBy: "u1", organizerIds: ["u1"], allowedUids: ["u2"],
   });
   await assertFails(getDoc(doc(studentDb("u1"), "events/omittedCreator")));
 });
@@ -924,26 +953,22 @@ test("the private query requires the current student's allowedUids membership", 
 
 // My events (#320) runs exactly this query; the @epfl.ch associations are covered under #161 below.
 test("an association listed in allowedUids can't run the students' private query", async () => {
-  await env.withSecurityRulesDisabled(async (context) => {
-    await updateDoc(doc(context.firestore(), "events/private"), {
-      allowedUids: ["u2", "verifiedClub", "club"],
-    });
+  await updateFixture("events/private", {
+    allowedUids: ["u2", "verifiedClub", "club"],
   });
   for (const uid of ["verifiedClub", "club"]) {
-    await assertFails(getDocs(query(
+    await assertDenied(`${uid}'s private query`, getDocs(query(
       collection(associationDb(uid), "events"), where("isPrivate", "==", true),
       where("allowedUids", "array-contains", uid),
-    ))).catch((error) => {
-      throw new Error(`${uid}'s private query was allowed: ${error.message}`);
-    });
+    )));
   }
 });
 
 for (const [name, getDb] of [
-  ["signed-out account", () => env.unauthenticatedContext().firestore()],
+  ["signed-out account", ACCOUNTS.signedOut],
   ["unverified EPFL account", () => firestoreAs("student@epfl.ch", false, "u2")],
   ["verified outside account", () => firestoreAs("student@example.org", true, "u2")],
-  ["unverified association", () => associationDb("club")],
+  ["unverified association", ACCOUNTS.pendingClub],
   ["association without verified email", () => firestoreAs("contact@club.org", false, "verifiedClub")],
   ["account without email", () => env.authenticatedContext("u2", { email_verified: true }).firestore()],
   ["account without email verification", () => env.authenticatedContext("u2", { email: "student@epfl.ch" }).firestore()],
@@ -971,15 +996,15 @@ for (const [name, event] of [
   ["empty allowlist", { isPrivate: true, allowedUids: [] }],
 ]) {
   test(`a student can't read an event with ${name}`, async () => {
-    await env.withSecurityRulesDisabled(async (context) => {
-      await setDoc(doc(context.firestore(), "events/malformed"), event);
-    });
+    await seedEvent("malformed", event);
     await assertFails(getDoc(doc(studentDb(), "events/malformed")));
   });
 }
 
 test("a verified association can only read its own association events", async () => {
   const db = associationDb("verifiedClub");
+  await seedEvent("otherClubEvent", eventBy("otherClub", { isAssociationEvent: true }));
+  await assertFails(getDoc(doc(db, "events/otherClubEvent")));
   await assertSucceeds(getDoc(doc(db, "events/clubPublic")));
   await assertSucceeds(getDoc(doc(db, "events/clubPrivate")));
   await assertFails(getDoc(doc(db, "events/e1")));
@@ -995,10 +1020,8 @@ test("a verified association can only read its own association events", async ()
 });
 
 test("allowlist membership alone gives an outside association no student event access", async () => {
-  await env.withSecurityRulesDisabled(async (context) => {
-    await updateDoc(doc(context.firestore(), "events/private"), {
-      allowedUids: ["u2", "verifiedClub"],
-    });
+  await updateFixture("events/private", {
+    allowedUids: ["u2", "verifiedClub"],
   });
   await assertFails(getDoc(doc(associationDb("verifiedClub"), "events/private")));
 });
@@ -1008,10 +1031,8 @@ test("a client can't grant association access through token claims", async () =>
     email: "contact@club.org", email_verified: true,
     accountType: "association", isAssociationVerified: true,
   }).firestore();
-  await env.withSecurityRulesDisabled(async (context) => {
-    await setDoc(doc(context.firestore(), "events/unverifiedClub"), {
-      isPrivate: false, createdBy: "club", isAssociationEvent: true,
-    });
+  await seedEvent("unverifiedClub", {
+    isPrivate: false, createdBy: "club", isAssociationEvent: true,
   });
   await assertFails(getDoc(doc(db, "events/unverifiedClub")));
 });
@@ -1022,17 +1043,13 @@ for (const [name, profile] of [
   ["missing verification flag", { accountType: "association" }],
 ]) {
   test(`association access denies a profile with ${name}`, async () => {
-    await env.withSecurityRulesDisabled(async (context) => {
-      await setDoc(doc(context.firestore(), "users/verifiedClub"), profile);
-    });
+    await storeUserAsAdmin("verifiedClub", profile);
     await assertFails(getDoc(doc(associationDb("verifiedClub"), "events/clubPublic")));
   });
 }
 
 test("association ownership also requires the association-event badge", async () => {
-  await env.withSecurityRulesDisabled(async (context) => {
-    await updateDoc(doc(context.firestore(), "events/clubPublic"), { isAssociationEvent: false });
-  });
+  await updateFixture("events/clubPublic", { isAssociationEvent: false });
   await assertFails(getDoc(doc(associationDb("verifiedClub"), "events/clubPublic")));
 });
 
@@ -1133,6 +1150,11 @@ for (const [name, profile] of [
 }
 
 test("read access doesn't authorize event writes or event subcollections", async () => {
+  await seedEvent("readable", eventBy("u2"));
+  const event = doc(studentDb("u1"), "events/readable");
+  await assertSucceeds(getDoc(event));
+  await assertFails(updateDoc(event, { title: "Another title" }));
+  await assertFails(deleteDoc(event));
   for (const db of [studentDb("u2"), associationDb("verifiedClub")]) {
     await assertFails(setDoc(doc(db, "events/new"), { isPrivate: false }));
     await assertFails(updateDoc(doc(db, "events/e1"), { isPrivate: false }));
@@ -1162,6 +1184,11 @@ function eventBy(uid, overrides = {}) {
     allowedSections: [],
     ...overrides,
   };
+}
+
+/** Update a seeded document without making setup depend on a client permission. */
+function updateFixture(path, fields) {
+  return env.withSecurityRulesDisabled((context) => updateDoc(doc(context.firestore(), path), fields));
 }
 
 /** Stores [data] as events/[id], bypassing the rules. */
@@ -1240,10 +1267,8 @@ test("an unverified association account can't create events", async () => {
 });
 
 test("an unverified association account with an @epfl.ch email can't create events", async () => {
-  await env.withSecurityRulesDisabled(async (context) => {
-    await setDoc(doc(context.firestore(), "users/epflClub"), {
-      uid: "epflClub", accountType: "association", isAssociationVerified: false,
-    });
+  await storeUserAsAdmin("epflClub", {
+    uid: "epflClub", accountType: "association", isAssociationVerified: false,
   });
   const db = firestoreAs("club@epfl.ch", true, "epflClub");
   await assertFails(setDoc(doc(db, "events/new"), eventBy("epflClub")));
@@ -1266,8 +1291,8 @@ test("a student can't publish an association event", async () => {
 });
 
 for (const [name, getDb] of [
-  ["signed-out user", () => env.unauthenticatedContext().firestore()],
-  ["unverified EPFL account", () => firestoreAs("student@epfl.ch", false, "u1")],
+  ["signed-out user", ACCOUNTS.signedOut],
+  ["unverified EPFL account", ACCOUNTS.unverifiedStudent],
   ["verified outside account", () => firestoreAs("student@example.org", true, "u1")],
 ]) {
   test(`a ${name} can't create events`, async () => {
@@ -1354,7 +1379,7 @@ test("an organizer added with the allowlist can read and manage a private event"
 for (const [name, getDb] of [
   ["an allowed reader who isn't an organizer", () => studentDb("u3")],
   ["an unrelated student", () => studentDb("u1")],
-  ["a verified association", () => associationDb("verifiedClub")],
+  ["a verified association", ACCOUNTS.verifiedClub],
 ]) {
   test(`${name} can't update or delete someone else's event`, async () => {
     await seedManagedEvent();
@@ -1391,6 +1416,7 @@ for (const [name, change] of [
 ]) {
   test(`an organizer can't ${name}`, async () => {
     await seedManagedEvent();
+    await seedAttendee("managed", "u4");
     await assertFails(updateDoc(doc(studentDb("u5"), "events/managed"), change));
   });
 }
@@ -1459,6 +1485,7 @@ test("adding a fifth organizer at once is denied, so it can't skip the registrat
 test("a sixth organizer is denied, even a registered student", async () => {
   await seedSoloEventWithAttendees();
   await seedAttendee("solo", "u7");
+  await assertSucceeds(setSoloOrganizers("u2", ["u2", "u1", "u3", "u4", "u6"]));
   await assertFails(setSoloOrganizers("u2", ["u2", "u1", "u3", "u4", "u6", "u7"]));
 });
 
@@ -1527,10 +1554,8 @@ test("a verified association manages its own event and keeps its badge", async (
 
 test("an association whose verification was revoked can't manage its events", async () => {
   await seedEvent("clubManaged", eventBy("verifiedClub", { isAssociationEvent: true }));
-  await env.withSecurityRulesDisabled(async (context) => {
-    await updateDoc(doc(context.firestore(), "users/verifiedClub"), {
-      isAssociationVerified: false,
-    });
+  await updateFixture("users/verifiedClub", {
+    isAssociationVerified: false,
   });
   const db = associationDb("verifiedClub");
   await assertFails(updateDoc(doc(db, "events/clubManaged"), { title: "Changed" }));
@@ -1558,9 +1583,7 @@ function newAssociation(changes = {}) {
 
 /** Seeds users/[uid] with the rules off, as an admin or a past sign-up would. */
 async function seedUser(uid, fields) {
-  await env.withSecurityRulesDisabled(async (context) => {
-    await setDoc(doc(context.firestore(), `users/${uid}`), { uid, ...fields });
-  });
+  await storeUserAsAdmin(uid, { uid, ...fields });
 }
 
 /** Seeds associations/[uid] with the rules off. */
@@ -1789,9 +1812,9 @@ for (const [name, change] of [
 
 for (const [name, getDb] of [
   ["a student", () => studentDb("u1")],
-  ["another association", () => associationDb("verifiedClub")],
+  ["another association", ACCOUNTS.verifiedClub],
   ["the owner without a verified email", () => firestoreAs("contact@club.org", false, "club")],
-  ["a signed-out user", () => env.unauthenticatedContext().firestore()],
+  ["a signed-out user", ACCOUNTS.signedOut],
 ]) {
   test(`${name} can't update or delete an association's associations/{uid}`, async () => {
     await seedAssociation("club");
@@ -1859,10 +1882,8 @@ for (const [name, fields] of [
 
 test("a student can't read an association whose verification was revoked", async () => {
   await seedAssociation("verifiedClub");
-  await env.withSecurityRulesDisabled(async (context) => {
-    await updateDoc(doc(context.firestore(), "users/verifiedClub"), {
-      isAssociationVerified: false,
-    });
+  await updateFixture("users/verifiedClub", {
+    isAssociationVerified: false,
   });
   await assertFails(getDoc(doc(studentDb("u1"), "associations/verifiedClub")));
 });
@@ -1872,11 +1893,11 @@ for (const [name, getDb] of [
     await seedUser("otherClub", { accountType: "association", isAssociationVerified: true });
     return associationDb("otherClub");
   }],
-  ["a pending association", async () => associationDb("club")],
+  ["a pending association", ACCOUNTS.pendingClub],
   ["an @epfl.ch association", seededEpflAssociationDb],
-  ["a non-EPFL account without a profile", async () => associationDb("nobody")],
-  ["a student without a verified email", async () => firestoreAs("student@epfl.ch", false, "u1")],
-  ["a signed-out user", async () => env.unauthenticatedContext().firestore()],
+  ["a non-EPFL account without a profile", ACCOUNTS.withoutProfile],
+  ["a student without a verified email", ACCOUNTS.unverifiedStudent],
+  ["a signed-out user", ACCOUNTS.signedOut],
 ]) {
   test(`${name} can't read a verified association's associations/{uid}`, async () => {
     await seedAssociation("verifiedClub");
@@ -1894,9 +1915,7 @@ for (const owner of ["club", "verifiedClub"]) {
       ["a student", studentDb("u1")],
       ["another verified association", associationDb("otherClub")],
     ]) {
-      await assertFails(getDoc(doc(db, `users/${owner}`))).catch((error) => {
-        throw new Error(`${name} read users/${owner}: ${error.message}`);
-      });
+      await assertDenied(`${name} read users/${owner}`, getDoc(doc(db, `users/${owner}`)));
     }
   });
 }
@@ -2045,10 +2064,9 @@ test("nobody can change a registration, not even its student", async () => {
 });
 
 for (const [name, uid, db] of [
-  ["a verified association", "verifiedClub", () => associationDb("verifiedClub")],
-  ["an unverified association", "club", () => associationDb("club")],
-  ["an unverified @epfl.ch user", "u1", () => firestoreAs("student@epfl.ch", false, "u1")],
-  ["a signed-out user", "u1", () => env.unauthenticatedContext().firestore()],
+  ...ASSOCIATIONS,
+  ["an unverified @epfl.ch user", "u1", ACCOUNTS.unverifiedStudent],
+  ["a signed-out user", "u1", ACCOUNTS.signedOut],
 ]) {
   test(`${name} can't register or read registrations`, async () => {
     // Before any registration exists under their UID, so only the account is wrong.
@@ -2608,12 +2626,11 @@ test("R19 a deleted account can't register with its still-valid token, even coun
 });
 
 for (const [name, uid, db] of [
-  ["a verified association", "verifiedClub", () => associationDb("verifiedClub")],
-  ["an unverified association", "club", () => associationDb("club")],
-  ["an @epfl.ch association", "epflClub", () => epflAssociationDb("epflClub")],
-  ["an unverified @epfl.ch user", "u1", () => firestoreAs("student@epfl.ch", false, "u1")],
+  ...ASSOCIATIONS,
+  ["an @epfl.ch association", "epflClub", ACCOUNTS.epflClub],
+  ["an unverified @epfl.ch user", "u1", ACCOUNTS.unverifiedStudent],
   ["a verified non-EPFL user without a profile", "u7", () => firestoreAs("someone@gmail.com", true, "u7")],
-  ["a signed-out user", "u1", () => env.unauthenticatedContext().firestore()],
+  ["a signed-out user", "u1", ACCOUNTS.signedOut],
 ]) {
   test(`R20 ${name} can't change attendeeCount, with or without a registration`, async () => {
     await seedEpflAssociation("epflClub", true);
@@ -3323,12 +3340,12 @@ test("a student can read a public profile that doesn't exist yet", async () => {
 });
 
 for (const [name, db] of [
-  ["a pending association", () => associationDb("club")],
-  ["a verified association", () => associationDb("verifiedClub")],
+  ["a pending association", ACCOUNTS.pendingClub],
+  ["a verified association", ACCOUNTS.verifiedClub],
   ["an @epfl.ch association", () => epflAssociationDb("verifiedClub")],
-  ["an unverified student", () => firestoreAs("student@epfl.ch", false, "u1")],
-  ["a non-EPFL account without a profile", () => associationDb("nobody")],
-  ["a signed-out user", () => env.unauthenticatedContext().firestore()],
+  ["an unverified student", ACCOUNTS.unverifiedStudent],
+  ["a non-EPFL account without a profile", ACCOUNTS.withoutProfile],
+  ["a signed-out user", ACCOUNTS.signedOut],
 ]) {
   test(`${name} can't read public profiles`, async () => {
     await seedStudentWithPublicProfile("u2");
@@ -3385,10 +3402,7 @@ for (const [name, changes] of [
   test(`updating a public profile to ${name}, even copied from the private one, is denied`, async () => {
     await seedStudentWithPublicProfile("u5");
     const db = studentDb("u5");
-    const batch = writeBatch(db);
-    batch.update(doc(db, "users/u5"), changes);
-    batch.set(doc(db, "publicProfiles/u5"), publicProfile(changes));
-    await assertFails(batch.commit());
+    await assertFails(editAndSetPublicProfile(db, "u5", changes));
   });
 }
 
@@ -3415,19 +3429,13 @@ test("a student with a saved profile can add the public profile on its own", asy
 test("a student edits their profile and public profile together", async () => {
   await seedStudentWithPublicProfile("u5");
   const db = studentDb("u5");
-  const batch = writeBatch(db);
-  batch.update(doc(db, "users/u5"), { displayName: "New Name", section: "SC", year: "MA1" });
-  batch.set(doc(db, "publicProfiles/u5"), publicProfile({ displayName: "New Name", section: "SC", year: "MA1" }));
-  await assertSucceeds(batch.commit());
+  await assertSucceeds(editAndSetPublicProfile(db, "u5", { displayName: "New Name", section: "SC", year: "MA1" }));
 });
 
 test("an edit's public profile must match the private profile as edited, not as it was", async () => {
   await seedStudentWithPublicProfile("u5");
   const db = studentDb("u5");
-  const batch = writeBatch(db);
-  batch.update(doc(db, "users/u5"), { displayName: "New Name" });
-  batch.set(doc(db, "publicProfiles/u5"), publicProfile());
-  await assertFails(batch.commit());
+  await assertFails(editAndSetPublicProfile(db, "u5", { displayName: "New Name" }, {}));
 });
 
 for (const [name, changes] of [
@@ -3494,8 +3502,8 @@ test("a private profile without a displayName can't get a public profile", async
 });
 
 for (const [name, db, uid] of [
-  ["A pending association", () => associationDb("club"), "club"],
-  ["A verified association", () => associationDb("verifiedClub"), "verifiedClub"],
+  ["A pending association", ACCOUNTS.pendingClub, "club"],
+  ["A verified association", ACCOUNTS.verifiedClub, "verifiedClub"],
   ["An @epfl.ch association", () => epflAssociationDb("verifiedClub"), "verifiedClub"],
 ]) {
   test(`${name} can't write a public profile`, async () => {
@@ -3520,7 +3528,7 @@ test("a non-EPFL account whose profile says student can't write a public profile
 
 for (const [name, db] of [
   ["an unverified student", () => firestoreAs("u5@epfl.ch", false, "u5")],
-  ["a signed-out user", () => env.unauthenticatedContext().firestore()],
+  ["a signed-out user", ACCOUNTS.signedOut],
 ]) {
   test(`${name} can't write a public profile`, async () => {
     await seedUser("u5", privateProfile("u5"));
@@ -3542,6 +3550,14 @@ test("nobody else can delete a public profile", async () => {
 });
 
 // -- visibility and bio (#446) --
+
+/** Edit the private profile and write its full public copy, including when that copy is missing. */
+function editAndSetPublicProfile(db, uid, privateChanges, publicChanges = privateChanges) {
+  const batch = writeBatch(db);
+  batch.update(doc(db, `users/${uid}`), privateChanges);
+  batch.set(doc(db, `publicProfiles/${uid}`), publicProfile(publicChanges));
+  return batch.commit();
+}
 
 /** Updates the two copies as one write, with an explicit public payload for rejection cases. */
 function editBothProfileDetails(db, uid, privateChanges, publicChanges = privateChanges) {
@@ -3615,10 +3631,7 @@ test("setting a bio requires a public copy on profile creation and legacy repair
   await assertFails(setDoc(doc(db, "users/u5"), privateProfile("u5", changes)));
   await seedUser("u5", privateProfile("u5"));
   await assertFails(updateDoc(doc(db, "users/u5"), changes));
-  const batch = writeBatch(db);
-  batch.update(doc(db, "users/u5"), changes);
-  batch.set(doc(db, "publicProfiles/u5"), publicProfile(changes));
-  await assertSucceeds(batch.commit());
+  await assertSucceeds(editAndSetPublicProfile(db, "u5", changes));
 });
 
 test("only the student owner writes profile visibility and bio", async () => {
@@ -3813,10 +3826,7 @@ for (const [name, changes] of [
   test(`changing the private ${name} with a public copy that keeps the old value is denied`, async () => {
     await seedStudentWithPublicProfile("u5");
     const db = studentDb("u5");
-    const batch = writeBatch(db);
-    batch.update(doc(db, "users/u5"), changes);
-    batch.update(doc(db, "publicProfiles/u5"), { interests: [] });
-    await assertFails(batch.commit());
+    await assertFails(editBothProfileDetails(db, "u5", changes, { interests: [] }));
   });
 
   test(`changing the private ${name} is allowed without a public profile (saved before #229)`, async () => {
@@ -3840,10 +3850,7 @@ test("a private edit that leaves the mirrored fields unchanged doesn't need the 
 test("an edit adding the public copy of a profile saved before #229 is allowed", async () => {
   await seedUser("u5", privateProfile("u5"));
   const db = studentDb("u5");
-  const batch = writeBatch(db);
-  batch.update(doc(db, "users/u5"), { displayName: "New Name" });
-  batch.set(doc(db, "publicProfiles/u5"), publicProfile({ displayName: "New Name" }));
-  await assertSucceeds(batch.commit());
+  await assertSucceeds(editAndSetPublicProfile(db, "u5", { displayName: "New Name" }));
 });
 
 test("an association can rename itself in its users/{uid}, having no public profile", async () => {
@@ -3981,10 +3988,7 @@ test("changing only the private interests is denied once a public profile exists
 test("a student edits their interests in both profiles together", async () => {
   await seedStudentWithPublicProfile("u5");
   const db = studentDb("u5");
-  const batch = writeBatch(db);
-  batch.update(doc(db, "users/u5"), { interests: ["music", "tech"] });
-  batch.update(doc(db, "publicProfiles/u5"), { interests: ["music", "tech"] });
-  await assertSucceeds(batch.commit());
+  await assertSucceeds(editBothProfileDetails(db, "u5", { interests: ["music", "tech"] }));
 });
 
 test("changing the private interests is allowed without a public profile", async () => {
@@ -4069,11 +4073,11 @@ for (const [name, listing] of [
 }
 
 for (const [name, db] of [
-  ["a pending association", () => associationDb("club")],
-  ["a verified association", () => associationDb("verifiedClub")],
+  ["a pending association", ACCOUNTS.pendingClub],
+  ["a verified association", ACCOUNTS.verifiedClub],
   ["an @epfl.ch association", () => epflAssociationDb("verifiedClub")],
-  ["an unverified student", () => firestoreAs("student@epfl.ch", false, "u1")],
-  ["a signed-out user", () => env.unauthenticatedContext().firestore()],
+  ["an unverified student", ACCOUNTS.unverifiedStudent],
+  ["a signed-out user", ACCOUNTS.signedOut],
 ]) {
   test(`${name} can't get a username`, async () => {
     await seedUsername("u2", "lea");
@@ -4110,9 +4114,7 @@ test("a student claims a free name in a transaction", async () => {
 });
 
 test("a student without a public profile (saved before #229) claims a name too", async () => {
-  await env.withSecurityRulesDisabled(async (context) => {
-    await setDoc(doc(context.firestore(), "users/u1"), privateProfile("u1"));
-  });
+  await storeUserAsAdmin("u1", privateProfile("u1"));
   await assertSucceeds(claim(studentDb("u1"), "u1", "franek", { skip: "public" }));
 });
 
@@ -4185,9 +4187,7 @@ test("a profile can't be created with a username, even holding it", async () => 
 
 test("a profile naming a name nobody holds can only claim it as its own", async () => {
   // Not a state the app writes; an admin's edit could leave one.
-  await env.withSecurityRulesDisabled(async (context) => {
-    await setDoc(doc(context.firestore(), "users/u1"), privateProfile("u1", { username: "ghost" }));
-  });
+  await storeUserAsAdmin("u1", privateProfile("u1", { username: "ghost" }));
   await assertFails(setDoc(doc(studentDb("u1"), "usernames/ghost"), { uid: "u2" }));
   await assertSucceeds(setDoc(doc(studentDb("u1"), "usernames/ghost"), { uid: "u1" }));
 });
@@ -4381,13 +4381,25 @@ async function expectMembers(eventId, groupId, expected) {
   }
 }
 
+/** The group and its member marker are created atomically in a batch or a transaction. */
+function setGroupAndMarker(write, db, uid, eventId, groupId, group, markerGroupId = groupId) {
+  write.set(doc(db, `events/${eventId}/groups/${groupId}`), group);
+  write.set(doc(db, `events/${eventId}/groupMembers/${uid}`), { groupId: markerGroupId });
+}
+
+/** Commit the creation directly when the write permission is the subject of the assertion. */
+function createGroupBatch(db, uid, eventId, groupId, markerGroupId = groupId) {
+  const batch = writeBatch(db);
+  setGroupAndMarker(batch, db, uid, eventId, groupId, newGroup(uid), markerGroupId);
+  return batch.commit();
+}
+
 /** Starts the group [groupId] as [uid], the way FirestoreGroupRepository.createGroup does. */
 function createGroupAs(db, uid, eventId, groupId, group = newGroup(uid)) {
   return runTransaction(db, async (transaction) => {
     await transaction.get(doc(db, `events/${eventId}`));
     await transaction.get(doc(db, `events/${eventId}/groupMembers/${uid}`));
-    transaction.set(doc(db, `events/${eventId}/groups/${groupId}`), group);
-    transaction.set(doc(db, `events/${eventId}/groupMembers/${uid}`), { groupId });
+    setGroupAndMarker(transaction, db, uid, eventId, groupId, group);
   });
 }
 
@@ -4414,7 +4426,11 @@ test("an active student can create and join groups; a deleted token cannot recre
     await deleteDoc(doc(context.firestore(), "users/u1"));
   });
   await assertFails(createGroupAs(db, "u1", "e1", "recreated"));
+  await assertFails(createGroupBatch(db, "u1", "e1", "recreated"));
   await assertFails(joinAs(db, "u1", "e1", "other"));
+  await assertFails(writeMembers(db, "e1", "other", ["u2", "u1"], (batch, marker) => {
+    batch.set(marker("u1"), { groupId: "other" });
+  }));
   await expectMembers("e1", "other", ["u2"]);
 });
 
@@ -4427,9 +4443,7 @@ test("only an active member can recreate their own marker for a surviving group"
   await removeMarker();
   await assertSucceeds(setDoc(marker, { groupId: "g1" }));
   await removeMarker();
-  await env.withSecurityRulesDisabled(async (context) => {
-    await setDoc(doc(context.firestore(), "deletedAccounts/u1"), {});
-  });
+  await seedDeletedAccount("u1");
   await assertFails(setDoc(marker, { groupId: "g1" }));
 });
 
@@ -4459,11 +4473,12 @@ function leaveAs(db, uid, eventId, groupId, { deletingMarker, deletingReadMarker
 
 /**
  * Writes [members] as the memberUids of [groupId] in one batch, together with whatever
- * [markerWrites] adds, given the batch and a function from a UID to its marker.
+ * [markerWrites] adds, given the batch and a function from a UID to its marker. [otherChanges]
+ * exercises edits to other group fields in the same write.
  */
-function writeMembers(db, eventId, groupId, members, markerWrites = () => {}) {
+function writeMembers(db, eventId, groupId, members, markerWrites = () => {}, otherChanges = {}) {
   const batch = writeBatch(db);
-  batch.update(doc(db, `events/${eventId}/groups/${groupId}`), { memberUids: members });
+  batch.update(doc(db, `events/${eventId}/groups/${groupId}`), { memberUids: members, ...otherChanges });
   markerWrites(batch, (uid) => doc(db, `events/${eventId}/groupMembers/${uid}`));
   return batch.commit();
 }
@@ -4503,9 +4518,7 @@ test("a student lists their own groups across events", async () => {
 
 /** Takes u3 out of the private event's allowedUids, as its organizers would, rules off. */
 async function removeU3FromPrivateEvent() {
-  await env.withSecurityRulesDisabled(async (context) => {
-    await updateDoc(doc(context.firestore(), "events/private"), { allowedUids: ["u2", "u4"] });
-  });
+  await updateFixture("events/private", { allowedUids: ["u2", "u4"] });
 }
 
 test("a member removed from a private event still lists and gets only their group", async () => {
@@ -4573,15 +4586,14 @@ test("outside an event, a groups document is only listed by its member's own que
 });
 
 for (const [name, uid, db] of [
-  ["a verified association", "verifiedClub", () => associationDb("verifiedClub")],
-  ["an unverified association", "club", () => associationDb("club")],
-  ["an @epfl.ch association", "epflClub", () => epflAssociationDb("epflClub")],
-  ["an unverified @epfl.ch user", "u1", () => firestoreAs("student@epfl.ch", false, "u1")],
+  ...ASSOCIATIONS,
+  ["an @epfl.ch association", "epflClub", ACCOUNTS.epflClub],
+  ["an unverified @epfl.ch user", "u1", ACCOUNTS.unverifiedStudent],
   ["an @epfl.ch user without an email_verified claim", "u1",
-    () => env.authenticatedContext("u1", { email: "student@epfl.ch" }).firestore()],
+    ACCOUNTS.missingVerification],
   ["a verified non-EPFL user who isn't an association", "u1",
-    () => firestoreAs("student@gmail.com", true, "u1")],
-  ["a signed-out user", "u1", () => env.unauthenticatedContext().firestore()],
+    ACCOUNTS.outsideStudent],
+  ["a signed-out user", "u1", ACCOUNTS.signedOut],
 ]) {
   test(`${name} can't read, start, join or leave groups`, async () => {
     await seedEpflAssociation("epflClub", true);
@@ -4616,11 +4628,7 @@ test("a student can't start a group without their marker", async () => {
 });
 
 test("a student can't start a group with a marker naming another group", async () => {
-  const db = studentDb("u1");
-  const batch = writeBatch(db);
-  batch.set(doc(db, "events/e1/groups/new"), newGroup("u1"));
-  batch.set(doc(db, "events/e1/groupMembers/u1"), { groupId: "other" });
-  await assertFails(batch.commit());
+  await assertFails(createGroupBatch(studentDb("u1"), "u1", "e1", "new", "other"));
 });
 
 for (const [name, changes] of [
@@ -4645,8 +4653,12 @@ for (const [name, changes] of [
 }
 
 test("a student can't start a group for an event they can't read", async () => {
-  await assertFails(createGroupAs(studentDb("u1"), "u1", "private", "new"));
-  await assertFails(createGroupAs(studentDb("u1"), "u1", "gone", "new"));
+  const db = studentDb("u1");
+  for (const id of ["private", "gone"]) {
+    await assertFails(createGroupAs(db, "u1", id, "new"));
+    await assertFails(createGroupBatch(db, "u1", id, "new"));
+  }
+  await assertSucceeds(createGroupBatch(db, "u1", "e1", "new"));
 });
 
 test("a student already in a group of the event can't start another", async () => {
@@ -4721,7 +4733,11 @@ test("a member can't add themselves a second time", async () => {
 
 test("a student can't join a group of an event they can't read", async () => {
   await seedGroup("private", "g1", ["u2"]);
-  await assertFails(joinAs(studentDb("u1"), "u1", "private", "g1"));
+  const db = studentDb("u1");
+  await assertFails(joinAs(db, "u1", "private", "g1"));
+  await assertFails(writeMembers(db, "private", "g1", ["u2", "u1"], (batch, marker) => {
+    batch.set(marker("u1"), { groupId: "g1" });
+  }));
 });
 
 for (const [name, members] of [
@@ -4756,10 +4772,9 @@ for (const [name, change] of [
   test(`a student can't change ${name}, even while joining`, async () => {
     await seedGroup("e1", "g1", ["u2"]);
     const db = studentDb("u1");
-    const batch = writeBatch(db);
-    batch.update(doc(db, "events/e1/groups/g1"), { memberUids: ["u2", "u1"], ...change });
-    batch.set(doc(db, "events/e1/groupMembers/u1"), { groupId: "g1" });
-    await assertFails(batch.commit());
+    await assertFails(writeMembers(db, "e1", "g1", ["u2", "u1"], (batch, marker) => {
+      batch.set(marker("u1"), { groupId: "g1" });
+    }, change));
   });
 }
 
@@ -4785,7 +4800,9 @@ test("a member removed from a private event still leaves their group, as the app
 
 test("a student who can't read the event can't leave a group they aren't in", async () => {
   await seedGroup("private", "g1", ["u2"]);
-  await assertFails(leaveAs(studentDb("u1"), "u1", "private", "g1"));
+  const db = studentDb("u1");
+  await assertFails(leaveAs(db, "u1", "private", "g1"));
+  await assertFails(writeMembers(db, "private", "g1", ["u2"]));
   await expectMembers("private", "g1", ["u2"]);
 });
 
@@ -4848,6 +4865,10 @@ test("a student can't create another student's marker", async () => {
     batch.set(marker("u1"), { groupId: "g1" });
     batch.set(marker("u3"), { groupId: "g1" });
   }));
+  await updateFixture("events/e1/groups/g1", { memberUids: ["u2", "u3"] });
+  const marker = "events/e1/groupMembers/u3";
+  await assertFails(setDoc(doc(studentDb("u1"), marker), { groupId: "g1" }));
+  await assertSucceeds(setDoc(doc(studentDb("u3"), marker), { groupId: "g1" }));
 });
 
 for (const [name, marker] of [
@@ -4858,10 +4879,14 @@ for (const [name, marker] of [
   test(`a marker with ${name} is denied`, async () => {
     await seedGroup("e1", "g1", ["u2"]);
     const db = studentDb("u1");
-    const batch = writeBatch(db);
-    batch.update(doc(db, "events/e1/groups/g1"), { memberUids: ["u2", "u1"] });
-    batch.set(doc(db, "events/e1/groupMembers/u1"), marker);
-    await assertFails(batch.commit());
+    await assertFails(writeMembers(db, "e1", "g1", ["u2", "u1"], (batch, markerFor) => {
+      batch.set(markerFor("u1"), marker);
+    }));
+    // Check the marker itself independently of the group update.
+    await updateFixture("events/e1/groups/g1", { memberUids: ["u2", "u1"] });
+    const ref = doc(db, "events/e1/groupMembers/u1");
+    await assertFails(setDoc(ref, marker));
+    await assertSucceeds(setDoc(ref, { groupId: "g1" }));
   });
 }
 
@@ -4885,7 +4910,11 @@ test("a student can't delete another student's marker", async () => {
   await assertFails(writeMembers(studentDb("u1"), "e1", "g1", ["u1"], (batch, marker) => {
     batch.delete(marker("u2"));
   }));
-  await assertFails(deleteDoc(doc(studentDb("u1"), "events/e1/groupMembers/u2")));
+  const path = "events/e1/groupMembers/u2";
+  await assertFails(deleteDoc(doc(studentDb("u1"), path)));
+  await updateFixture("events/e1/groups/g1", { memberUids: ["u1"] });
+  await assertFails(deleteDoc(doc(studentDb("u1"), path)));
+  await assertSucceeds(deleteDoc(doc(studentDb("u2"), path)));
 });
 
 test("a student deletes a marker whose group no longer has them", async () => {
@@ -5073,17 +5102,17 @@ test("the latest message is denied to whoever can't read the chat", async () => 
 // The accounts that can't read a chat can't read its latest message either, even listed in the
 // group. Each time another member reads it, so the denial comes from the account alone.
 for (const [name, uid, db, seed] of [
-  ["an unverified association", "club", () => associationDb("club"), async () => {}],
-  ["a verified @epfl.ch association", "epflClub", () => epflAssociationDb("epflClub"),
+  ["an unverified association", "club", ACCOUNTS.pendingClub, async () => {}],
+  ["a verified @epfl.ch association", "epflClub", ACCOUNTS.epflClub,
     () => seedEpflAssociation("epflClub", true)],
-  ["an unverified @epfl.ch student", "u1", () => firestoreAs("student@epfl.ch", false, "u1"),
+  ["an unverified @epfl.ch student", "u1", ACCOUNTS.unverifiedStudent,
     async () => {}],
   ["a student without an email_verified claim", "u1",
-    () => env.authenticatedContext("u1", { email: "student@epfl.ch" }).firestore(),
+    ACCOUNTS.missingVerification,
     async () => {}],
   ["a verified non-EPFL user who isn't an association", "u1",
-    () => firestoreAs("student@gmail.com", true, "u1"), async () => {}],
-  ["a signed-out user", "u1", () => env.unauthenticatedContext().firestore(), async () => {}],
+    ACCOUNTS.outsideStudent, async () => {}],
+  ["a signed-out user", "u1", ACCOUNTS.signedOut, async () => {}],
 ]) {
   test(`${name} listed in a group can't read its latest message`, async () => {
     await seed();
@@ -5175,7 +5204,7 @@ for (const verified of [false, true]) {
   const clubUid = verified ? "verifiedClub" : "club";
   for (const [name, uid, db, seed] of [
     ["a non-EPFL association", clubUid, () => associationDb(clubUid), async () => {}],
-    ["an @epfl.ch association", "epflClub", () => epflAssociationDb("epflClub"),
+    ["an @epfl.ch association", "epflClub", ACCOUNTS.epflClub,
       () => seedEpflAssociation("epflClub", verified)],
   ]) {
     test(`${name} (${kind}) listed in a group can't read or send in its chat`, async () => {
@@ -5197,10 +5226,10 @@ for (const verified of [false, true]) {
 }
 
 for (const [name, db] of [
-  ["an unverified @epfl.ch member", () => firestoreAs("student@epfl.ch", false, "u1")],
+  ["an unverified @epfl.ch member", ACCOUNTS.unverifiedStudent],
   ["a member without an email_verified claim",
-    () => env.authenticatedContext("u1", { email: "student@epfl.ch" }).firestore()],
-  ["a signed-out user", () => env.unauthenticatedContext().firestore()],
+    ACCOUNTS.missingVerification],
+  ["a signed-out user", ACCOUNTS.signedOut],
 ]) {
   test(`${name} can't read or send in a group's chat`, async () => {
     await seedGroup("e1", "g1", ["u1", "u2"]);
@@ -5546,9 +5575,7 @@ test("a request must be stored under the pair's exact ID", async () => {
   const db = studentDb("u1");
 
   for (const id of ["u2~u1", "u1~u2~", "u1~u2~u3", "u1~u3", "u1", "~u1~u2", "u1~~u2"]) {
-    await assertFails(setDoc(friendshipRef(db, id), friendRequest("u1", "u2"))).catch((error) => {
-      throw new Error(`The ID ${id} was allowed: ${error.message}`);
-    });
+    await assertDenied(`The ID ${id}`, setDoc(friendshipRef(db, id), friendRequest("u1", "u2")));
   }
 });
 
@@ -5586,11 +5613,7 @@ test("a request holds exactly its four fields", async () => {
   await assertFails(setDoc(ref, friendRequest("u1", "u2", { acceptedAt: serverTimestamp() })));
   await assertFails(setDoc(ref, friendRequest("u1", "u2", { displayName: "Student One" })));
   for (const field of ["uids", "requestedBy", "status", "createdAt"]) {
-    await assertFails(setDoc(ref, friendRequest("u1", "u2", { [field]: undefined }))).catch(
-      (error) => {
-        throw new Error(`A request without ${field} was allowed: ${error.message}`);
-      },
-    );
+    await assertDenied(`A request without ${field}`, setDoc(ref, friendRequest("u1", "u2", { [field]: undefined })));
   }
 });
 
@@ -5685,9 +5708,7 @@ test("a student can read a missing friendship only under their own pair ID", asy
   // A third student can't tell a missing friendship from one they may not read.
   await assertFails(getDoc(friendshipRef(studentDb("u3"), "u1~u2")));
   for (const id of ["u2~u1", "u1~u2~", "u1", "u1~u2~u3", "~u1", "u1~", "u1~u1"]) {
-    await assertFails(getDoc(friendshipRef(studentDb("u1"), id))).catch((error) => {
-      throw new Error(`Reading the missing ${id} was allowed: ${error.message}`);
-    });
+    await assertDenied(`Reading the missing ${id}`, getDoc(friendshipRef(studentDb("u1"), id)));
   }
   await assertFails(getDoc(friendshipRef(associationDb("verifiedClub"), "u1~verifiedClub")));
 });
@@ -7113,19 +7134,19 @@ test("under a deletion marker, a student reads, creates and moves none of their 
  * seed for it: no marker of either kind is theirs (Architecture Diagram 3.8, Denied 15 and 16).
  */
 const NOT_ACTIVE_STUDENTS = [
-  ["an unverified association", "club", () => associationDb("club"), async () => {}],
-  ["a verified association", "verifiedClub", () => associationDb("verifiedClub"), async () => {}],
-  ["an unverified @epfl.ch association", "epflClub", () => epflAssociationDb("epflClub"),
+  ["an unverified association", "club", ACCOUNTS.pendingClub, async () => {}],
+  ["a verified association", "verifiedClub", ACCOUNTS.verifiedClub, async () => {}],
+  ["an unverified @epfl.ch association", "epflClub", ACCOUNTS.epflClub,
     () => seedUser("epflClub", { accountType: "association", isAssociationVerified: false })],
-  ["a verified @epfl.ch association", "epflClub", () => epflAssociationDb("epflClub"),
+  ["a verified @epfl.ch association", "epflClub", ACCOUNTS.epflClub,
     () => seedUser("epflClub", { accountType: "association", isAssociationVerified: true })],
-  ["an unverified @epfl.ch student", "u1", () => firestoreAs("student@epfl.ch", false, "u1"),
+  ["an unverified @epfl.ch student", "u1", ACCOUNTS.unverifiedStudent,
     async () => {}],
   ["a student without an email_verified claim", "u1",
-    () => env.authenticatedContext("u1", { email: "student@epfl.ch" }).firestore(), async () => {}],
+    ACCOUNTS.missingVerification, async () => {}],
   ["a verified non-EPFL account with a student's profile", "u1",
-    () => firestoreAs("student@gmail.com", true, "u1"), async () => {}],
-  ["a signed-out user", "u1", () => env.unauthenticatedContext().firestore(), async () => {}],
+    ACCOUNTS.outsideStudent, async () => {}],
+  ["a signed-out user", "u1", ACCOUNTS.signedOut, async () => {}],
 ];
 
 // Each of them named in a chat and a friendship stored without the rules: no marker, not even of

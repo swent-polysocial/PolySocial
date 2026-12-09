@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (shared emulator setup and registration fixtures, #503).
 // Contributors: Claude (Fable 5.2, Anthropic) drafted the emulator test of the scheduled cleanup of unverified accounts, #226.
 // Contributors: Claude (Fable 5.2, Anthropic) (the exported function called as Cloud Scheduler does, after a mutation check, #226).
 // Contributors: Claude (Fable 5.2, Anthropic) (accounts that aren't email and password sign-ups are kept, after review, #226).
@@ -11,9 +12,10 @@
 // firebase emulators:exec --project demo-polysocial --only firestore,auth,functions,storage "node --test --test-concurrency=1 firebase/functions/*.emulator.test.js"
 const { after, before, beforeEach, test } = require("node:test");
 const assert = require("node:assert/strict");
-const { deleteApp, getApps, initializeApp } = require("firebase-admin/app");
+const { deleteApp, getApps } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
-const { getFirestore } = require("firebase-admin/firestore");
+const { createEmulatorAdmin, clearEmulatorData } = require("./testing/emulatorAdmin");
+
 const {
   UNVERIFIED_ACCOUNT_RETENTION_DAYS,
   deleteUnverifiedAccountsHandler,
@@ -39,8 +41,7 @@ let db;
 let auth;
 
 before(() => {
-  app = initializeApp({ projectId: PROJECT_ID }, "deleteUnverifiedAccounts");
-  db = getFirestore(app);
+  ({ app, db } = createEmulatorAdmin("deleteUnverifiedAccounts"));
   auth = getAuth(app);
 });
 
@@ -50,16 +51,9 @@ after(async () => {
 });
 
 beforeEach(async () => {
-  await clearEmulator(
-    `http://${FIRESTORE_HOST}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`,
-  );
-  await clearEmulator(`http://${AUTH_HOST}/emulator/v1/projects/${PROJECT_ID}/accounts`);
+  await clearEmulatorData("firestore");
+  await clearEmulatorData("auth");
 });
-
-async function clearEmulator(url) {
-  const response = await fetch(url, { method: "DELETE" });
-  if (!response.ok) throw new Error(`Could not clear the emulator (${response.status}).`);
-}
 
 /**
  * A fictional email and password sign-up created `daysAgo` days ago, to import: an import chooses

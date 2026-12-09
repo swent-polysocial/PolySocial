@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (shared emulator setup and registration fixtures, #503).
 // Contributors: Claude (Opus 5.5, Anthropic) drafted the setup of the emulator test of
 // deleteEventRegistrations, #275; moved here to share it with the deleted groups' emulator test,
 // and its Firestore clear made to fire no trigger, #382.
@@ -8,8 +9,8 @@
 // files (#425). This folder isn't deployed (firebase.json's functions "ignore").
 const { after, before, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
-const { deleteApp, initializeApp } = require("firebase-admin/app");
-const { getFirestore } = require("firebase-admin/firestore");
+const { deleteApp } = require("firebase-admin/app");
+const { createEmulatorAdmin, clearEmulatorData } = require("./emulatorAdmin");
 const { albumFiles } = require("./paths");
 
 // A "demo-" project never reaches a real Firebase project.
@@ -55,14 +56,9 @@ async function setBackgroundTriggers(enabled) {
  * IDs, such as a group seeded under the ID of an event an earlier test stored.
  */
 async function clearFirestore() {
-  const firestoreHost = emulatorEnv("FIRESTORE_EMULATOR_HOST");
   await setBackgroundTriggers(false);
   try {
-    const response = await fetch(
-      `http://${firestoreHost}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`,
-      { method: "DELETE" },
-    );
-    if (!response.ok) throw new Error(`Could not clear the emulator (${response.status}).`);
+    await clearEmulatorData("firestore");
   } finally {
     await setBackgroundTriggers(true);
   }
@@ -89,8 +85,7 @@ function useTriggerEmulators(appName) {
         { cause: error },
       );
     }
-    app = initializeApp({ projectId: PROJECT_ID, storageBucket: BUCKET }, appName);
-    db = getFirestore(app);
+    ({ app, db } = createEmulatorAdmin(appName, { storageBucket: BUCKET }));
   });
   after(async () => {
     if (app) await deleteApp(app);

@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (shared emulator setup and registration fixtures, #503).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; #447 under Lucas Pinto Ricardo’s supervision and approval).
 // Contributors: Claude (Opus 5.5, Anthropic) drafted the deleteAccount emulator test, #206; Mohamed Khellaf (reviewed and revised).
 // Contributors: Claude (the public profile deleted with the account, #229; profiles can't be saved
@@ -21,9 +22,10 @@
 // firebase emulators:exec --project demo-polysocial --only firestore,auth,functions,storage "node --test --test-concurrency=1 firebase/functions/*.emulator.test.js"
 const { after, before, beforeEach, test } = require("node:test");
 const assert = require("node:assert/strict");
-const { deleteApp, initializeApp } = require("firebase-admin/app");
+const { deleteApp } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
-const { DocumentReference, getFirestore, Timestamp } = require("firebase-admin/firestore");
+const { createEmulatorAdmin, clearEmulatorData } = require("./testing/emulatorAdmin");
+const { DocumentReference, Timestamp } = require("firebase-admin/firestore");
 const { getStorage } = require("firebase-admin/storage");
 const {
   DETAILS,
@@ -86,8 +88,7 @@ before(async () => {
       { cause: error },
     );
   }
-  app = initializeApp({ projectId: PROJECT_ID, storageBucket: BUCKET });
-  db = getFirestore(app);
+  ({ app, db } = createEmulatorAdmin(undefined, { storageBucket: BUCKET }));
   auth = getAuth(app);
   storage = getStorage(app);
 });
@@ -98,18 +99,11 @@ after(async () => {
 });
 
 beforeEach(async () => {
-  await clearEmulator(
-    `http://${FIRESTORE_HOST}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`,
-  );
-  await clearEmulator(`http://${AUTH_HOST}/emulator/v1/projects/${PROJECT_ID}/accounts`);
+  await clearEmulatorData("firestore");
+  await clearEmulatorData("auth");
   // The album's files (#425), so a test sees only its own.
   await storage.bucket().deleteFiles();
 });
-
-async function clearEmulator(url) {
-  const response = await fetch(url, { method: "DELETE" });
-  if (!response.ok) throw new Error(`Could not clear the emulator (${response.status}).`);
-}
 
 /**
  * Creates a fictional verified user, with a profile when `profile` is set (and a student's public
@@ -1148,7 +1142,6 @@ test("without a deletion, the same save succeeds", async () => {
   assert.equal(await saveProfilesAs(idToken, uid), 200);
   assert.equal(await documentExists(`publicProfiles/${uid}`), true);
 });
-
 
 test("chat cleanup covers former/orphaned groups and resumes after a partially committed batch", async () => {
   const uid = await seedUser("student@epfl.ch", {accountType: "student"});
