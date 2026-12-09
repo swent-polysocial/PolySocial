@@ -180,9 +180,10 @@ private fun PhotoGrid(state: AlbumUiState.Loaded, onOpenPhoto: (String) -> Unit)
           count,
           state.offline,
           // On the tile's own node, so its test tag and description stay its own.
-          Modifier.clickable(onClickLabel = stringResource(R.string.album_photo_open)) {
-            onOpenPhoto(tile.photo.id)
-          },
+          modifier =
+              Modifier.clickable(onClickLabel = stringResource(R.string.album_photo_open)) {
+                onOpenPhoto(tile.photo.id)
+              },
       )
     }
   }
@@ -318,13 +319,20 @@ private fun AlbumOfflineBanner() {
  * online, like one that doesn't decode.
  */
 @Composable
-private fun PhotoTile(tile: AlbumTile, index: Int, count: Int, offline: Boolean, open: Modifier) {
+private fun PhotoTile(
+    tile: AlbumTile,
+    index: Int,
+    count: Int,
+    offline: Boolean,
+    modifier: Modifier = Modifier,
+) {
   val description = stringResource(R.string.album_photo, index + 1, count)
   when (val thumbnail = tile.thumbnail) {
-    is AlbumThumbnail.Shown -> ShownTile(tile, thumbnail, index, description, open)
-    AlbumThumbnail.Loading -> LoadingTile(description, open)
+    is AlbumThumbnail.Shown -> ShownTile(tile, thumbnail, index, description, modifier)
+    AlbumThumbnail.Loading -> LoadingTile(description, modifier)
     AlbumThumbnail.Missing ->
-        if (offline) NotSavedTile(description, open) else PlaceholderTile(index, description, open)
+        if (offline) NotSavedTile(description, modifier)
+        else PlaceholderTile(index, description, modifier)
   }
 }
 
@@ -335,13 +343,13 @@ private fun ShownTile(
     thumbnail: AlbumThumbnail.Shown,
     index: Int,
     description: String,
-    open: Modifier,
+    modifier: Modifier = Modifier,
 ) {
   val decoded = decodedImage(thumbnail.bytes)
   val image = decoded?.image
   when {
-    decoded == null -> LoadingTile(description, open)
-    image == null -> PlaceholderTile(index, description, open)
+    decoded == null -> LoadingTile(description, modifier)
+    image == null -> PlaceholderTile(index, description, modifier)
     else ->
         Image(
             image,
@@ -350,7 +358,7 @@ private fun ShownTile(
             modifier =
                 Modifier.aspectRatio(1f)
                     .clip(TILE_SHAPE)
-                    .then(open)
+                    .then(modifier)
                     .testTag(AlbumTags.photo(tile.photo.id)),
         )
   }
@@ -373,19 +381,19 @@ internal fun decodedImage(bytes: ByteArray): Decoded? {
 }
 
 @Composable
-private fun LoadingTile(description: String, open: Modifier = Modifier) {
+private fun LoadingTile(description: String, modifier: Modifier = Modifier) {
   Tile(
       Surface,
-      open.semantics { contentDescription = description }.testTag(AlbumTags.LOADING_TILE),
+      modifier.semantics { contentDescription = description }.testTag(AlbumTags.LOADING_TILE),
   )
 }
 
 /** A thumbnail that couldn't be read online: Figma's photo placeholder, in one of its colors. */
 @Composable
-private fun PlaceholderTile(index: Int, description: String, open: Modifier) {
+private fun PlaceholderTile(index: Int, description: String, modifier: Modifier = Modifier) {
   Tile(
       PLACEHOLDER_COLORS[index % PLACEHOLDER_COLORS.size],
-      open.semantics { contentDescription = description }.testTag(AlbumTags.PLACEHOLDER_TILE),
+      modifier.semantics { contentDescription = description }.testTag(AlbumTags.PLACEHOLDER_TILE),
   ) {
     Icon(
         painterResource(R.drawable.ic_album_photo),
@@ -398,10 +406,10 @@ private fun PlaceholderTile(index: Int, description: String, open: Modifier) {
 
 /** Figma's "Not saved" tile. */
 @Composable
-private fun NotSavedTile(description: String, open: Modifier) {
+private fun NotSavedTile(description: String, modifier: Modifier = Modifier) {
   Tile(
       Surface,
-      open
+      modifier
           .semantics(mergeDescendants = true) { contentDescription = description }
           .testTag(AlbumTags.NOT_SAVED_TILE),
   ) {
