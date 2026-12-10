@@ -285,7 +285,9 @@ internal constructor(
 
   private suspend fun <T> withOperation(failure: T, operation: suspend (String) -> T): T =
       try {
-        operations.withLock { auth.currentUser()?.uid?.let { operation(it) } ?: failure }
+        val uid = auth.currentUser()?.uid
+        if (uid == null) failure
+        else operations.withLock { if (auth.currentUser()?.uid == uid) operation(uid) else failure }
       } catch (e: CancellationException) {
         throw e
       } catch (_: Exception) {

@@ -11,6 +11,7 @@ import java.time.Instant
 import java.time.ZoneOffset
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
@@ -169,6 +170,26 @@ class ChatOutboxTest {
     assertEquals(listOf("Hello"), backend.writes.map { it.text })
   }
 
+  @Test
+  fun draftsWaitingForTheOutboxLockCannotBeSentByTheNextAccount() = runTest {
+    val outbox = outbox()
+    val lookup = CompletableDeferred<Unit>()
+    backend.directLookup = lookup
+    val first = async { outbox.send(direct, "first", "First draft") }
+    runCurrent()
+    val second = async { outbox.send(group, "second", "Second draft") }
+    runCurrent()
+
+    auth.user = AuthUser("u2", "other@epfl.ch", true)
+    sessions.uid = "u2"
+    lookup.complete(Unit)
+
+    assertEquals(QueueMessageResult.UnexpectedError, first.await())
+    assertEquals(QueueMessageResult.UnexpectedError, second.await())
+    assertTrue(backend.writes.isEmpty())
+    assertTrue(store.snapshot.value.messages.isEmpty())
+  }
+
   private class MemoryStore : ChatOutboxStore {
     override val snapshot = MutableStateFlow(ChatOutboxSnapshot())
     var failWrite = false
@@ -184,12 +205,16 @@ class ChatOutboxTest {
   private class Backend(private val store: ChatOutboxStore) : ChatOutboxBackend {
     val writes = mutableListOf<OutboxMessage>()
     var availability = OutboxChatAvailability.Existing
+    var directLookup: CompletableDeferred<Unit>? = null
     var server = OutboxServerMessage.Missing
     var failQueue = false
     var failRead = false
     val flush = CompletableDeferred<Unit>()
 
-    override suspend fun directChat(pairId: String, online: Boolean) = availability
+    override suspend fun directChat(pairId: String, online: Boolean): OutboxChatAvailability {
+      directLookup?.await()
+      return availability
+    }
 
     override fun queue(message: OutboxMessage, completed: () -> Unit) {
       assertTrue(message in store.snapshot.value.messages)
