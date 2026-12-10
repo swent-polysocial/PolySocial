@@ -1,7 +1,9 @@
 // Contributors: OpenAI Codex (on-device-only persistence for unsent chat text, #641).
 package com.polysocial.model.chat
 
+import android.annotation.SuppressLint
 import android.content.Context
+import android.content.SharedPreferences
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.IOException
 import java.time.Instant
@@ -36,10 +38,10 @@ constructor(@ApplicationContext context: Context) : ChatOutboxStore {
           loadLocked()
           val next = change(current.value.messages)
           if (next != current.value.messages || current.value.unavailable) {
-            val editor = preferences.edit()
-            if (next.isEmpty()) editor.remove(ENTRIES)
-            else editor.putString(ENTRIES, JSONArray(next.map(::encode)).toString())
-            checkSaved(editor.commit())
+            persist {
+              if (next.isEmpty()) remove(ENTRIES)
+              else putString(ENTRIES, JSONArray(next.map(::encode)).toString())
+            }
             current.value = ChatOutboxSnapshot(next)
           }
         }
@@ -49,7 +51,7 @@ constructor(@ApplicationContext context: Context) : ChatOutboxStore {
   suspend fun clear() =
       withContext(Dispatchers.IO) {
         lock.withLock {
-          checkSaved(preferences.edit().clear().commit())
+          persist { clear() }
           current.value = ChatOutboxSnapshot()
           loaded = true
         }
@@ -67,8 +69,10 @@ constructor(@ApplicationContext context: Context) : ChatOutboxStore {
     }
   }
 
-  private fun checkSaved(saved: Boolean) {
-    if (!saved) {
+  // KTX discards the commit result required before handing text to Firestore or finishing logout.
+  @SuppressLint("UseKtx")
+  private fun persist(edit: SharedPreferences.Editor.() -> Unit) {
+    if (!preferences.edit().apply(edit).commit()) {
       current.value = current.value.copy(unavailable = true)
       throw IOException("The chat outbox could not be saved")
     }
