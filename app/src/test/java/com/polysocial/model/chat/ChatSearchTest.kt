@@ -76,10 +76,15 @@ class ChatSearchTest {
   }
 
   @Test
-  fun combiningMarkOnlyQuery_matchesEverything_andTitleOnlyDefaultWorks() {
+  fun combiningMarkOnlyQuery_matchesEverything() {
     val titleOnly = SearchableChat(title = "Study group")
     assertTrue(matchesChatQuery(titleOnly, "\u0301"))
     assertEquals(listOf(titleOnly), filterChats(listOf(titleOnly), "\u0301") { it })
+  }
+
+  @Test
+  fun titleOnlyDefaults_matchesTitle() {
+    val titleOnly = SearchableChat(title = "Study group")
     assertTrue(matchesChatQuery(titleOnly, "study"))
   }
 }

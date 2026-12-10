@@ -9,7 +9,9 @@ import com.polysocial.model.text.normalizedForSearch
  *
  * @property title The event title (for a group chat) or friend's display name (for a one-to-one
  *   chat), or null while loading or unavailable so placeholder labels are never falsely matched.
- * @property participants First names of the other group members, empty for one-to-one chats.
+ * @property participants First names of the other group members, empty for one-to-one chats. Group
+ *   rows display first names only (`ChatRow.otherNames`), so search intentionally matches those
+ *   rather than carrying extra full-name fields through `ChatsViewModel`.
  * @property latestMessage Text of the latest message, or null when the chat has none or the latest
  *   message was unsent.
  */
