@@ -1,4 +1,5 @@
-// Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, #458; hidden group chats, #442).
+// Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, #458; hidden group chats, #442; no
+// blink on return).
 package com.polysocial.ui.chat
 
 import com.polysocial.model.auth.AuthRepository
@@ -7,6 +8,7 @@ import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.chat.ChatsRepository
 import com.polysocial.model.chat.FakeMessageRepository
 import com.polysocial.model.chat.FakeOneToOneChatRepository
+import com.polysocial.model.chat.MessageRepository
 import com.polysocial.model.friend.FakeFriendRepository
 import com.polysocial.model.friend.friendshipId
 import com.polysocial.model.group.FakeGroupRepository
@@ -14,6 +16,8 @@ import com.polysocial.utils.MainDispatcherRule
 import java.time.Instant
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -189,6 +193,42 @@ class ChatsDotViewModelTest {
         backgroundScope.launch { viewModel.unread.collect {} }
         runCurrent()
 
+        assertTrue(viewModel.unread.value)
+      }
+
+  @Test
+  fun comingBackAfterTheTimeout_keepsTheDot_untilTheRestartedReadsAnswer() =
+      runTest(main.dispatcher) {
+        val party = groups.seedGroup("party", listOf(ME, "lea"))
+        messages.seedMessage("party", party.id, "m1", "lea", "Group news", NOON)
+        var markersAnswerAfterMillis = 0L
+        val slowMarkers =
+            object : MessageRepository by messages {
+              override fun observeReadGroupChats() =
+                  messages.observeReadGroupChats().onStart { delay(markersAnswerAfterMillis) }
+            }
+        val viewModel =
+            ChatsDotViewModel(
+                ChatsRepository(groups, messages),
+                oneToOne,
+                slowMarkers,
+                friends,
+                FakeAuthRepository(AuthUser(ME, "me@epfl.ch", true)),
+            )
+        val bar: Job = backgroundScope.launch { viewModel.unread.collect {} }
+        runCurrent()
+        assertTrue(viewModel.unread.value)
+
+        // Back from a chat after the timeout: the reads start again, the markers take a while.
+        bar.cancel()
+        advanceTimeBy(ChatsDotViewModel.STOP_TIMEOUT_MILLIS + 1)
+        markersAnswerAfterMillis = 1_000
+        backgroundScope.launch { viewModel.unread.collect {} }
+        runCurrent()
+
+        // The dot stays on rather than blinking off until they answer.
+        assertTrue(viewModel.unread.value)
+        advanceTimeBy(markersAnswerAfterMillis + 1)
         assertTrue(viewModel.unread.value)
       }
 
