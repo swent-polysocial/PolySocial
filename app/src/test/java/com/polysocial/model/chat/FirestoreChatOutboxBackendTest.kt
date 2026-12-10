@@ -3,6 +3,8 @@
 package com.polysocial.model.chat
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.google.android.gms.tasks.OnCompleteListener
+import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
@@ -12,11 +14,14 @@ import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.google.firebase.firestore.Source
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import io.mockk.verify
 import java.time.Instant
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -65,6 +70,41 @@ class FirestoreChatOutboxBackendTest {
     } catch (e: FirebaseFirestoreException) {
       assertSame(timeout, e)
     }
+  }
+
+  @Test
+  fun reconciliationChecksTheStoredSenderInsteadOfJustTheDocumentId() = runTest {
+    val stored = mockk<DocumentSnapshot>()
+    every { messageRef.get(Source.SERVER) } returns Tasks.forResult(stored)
+
+    every { stored.exists() } returns false
+    assertEquals(OutboxServerMessage.Missing, backend.read(message))
+
+    every { stored.exists() } returns true
+    every { stored.data } returns mapOf("senderId" to "u2")
+    assertEquals(OutboxServerMessage.Refused, backend.read(message))
+
+    every { stored.data } returns mapOf("senderId" to message.senderId)
+    assertEquals(OutboxServerMessage.Own, backend.read(message))
+  }
+
+  @Test
+  fun aQueuedWriteNotifiesTheOutboxWhenTheSdkCompletesIt() = runTest {
+    val write = mockk<Task<Void>>()
+    val listener = slot<OnCompleteListener<Void>>()
+    val data = slot<Any>()
+    every { messageRef.set(capture(data)) } returns write
+    every { write.addOnCompleteListener(capture(listener)) } returns write
+    var notified = false
+
+    backend.queue(message) { notified = true }
+
+    assertFalse(notified)
+    val fields = data.captured as Map<*, *>
+    assertEquals(message.senderId, fields["senderId"])
+    assertEquals(message.text, fields["text"])
+    listener.captured.onComplete(write)
+    assertTrue(notified)
   }
 
   private companion object {
