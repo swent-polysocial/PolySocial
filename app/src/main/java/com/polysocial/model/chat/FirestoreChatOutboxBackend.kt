@@ -5,19 +5,18 @@ import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Source
+import com.polysocial.model.firebase.FirestoreSession
 import com.polysocial.model.firebase.isOffline
 import javax.inject.Inject
-import javax.inject.Provider
 import kotlinx.coroutines.tasks.await
 
 /** Uses the current session's Firestore instance so queued writes never reopen a cleared cache. */
-internal class FirestoreChatOutboxBackend
-@Inject
-constructor(
-    private val firestore: Provider<FirebaseFirestore>,
-) : ChatOutboxBackend {
+internal class FirestoreChatOutboxBackend(private val firestore: () -> FirebaseFirestore) :
+    ChatOutboxBackend {
+  @Inject constructor(session: FirestoreSession) : this({ session.database })
+
   override suspend fun directChat(pairId: String, online: Boolean): OutboxChatAvailability {
-    val chat = firestore.get().directChatDocument(pairId)
+    val chat = firestore().directChatDocument(pairId)
     try {
       if (chat.get(Source.CACHE).await().exists()) return OutboxChatAvailability.Existing
     } catch (e: FirebaseFirestoreException) {
@@ -39,7 +38,7 @@ constructor(
   }
 
   override suspend fun waitForPendingWrites() {
-    firestore.get().waitForPendingWrites().await()
+    firestore().waitForPendingWrites().await()
   }
 
   override suspend fun read(message: OutboxMessage): OutboxServerMessage =
@@ -47,7 +46,7 @@ constructor(
         val stored = reference(message).get(Source.SERVER).await()
         when {
           !stored.exists() -> OutboxServerMessage.Missing
-          stored.getString("senderId") == message.senderId -> OutboxServerMessage.Own
+          stored.data?.get("senderId") == message.senderId -> OutboxServerMessage.Own
           else -> OutboxServerMessage.Refused
         }
       } catch (e: FirebaseFirestoreException) {
@@ -56,7 +55,7 @@ constructor(
       }
 
   private fun reference(message: OutboxMessage): DocumentReference {
-    val db = firestore.get()
+    val db = firestore()
     val collection =
         when (val chat = message.destination) {
           is ChatDestination.Group -> db.groupChatMessages(chat.eventId, chat.groupId)
