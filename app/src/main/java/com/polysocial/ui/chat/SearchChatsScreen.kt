@@ -89,6 +89,10 @@ data class SearchChatsActions(
  * The Search chats destination (#646, Figma section 29), opened from the Chats tab's search icon.
  * Takes the Chats tab's shared [chatsViewModel] so loaded chats are searchable immediately without
  * extra Firestore reads, while [searchViewModel] keeps the search query scoped to this screen.
+ *
+ * [searchChatsUiState] is intentionally combined here with `remember(chatsState, query)` rather
+ * than inside [SearchChatsViewModel]: `SearchChatsViewModel` cannot observe another ViewModel, and
+ * injecting the chat repositories into it would open duplicate Firestore listeners.
  */
 @Composable
 fun SearchChatsRoute(
