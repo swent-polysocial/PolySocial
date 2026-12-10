@@ -185,7 +185,9 @@ internal constructor(
         } else QueueMessageResult.UnexpectedError
       }
       if (destination is ChatDestination.Direct) {
-        when (backend.directChat(destination.pairId, network.isOnline())) {
+        val availability = backend.directChat(destination.pairId, network.isOnline())
+        if (auth.currentUser()?.uid != uid) return@withOperation QueueMessageResult.UnexpectedError
+        when (availability) {
           OutboxChatAvailability.Existing -> Unit
           OutboxChatAvailability.Missing ->
               return@withOperation QueueMessageResult.DirectChatMissing
