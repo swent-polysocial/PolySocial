@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (queued draft handoff from the chat ViewModel, #641).
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, #431; the name read again on
 // Retry, from #520's review; unsending, #436; closing Unsend once read-only, #589).
 // Contributors: Claude (Opus 5.5, Anthropic) (the chat marked read while it shows, #458).
@@ -6,10 +7,15 @@ package com.polysocial.ui.chat
 import androidx.lifecycle.SavedStateHandle
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
+import com.polysocial.model.chat.ChatDestination
+import com.polysocial.model.chat.ChatOutbox
+import com.polysocial.model.chat.ChatOutboxSnapshot
 import com.polysocial.model.chat.FakeMessageRepository
 import com.polysocial.model.chat.FakeOneToOneChatRepository
 import com.polysocial.model.chat.MessagesResult
 import com.polysocial.model.chat.OneToOneChatRepository
+import com.polysocial.model.chat.OutboxMessage
+import com.polysocial.model.chat.QueueMessageResult
 import com.polysocial.model.chat.SendMessageResult
 import com.polysocial.model.chat.UnsendMessageResult
 import com.polysocial.model.chat.isUnsent
@@ -21,12 +27,17 @@ import com.polysocial.model.network.FakeNetworkMonitor
 import com.polysocial.model.user.FakePublicProfileRepository
 import com.polysocial.model.user.PublicProfile
 import com.polysocial.utils.MainDispatcherRule
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -55,7 +66,11 @@ class OneToOneChatViewModelTest {
   private val network = FakeNetworkMonitor()
   private val clock = Clock.fixed(NOW, ZoneId.of("Europe/Zurich"))
 
-  private fun viewModel(pairId: String = PAIR, repository: OneToOneChatRepository = chats) =
+  private fun viewModel(
+      pairId: String = PAIR,
+      repository: OneToOneChatRepository = chats,
+      outbox: ChatOutbox? = null,
+  ) =
       OneToOneChatViewModel(
           SavedStateHandle(mapOf(OneToOneChatViewModel.PAIR_ID_ARG to pairId)),
           repository,
@@ -64,6 +79,7 @@ class OneToOneChatViewModelTest {
           auth,
           network,
           clock,
+          outbox,
       )
 
   /** A view model whose state is collected, as the screen does, and settled. */
@@ -80,6 +96,37 @@ class OneToOneChatViewModelTest {
   private fun OneToOneChatViewModel.history() = state.value.history as ChatHistory.Ready
 
   private fun befriend() = friends.seedAcceptedFriendship(FRIEND, ME)
+
+  @Test
+  fun aQueuedDraftLeavesTheComposerAndItsTextStaysInTheOutbox() =
+      runTest(main.dispatcher) {
+        befriend()
+        chats.seedChat(PAIR)
+        network.online = false
+        val destination = ChatDestination.Direct(PAIR)
+        val pending = MutableStateFlow(ChatOutboxSnapshot())
+        val outbox = mockk<ChatOutbox>()
+        every { outbox.observe(destination) } returns pending
+        coEvery { outbox.send(destination, any(), "On my way") } coAnswers
+            {
+              pending.value =
+                  ChatOutboxSnapshot(
+                      listOf(OutboxMessage(destination, secondArg(), ME, "On my way", NOW))
+                  )
+              QueueMessageResult.Queued
+            }
+        val viewModel = viewModel(outbox = outbox)
+        backgroundScope.launch { viewModel.state.collect {} }
+        runCurrent()
+
+        viewModel.edit("On my way")
+        viewModel.send(queueInExistingChat = true)
+        runCurrent()
+
+        assertEquals("", viewModel.state.value.draft.text)
+        assertEquals("On my way", viewModel.queuedMessages.first().messages.single().text)
+        assertTrue(viewModel.history().messages.isEmpty())
+      }
 
   // ---- The friend and the history ----
 

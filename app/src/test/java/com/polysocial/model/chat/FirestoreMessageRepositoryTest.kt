@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (assert pending Firestore message metadata, #641).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, #237).
 // Contributors: OpenAI Codex (tested successful retry and conflicting message IDs, #238).
@@ -468,6 +469,7 @@ class FirestoreMessageRepositoryTest {
     val pending =
         mockk<DocumentSnapshot>().also {
           every { it.id } returns "pending"
+          every { it.metadata.hasPendingWrites() } returns true
           // Without ESTIMATE, a server time that hasn't arrived yet reads as null.
           every { it.data } returns storedMessage(STUDENT, "On my way", null)
           every { it.getData(ServerTimestampBehavior.NONE) } returns
@@ -485,7 +487,13 @@ class FirestoreMessageRepositoryTest {
             MessagesResult.Loading,
             MessagesResult.Success(
                 listOf(
-                    Message("pending", STUDENT, "On my way", Instant.ofEpochSecond(1_900_000_200L))
+                    Message(
+                        "pending",
+                        STUDENT,
+                        "On my way",
+                        Instant.ofEpochSecond(1_900_000_200L),
+                        hasPendingWrites = true,
+                    )
                 ),
                 fromCache = false,
             ),

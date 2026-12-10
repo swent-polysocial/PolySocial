@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (offline chat outbox integration, #641).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; #450 under Lucas Pinto Ricardo's supervision and
 // approval).
 // Contributors: Claude (Fable 5.1, Anthropic) drafted the clean-cache tracking and guard blocking,
@@ -12,6 +13,7 @@ package com.polysocial.model.firebase
 
 import com.google.firebase.FirebaseException
 import com.google.firebase.firestore.FirebaseFirestore
+import com.polysocial.model.chat.PreferencesChatOutboxStore
 import com.polysocial.model.photo.PhotoCache
 import com.polysocial.model.user.CameraPhotoFile
 import com.polysocial.model.user.ProfilePhotoCache
@@ -32,15 +34,18 @@ import kotlinx.coroutines.withTimeout
 /**
  * Clears the app's own caches of the account's data, the friends lists' fingerprints, then the
  * album's photos (#424), then the profile photos (#453); a failure throws, so the session's cleanup
- * reports it. Last, it deletes the camera's profile photo, left when the app closed while the
- * camera app was open (#453); it still holds its location, so a photo it can't delete fails it too.
+ * reports it. Clears queued chat text first. Last, it deletes the camera's profile photo, left when
+ * the app closed while the camera app was open (#453); it still holds its location, so a photo it
+ * can't delete fails it too.
  */
 internal fun localCachesCleaner(
     friendsCache: ProfileFriendsCache,
     photoCache: PhotoCache,
     profilePhotoCache: ProfilePhotoCache,
     cameraPhoto: CameraPhotoFile,
+    clearChatOutbox: suspend () -> Unit = {},
 ): suspend () -> Unit = {
+  clearChatOutbox()
   withContext(Dispatchers.IO) { friendsCache.clear() }
   photoCache.clear()
   profilePhotoCache.clear()
@@ -78,13 +83,20 @@ class FirestoreSession(
     private val provider: () -> FirebaseFirestore,
 ) : SessionCache {
   @Inject
-  constructor(
+  internal constructor(
       friendsCache: ProfileFriendsCache,
       photoCache: PhotoCache,
       profilePhotoCache: ProfilePhotoCache,
       cameraPhoto: CameraPhotoFile,
+      chatOutbox: PreferencesChatOutboxStore,
   ) : this(
-      localCachesCleaner(friendsCache, photoCache, profilePhotoCache, cameraPhoto),
+      localCachesCleaner(
+          friendsCache,
+          photoCache,
+          profilePhotoCache,
+          cameraPhoto,
+          chatOutbox::clear,
+      ),
       provider = { FirebaseFirestore.getInstance() },
   )
 

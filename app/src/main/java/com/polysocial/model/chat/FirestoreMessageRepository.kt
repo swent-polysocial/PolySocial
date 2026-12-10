@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (offline chat outbox integration, #641).
 // Contributors: Claude (Opus 5.5, Anthropic) (drafted the Firestore group chat repository, #237).
 // Contributors: OpenAI Codex (made explicit message IDs safe to retry, #238).
 // Contributors: Claude (Fable 5.2, Anthropic) (shared the message listener and read a group's
@@ -22,6 +23,17 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+
+/** The message collection shared by the group repository and its offline outbox. */
+internal fun FirebaseFirestore.groupChatMessages(
+    eventId: String,
+    groupId: String,
+): CollectionReference =
+    collection(EVENTS_COLLECTION)
+        .document(eventId)
+        .collection(GROUPS_COLLECTION)
+        .document(groupId)
+        .collection(MESSAGES_COLLECTION)
 
 /**
  * [MessageRepository] backed by Firestore: messages in `events/{eventId}/groups/{groupId}/messages`
@@ -52,11 +64,7 @@ class FirestoreMessageRepository(
     get() = database()
 
   private fun messages(eventId: String, groupId: String): CollectionReference =
-      db.collection(EVENTS_COLLECTION)
-          .document(eventId)
-          .collection(GROUPS_COLLECTION)
-          .document(groupId)
-          .collection(MESSAGES_COLLECTION)
+      db.groupChatMessages(eventId, groupId)
 
   /**
    * Listens to the group's messages ordered by `createdAt`, metadata changes included, so the flow

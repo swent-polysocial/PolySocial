@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (offline chat outbox integration, #641).
 // Contributors: Claude (Opus 5.5, Anthropic) (drafted the group chat repository contract, #237).
 // Contributors: OpenAI Codex (added the retry ID and removed its legacy Kotlin bridge, #238).
 // Contributors: Claude (Fable 5.2, Anthropic) (a group's latest message, for the chat list, #363).
@@ -17,7 +18,8 @@ sealed interface MessagesResult {
 
   /**
    * The chat's messages, oldest first by the server's time. A stored message that can't be read (a
-   * missing or wrong-typed field) is skipped.
+   * missing or wrong-typed field) is skipped. A message queued on this device carries
+   * [Message.hasPendingWrites] until the server confirms it.
    *
    * @property fromCache true when the messages come from Firestore's offline cache, for example
    *   while the device is offline. They may then be out of date.
@@ -79,6 +81,9 @@ fun MessagesResult.toLatestMessage(): LatestMessageResult =
 sealed interface SendMessageResult {
   /** The server stored the message or had already stored this draft under the same ID. */
   data object Sent : SendMessageResult
+
+  /** The outbox owns the draft and will report its result after reconciliation. */
+  data object Queued : SendMessageResult
 
   /** The text can't be sent (see [validateMessageText]). Nothing was written. */
   data class Invalid(val error: MessageTextError) : SendMessageResult

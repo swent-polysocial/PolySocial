@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (verify session cleanup erases queued messages, #641).
 // Contributors: Claude (Opus 5.5, Anthropic) (the session's local caches' tests, #424);
 // Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.firebase
@@ -7,6 +8,9 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.FirebaseFirestore
+import com.polysocial.model.chat.ChatDestination
+import com.polysocial.model.chat.OutboxMessage
+import com.polysocial.model.chat.PreferencesChatOutboxStore
 import com.polysocial.model.photo.FakePhotoCache
 import com.polysocial.model.photo.Photo
 import com.polysocial.model.photo.PhotoFile
@@ -58,8 +62,23 @@ class LocalCachesCleanerTest {
     photos.store(photo, PhotoFile.THUMBNAIL, byteArrayOf(1), photos.session)
     profilePhotos.store("u2", Instant.EPOCH, byteArrayOf(2), profilePhotos.session)
 
-    localCachesCleaner(friends, photos, profilePhotos, camera)()
+    val outbox = PreferencesChatOutboxStore(ApplicationProvider.getApplicationContext())
+    outbox.clear()
+    outbox.update {
+      listOf(
+          OutboxMessage(
+              ChatDestination.Group("event", "group"),
+              "draft",
+              "u1",
+              "Hello",
+              Instant.EPOCH,
+          )
+      )
+    }
 
+    localCachesCleaner(friends, photos, profilePhotos, camera, outbox::clear)()
+
+    assertTrue(outbox.snapshot.value.messages.isEmpty())
     assertFalse(friends.matches("u1", profile, listOf("u3")))
     assertFalse(photos.contains(photo, PhotoFile.THUMBNAIL))
     assertEquals(1, photos.clears)

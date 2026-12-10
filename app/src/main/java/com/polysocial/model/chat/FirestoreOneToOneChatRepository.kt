@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (offline chat outbox integration, #641).
 // Contributors: Claude (Opus 5.5, Anthropic) (drafted the Firestore one-to-one chat repository,
 // #428).
 // Contributors: Claude (Opus 5.5, Anthropic) (unsending a message, #435; its transaction moved to
@@ -25,6 +26,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
+/** The direct chat document shared by the chat repository and its offline outbox. */
+internal fun FirebaseFirestore.directChatDocument(pairId: String): DocumentReference =
+    collection(CHATS_COLLECTION).document(pairId)
+
 /**
  * [OneToOneChatRepository] backed by Firestore: chats in `chats/{pairId}` (see [CHATS_COLLECTION]),
  * written with [newChatFirestoreMap] and read with [oneToOneChatFromFirestore], and their messages
@@ -48,8 +53,7 @@ class FirestoreOneToOneChatRepository(
   private val db: FirebaseFirestore
     get() = database()
 
-  private fun chat(pairId: String): DocumentReference =
-      db.collection(CHATS_COLLECTION).document(pairId)
+  private fun chat(pairId: String): DocumentReference = db.directChatDocument(pairId)
 
   /**
    * Listens to `chats where uids array-contains <signed-in UID>`, the only list the rules allow; a

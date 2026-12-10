@@ -3,6 +3,7 @@
    See https://developer.android.com/about/versions/12/backup-restore#xml-changes
    for details.
 -->
+<!-- Contributors: OpenAI Codex (exclude unsent chat text from backup, #641). -->
 <!-- Contributors: OpenAI Codex (GPT-6.2 Sol, high; #450 under Lucas Pinto Ricardo's supervision and approval). -->
 <data-extraction-rules>
     <cloud-backup>
@@ -10,9 +11,11 @@
         <include .../>
         <exclude .../>
         -->
+        <exclude domain="sharedpref" path="chat_outbox.xml" />
         <exclude domain="sharedpref" path="profile_friends_cache.xml" />
     </cloud-backup>
     <device-transfer>
+        <exclude domain="sharedpref" path="chat_outbox.xml" />
         <exclude domain="sharedpref" path="profile_friends_cache.xml" />
     </device-transfer>
 </data-extraction-rules>
