@@ -33,7 +33,7 @@
 <!-- Contributors: Claude (Sonnet 5.5, Anthropic) (the allowedSections backfill and the deploy order of #369). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (Cloud Storage's setup, its rules tests and deploy, #423); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the Storage emulator in the repository tests' command, #424); Konstantinos Perdikeas (directed, reviewed and owns it). -->
-<!-- Contributors: Claude (Opus 5.5, Anthropic) (the read markers deleted with the account, #458). -->
+<!-- Contributors: Claude (Opus 5.5, Anthropic) (the read markers deleted with the account, and unread chats marked done, #458). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the M3 docs refresh: end-to-end tests, stale setup and verification notes); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 
 # PolySocial
@@ -71,7 +71,7 @@ The barrier to campus life is social rather than informational: PolySocial answe
 | Check-in at the venue (one-off GPS read or entrance QR code) | Done |
 | Association accounts: sign up with any email, set up the association, verified by hand by a PolySocial admin; verified associations manage their own events | Done |
 | Account deletion from Profile → Privacy & data | Done |
-| Unread chats on the Chats tab | In progress |
+| Unread chats: bold rows on the Chats tab and a dot on its icon | Done |
 | Shared event album, unlocked by check-in: browse, open full screen, add up to 10 photos | Done |
 | Association members and roles | Planned |
 | Report and block, in-app notifications | Planned |
