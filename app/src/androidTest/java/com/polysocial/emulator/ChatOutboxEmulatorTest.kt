@@ -4,6 +4,7 @@ package com.polysocial.emulator
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Source
 import com.polysocial.model.auth.FirebaseAuthSessionSource
 import com.polysocial.model.chat.CHATS_COLLECTION
@@ -151,10 +152,13 @@ class ChatOutboxEmulatorTest {
       val store = PreferencesChatOutboxStore(context)
       store.clear()
       val scope = CoroutineScope(coroutineContext + SupervisorJob())
+      var cachedChat: ListenerRegistration? = null
       try {
         emulator.seedFriendship(uid, OTHER, true)
         emulator.createAsAdmin(CHATS_COLLECTION, pairId, newChatFirestoreMap(listOf(uid, OTHER)))
         val chat = emulator.firestore.directChatDocument(pairId)
+        // Keep the parent in the emulator SDK's in-memory cache while this chat is open.
+        cachedChat = chat.addSnapshotListener { _, _ -> }
         assertTrue(chat.get(Source.SERVER).await().exists())
         emulator.firestore.disableNetwork().await()
         network.online = false
@@ -170,6 +174,7 @@ class ChatOutboxEmulatorTest {
         assertEquals(listOf("draft"), sent.map { it.id })
         assertEquals("See you soon", sent.single().getString("text"))
       } finally {
+        cachedChat?.remove()
         scope.cancel()
         emulator.firestore.enableNetwork().await()
         store.clear()
