@@ -31,6 +31,7 @@
 // fields, #381).
 // Contributors: Claude Opus 5.5 (passed the signed-in UID to the shell, #501); Konstantinos
 // Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (passed the Chats icon's dot to the shell, #458).
 package com.polysocial.ui.auth
 
 import androidx.activity.compose.BackHandler
@@ -87,6 +88,7 @@ import com.polysocial.model.user.AccountType
 import com.polysocial.model.user.MAX_DISPLAY_NAME_LENGTH
 import com.polysocial.ui.association.AssociationSetupRoute
 import com.polysocial.ui.association.PendingAssociationApp
+import com.polysocial.ui.chat.chatsUnreadDot
 import com.polysocial.ui.common.ErrorAction
 import com.polysocial.ui.common.ErrorState
 import com.polysocial.ui.common.LoadingState
@@ -259,6 +261,7 @@ fun AuthFlow(
           },
           pendingEventId = pendingReminderEventId,
           onPendingEventIdConsumed = onPendingReminderEventIdConsumed,
+          chatsUnread = { chatsUnreadDot() },
       )
     },
 ) {

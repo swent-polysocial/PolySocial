@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the Chats list, from #362's Figma section 16,
      #364). -->
-<!-- Contributors: Claude (Opus 5.5, Anthropic) (the unread state, #458). -->
+<!-- Contributors: Claude (Opus 5.5, Anthropic) (the unread state and the Chats icon's dot, #458). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the partly failed note, #432). -->
 <resources>
     <string name="chats_empty_title">Join a group to chat</string>
@@ -22,6 +22,8 @@
     <string name="chats_yesterday">Yesterday</string>
     <!-- An unread row, for accessibility services; sighted students see it in bold (#458). -->
     <string name="chats_unread">Unread</string>
+    <!-- The Chats icon's dot while a chat is unread, for accessibility services (#458). -->
+    <string name="chats_unread_dot">Unread messages</string>
     <!-- Group chats or one-to-one chats couldn't be read; the others are listed under it. -->
     <string name="chats_partly_failed">Some of your chats couldn\'t load.</string>
     <!-- Delete for me (#438, Figma section 25): removes a chat, one-to-one or group (#442), from your list only. -->

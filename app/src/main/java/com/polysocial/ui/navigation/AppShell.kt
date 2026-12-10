@@ -52,8 +52,11 @@
 // (directed, reviewed and owns it).
 // Contributors: Gemini 4 Neon (high) (wired Search chats on TabAction.SEARCH_CHATS and shared the
 // Chats graph ViewModel owner, #646), under Lucas Pinto Ricardo's supervision and approval.
+// Contributors: Claude (Opus 5.5, Anthropic) (the dot on the Chats icon, from #586's Figma
+// section 28, #458).
 package com.polysocial.ui.navigation
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -61,9 +64,12 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -86,9 +92,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -148,6 +157,8 @@ import com.polysocial.ui.profile.PrivacyRoute
 import com.polysocial.ui.profile.ProfileRoute
 import com.polysocial.ui.profile.StudentProfileRoute
 import com.polysocial.ui.profile.StudentProfileViewModel
+import com.polysocial.ui.theme.Accent
+import com.polysocial.ui.theme.Bg
 import com.polysocial.ui.theme.Ink
 import com.polysocial.ui.theme.Ink3
 import kotlinx.coroutines.Job
@@ -245,6 +256,11 @@ data class FriendsNavigation(
  * @param chatsContent the Chats tab's root, given what opens a group chat (its event and group) and
  *   what opens a one-to-one chat (its pair ID, #432). Tests replace it, because the real one needs
  *   Hilt.
+ * @param chatsUnread whether one of the student's chats is unread, for the dot on the Chats icon
+ *   (#458), read while the tab bar shows. It runs with the Events graph's entry as its
+ *   `ViewModelStoreOwner`, like the association's header, so a ViewModel it takes is cleared on
+ *   logout. No dot by default: the signed-in app passes [chatsUnreadDot], and tests that don't look
+ *   at the dot keep the default, since the real one needs Hilt.
  * @param pendingEventId an event to open on top of the start destination, once the graph is ready
  *   (a reminder notification tap, second PR of #123's review). Consumed once through
  *   [onPendingEventIdConsumed], so it is not applied again on recomposition or rotation; null for
@@ -357,6 +373,7 @@ fun AppShell(
           MyProfileRoute(onBack, onEdit)
         },
     editProfileContent: @Composable (onBack: () -> Unit) -> Unit = { EditProfileRoute(it) },
+    chatsUnread: @Composable () -> Boolean = { false },
 ) {
   val association = accountType == AccountType.ASSOCIATION
   val tabs = if (association) listOf(Tab.EVENTS, Tab.MAP, Tab.PROFILE) else Tab.entries
@@ -823,8 +840,21 @@ fun AppShell(
             if (onEventDetail) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
         topBar = topBar,
         bottomBar = {
-          if (showBars && !onEventDetail)
-              BottomNavBar(currentTab, tabs, association) { navController.navigateToTab(it) }
+          if (showBars && !onEventDetail) {
+            val onTabSelected: (Tab) -> Unit = { navController.navigateToTab(it) }
+            // Outside the NavHost, the dot's ViewModel would belong to the Activity and outlive a
+            // logout: it belongs to the Events graph, the start destination, which logout pops.
+            // Before the graph has an entry, the bar shows without the dot.
+            val entry = backStackEntry
+            if (entry == null) BottomNavBar(currentTab, tabs, association, false, onTabSelected)
+            else {
+              val eventsEntry =
+                  remember(entry) { navController.getBackStackEntry(Tab.EVENTS.route) }
+              CompositionLocalProvider(LocalViewModelStoreOwner provides eventsEntry) {
+                BottomNavBar(currentTab, tabs, association, chatsUnread(), onTabSelected)
+              }
+            }
+          }
         },
     ) { padding ->
       NavHost(
@@ -919,8 +949,10 @@ private fun BottomNavBar(
     currentTab: Tab,
     tabs: List<Tab>,
     association: Boolean,
+    chatsUnread: Boolean,
     onTabSelected: (Tab) -> Unit,
 ) {
+  val unread = stringResource(R.string.chats_unread_dot)
   // Figma "09 · App shell": a thin border above the bar, dark labels (bold when selected) and Ink3
   // for unselected tabs. The light-red pill and the red selected icon come from the theme.
   Column {
@@ -929,14 +961,18 @@ private fun BottomNavBar(
       tabs.forEach { tab ->
         val selected = tab == currentTab
         val presentation = tab.presentation(association)
+        val dot = tab == Tab.CHATS && chatsUnread
         NavigationBarItem(
             selected = selected,
             onClick = { onTabSelected(tab) },
             icon = {
-              Icon(
-                  painter = painterResource(presentation.icon),
-                  contentDescription = null,
-              )
+              Box {
+                Icon(
+                    painter = painterResource(presentation.icon),
+                    contentDescription = null,
+                )
+                if (dot) UnreadDot(Modifier.align(Alignment.TopEnd))
+              }
             },
             label = {
               Text(
@@ -951,9 +987,29 @@ private fun BottomNavBar(
                     unselectedIconColor = Ink3,
                     unselectedTextColor = Ink3,
                 ),
-            modifier = Modifier.testTag(presentation.tag),
+            modifier =
+                Modifier.testTag(presentation.tag).semantics { if (dot) stateDescription = unread },
         )
       }
     }
   }
+}
+
+/**
+ * The Chats icon's dot while a chat is unread (#458, Figma section 28): 10 dp of Accent in a 2 dp
+ * ring of the bar's colour, over the icon's top right corner, with no count.
+ */
+@Composable
+private fun UnreadDot(modifier: Modifier = Modifier) {
+  Box(
+      modifier
+          .offset(x = 6.dp, y = (-5).dp)
+          .size(14.dp)
+          .clip(CircleShape)
+          .background(Bg)
+          .padding(2.dp)
+          .clip(CircleShape)
+          .background(Accent)
+          .testTag(C.Tag.nav_chats_unread_dot)
+  )
 }
