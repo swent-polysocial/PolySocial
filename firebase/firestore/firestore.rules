@@ -31,6 +31,7 @@ rules_version = '2';
 // Contributors: Claude (Opus 5.5, Anthropic) (unsending a group chat message, #439).
 // Contributors: Claude (Opus 5.5, Anthropic) (the album's photo documents, written test-first, #423); Konstantinos Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (the read markers and the group marker checks they share with delete for me, #458).
+// Contributors: Claude (Opus 5.5, Anthropic) (a counted cancel waits 5 s after registering, #414); Ayoub Fechtane (directed, reviewed and owns it).
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -624,7 +625,8 @@ service cloud.firestore {
       }
 
       // Cancelling: the counter goes down by exactly one, never below 0, and the caller's
-      // registration, there before, is deleted by the same write.
+      // registration, there before, is deleted by the same write, at least 5 seconds after it
+      // was made.
       function isCancelling() {
         let before = resource.data.get('attendeeCount', 0);
         let after = request.resource.data.attendeeCount;
@@ -632,7 +634,22 @@ service cloud.firestore {
             && after >= 0
             && after == before - 1
             && exists(ownRegistration())
-            && !existsAfter(ownRegistration());
+            && !existsAfter(ownRegistration())
+            && cancelsAfterCooldown();
+      }
+
+      // The rate limit on a student's registration changes for one event (#414): every
+      // counted change rewrites this event, so a client looping register and cancel would make
+      // the organizers' saves lose their transactions. A counted cancel needs its registration's
+      // registeredAt (the server time it was made) at least 5 seconds old, so one student
+      // writes the event at most twice every 5 seconds, register right after a cancel included.
+      // Only the counted cancel waits: deleting the registration alone (an event gone or no
+      // longer readable) doesn't write the event. A registeredAt that isn't a timestamp, which
+      // the create rule never allows, doesn't block the cancel.
+      function cancelsAfterCooldown() {
+        let registeredAt = get(ownRegistration()).data.get('registeredAt', null);
+        return !(registeredAt is timestamp)
+            || request.time >= registeredAt + duration.value(5, 's');
       }
 
       // The only change a non-organizer may make to an event (#372): a student who can read
