@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Contributors: Claude (Opus 5.5, Anthropic) (the event album's screen and the row that opens it, from Figma section 26, #426; frame 23, from the #618 review; the full-screen photo, #426 part 3; adding photos, #388); Konstantinos Perdikeas (directed, reviewed and owns it). -->
+<!-- Contributors: Claude (Opus 5.5, Anthropic) (the event album's screen and the row that opens it, from Figma section 26, #426; frame 23, from the #618 review; the full-screen photo, #426 part 3; adding photos, #388; plurals and a locale's percentage, after Lucas's #637 review); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 <resources>
     <string name="album_title">Event album</string>
     <plurals name="album_entry_count">
@@ -48,12 +48,18 @@
         <item quantity="one">Uploading %d photo…</item>
         <item quantity="other">Uploading %d photos…</item>
     </plurals>
-    <string name="album_add_up_to">You can add up to %1$d photos until %2$s.</string>
+    <plurals name="album_add_up_to">
+        <item quantity="one">You can add up to %1$d photo until %2$s.</item>
+        <item quantity="other">You can add up to %1$d photos until %2$s.</item>
+    </plurals>
     <plurals name="album_add_left">
         <item quantity="one">You can add %1$d more photo until %2$s.</item>
         <item quantity="other">You can add %1$d more photos until %2$s.</item>
     </plurals>
-    <string name="album_add_full">You’ve added %d photos, the most for one event. Delete one of yours to add another.</string>
+    <plurals name="album_add_full">
+        <item quantity="one">You’ve added %d photo, the most for one event. Delete it to add another.</item>
+        <item quantity="other">You’ve added %d photos, the most for one event. Delete one of yours to add another.</item>
+    </plurals>
     <string name="album_add_closed">Adding photos closed on %1$s, 7 days after the event. The album is deleted on %2$s.</string>
     <string name="album_add_not_yet">You can add photos from %1$s at %2$s, 30 minutes before the event.</string>
     <string name="album_add_offline">You’re offline. No photos were added.</string>
@@ -63,7 +69,8 @@
     </plurals>
     <string name="album_empty_add_body">Add the first photos from the event. Everyone who was there will see them.</string>
     <string name="album_upload_percent">%d %%</string>
-    <string name="album_upload_sending">Uploading photo, %d percent</string>
+    <!-- %s is the share sent, formatted as a percentage for the phone's language ("62%"). -->
+    <string name="album_upload_sending">Uploading photo, %s</string>
     <string name="album_upload_failed">Couldn’t upload</string>
     <string name="album_upload_retry">Retry</string>
 </resources>
