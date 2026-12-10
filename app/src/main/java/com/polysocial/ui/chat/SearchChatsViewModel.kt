@@ -23,21 +23,19 @@ sealed interface SearchChatsUiState {
   data object OfflineNothingSaved : SearchChatsUiState
 
   /** The student has no chats to search: shows the shared "Join a group to chat" empty state. */
-  data class NoChats(val isOffline: Boolean, val partlyFailed: Boolean = false) : SearchChatsUiState
+  data class NoChats(val isOffline: Boolean, val partlyFailed: Boolean) : SearchChatsUiState
 
   /** The student has chats and hasn't typed a query yet: "Search your chats". */
-  data class EmptyQuery(val isOffline: Boolean, val partlyFailed: Boolean = false) :
-      SearchChatsUiState
+  data class EmptyQuery(val isOffline: Boolean, val partlyFailed: Boolean) : SearchChatsUiState
 
   /** A non-blank query matched no chat: "No matching chats" with Clear search. */
-  data class NoMatches(val isOffline: Boolean, val partlyFailed: Boolean = false) :
-      SearchChatsUiState
+  data class NoMatches(val isOffline: Boolean, val partlyFailed: Boolean) : SearchChatsUiState
 
   /** Matching group and one-to-one chats, in their original activity order. */
   data class Results(
       val rows: List<ChatListRow>,
       val isOffline: Boolean,
-      val partlyFailed: Boolean = false,
+      val partlyFailed: Boolean,
   ) : SearchChatsUiState
 }
 
@@ -95,7 +93,9 @@ fun searchChatsUiState(chatsState: ChatsUiState, query: String): SearchChatsUiSt
 
 /**
  * Extracts the searchable text fields from a chat row (#646). Loading/unavailable titles and unsent
- * messages are omitted so placeholder copy never causes false matches.
+ * messages are omitted so placeholder copy never causes false matches. Group chats intentionally
+ * match [ChatRow.otherNames] (first names only, matching what the row displays) so search reuses
+ * [ChatsViewModel]'s rows without extra full-name fields.
  */
 internal fun ChatListRow.toSearchableChat(): SearchableChat =
     when (this) {
