@@ -6,6 +6,8 @@
 // #372's JS SDK prototype by Claude (Fable 5.2 and Opus 5.5, Anthropic)).
 // Contributors: Claude (Sonnet 5.5, Anthropic) (the public profile as the section source of the
 // upcoming events query, #369).
+// Contributors: Claude (Opus 5.5, Anthropic) (a cancel right after registering, against #414's
+// rate limit); Ayoub Fechtane (directed, reviewed and owns it).
 package com.polysocial.emulator
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -73,8 +75,9 @@ class FirestoreRegistrationRepositoryEmulatorTest {
 
   private suspend fun seed(id: String, event: Event) = emulator.seedEvent(id, event)
 
+  /** A registration made long ago, so #414's rate limit never holds its cancel back. */
   private suspend fun seedRegistration(eventId: String, uid: String) =
-      emulator.seedRegistration(eventId, uid, Instant.parse("2030-02-01T12:00:00Z"))
+      emulator.seedRegistration(eventId, uid, Instant.parse("2026-02-01T12:00:00Z"))
 
   private suspend fun isRegistered(eventId: String, uid: String) =
       emulator.existsAsAdmin(attendeesOf(eventId), uid)
@@ -416,6 +419,27 @@ class FirestoreRegistrationRepositoryEmulatorTest {
 
     assertEquals(RegisterResult.Registered, withTimeout(TIMEOUT_MS) { repository.register("full") })
     assertEquals(2L, countOf("full"))
+  }
+
+  @Test
+  fun cancel_rightAfterRegistering_waitsOutTheRateLimit_andCancels() = runBlocking {
+    val uid = signInStudent()
+    seedCounted("fresh", event())
+    assertEquals(
+        RegisterResult.Registered,
+        withTimeout(TIMEOUT_MS) { repository.register("fresh") },
+    )
+
+    val started = System.nanoTime()
+    assertEquals(
+        CancelRegistrationResult.Cancelled,
+        withTimeout(TIMEOUT_MS) { repository.cancel("fresh") },
+    )
+
+    // The rules refuse a counted cancel for 5 s after registering (#414): the repository waited.
+    assertTrue(System.nanoTime() - started >= 4_000_000_000L)
+    assertFalse(isRegistered("fresh", uid))
+    assertEquals(0L, countOf("fresh"))
   }
 
   @Test

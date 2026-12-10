@@ -1,5 +1,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (check-in repository tests against the rules, #467;
 // the entrance code, #468; the QR check-in, #470; an absence only the cache knows, #638 review).
+// Contributors: Claude (Opus 5.5, Anthropic) (an older seeded registration for #414's rate limit);
+// Ayoub Fechtane (directed, reviewed and owns it).
 package com.polysocial.emulator
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -89,7 +91,8 @@ class FirestoreCheckInRepositoryEmulatorTest {
       emulator.createAsAdmin(
           "$EVENTS_COLLECTION/$eventId/$ATTENDEES_COLLECTION",
           uid,
-          mapOf("uid" to uid, "registeredAt" to Instant.parse("2030-02-01T12:00:00Z")),
+          // Long ago, so #414's rate limit doesn't hold back the cancel that deletes the check-in.
+          mapOf("uid" to uid, "registeredAt" to Instant.parse("2026-02-01T12:00:00Z")),
       )
 
   private suspend fun seedGroupMember(eventId: String, uid: String, groupId: String) =

@@ -6,11 +6,14 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (cancelling deletes the check-in, #467).
 // Contributors: Claude (Opus 5.5, Anthropic) (the shared offline check, #527); Konstantinos
 // Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (waiting out the rules' limit on a counted cancel,
+// #414); Ayoub Fechtane (directed, reviewed and owns it).
 package com.polysocial.model.registration
 
 import androidx.annotation.VisibleForTesting
 import com.google.firebase.FirebaseException
 import com.google.firebase.firestore.AggregateSource
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -27,10 +30,13 @@ import com.polysocial.model.event.isFull
 import com.polysocial.model.event.isReadableEventId
 import com.polysocial.model.firebase.isOffline
 import com.polysocial.model.network.NetworkMonitor
+import java.time.Clock
+import java.time.Duration
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
@@ -62,12 +68,14 @@ class FirestoreRegistrationRepository(
     private val database: () -> FirebaseFirestore,
     private val auth: AuthRepository,
     private val network: NetworkMonitor,
+    private val clock: Clock = Clock.systemUTC(),
 ) : RegistrationRepository {
   constructor(
       db: FirebaseFirestore,
       auth: AuthRepository,
       network: NetworkMonitor,
-  ) : this({ db }, auth, network)
+      clock: Clock = Clock.systemUTC(),
+  ) : this({ db }, auth, network, clock)
 
   private val db: FirebaseFirestore
     get() = database()
@@ -87,7 +95,7 @@ class FirestoreRegistrationRepository(
       db.runTransaction(DEFAULT_ATTEMPTS) { transaction ->
             transaction.set(
                 attendee,
-                mapOf("uid" to user.uid, "registeredAt" to FieldValue.serverTimestamp()),
+                mapOf("uid" to user.uid, REGISTERED_AT_FIELD to FieldValue.serverTimestamp()),
             )
             transaction.update(event, ATTENDEE_COUNT_FIELD, FieldValue.increment(1))
           }
@@ -167,6 +175,12 @@ class FirestoreRegistrationRepository(
    *
    * Both transactions also delete the student's check-in (#467), which needs a registration, so a
    * student who isn't going never shows as arrived. Deleting a missing one changes nothing.
+   *
+   * The rules also refuse a counted cancel less than [CANCEL_RATE_LIMIT] after the registration was
+   * made (#414), and then the fallback too, since the place is still counted. Only when both are
+   * refused, [waitForTheRateLimit] reads the registration, and if it is that recent, waits until
+   * the limit has passed and sends the counted cancel once more, so a student who cancels right
+   * after registering waits a few seconds instead of seeing an error.
    */
   override suspend fun cancel(eventId: String): CancelRegistrationResult {
     if (!isReadableEventId(eventId)) return CancelRegistrationResult.Cancelled
@@ -176,20 +190,28 @@ class FirestoreRegistrationRepository(
       val event = db.collection(EVENTS_COLLECTION).document(eventId)
       val attendee = event.collection(ATTENDEES_COLLECTION).document(user.uid)
       val checkIn = event.collection(CHECK_INS_COLLECTION).document(user.uid)
-      try {
+      suspend fun cancelCounted() {
         db.runTransaction(DEFAULT_ATTEMPTS) { transaction ->
               transaction.delete(attendee)
               transaction.delete(checkIn)
               transaction.update(event, ATTENDEE_COUNT_FIELD, FieldValue.increment(-1))
             }
             .await()
+      }
+      try {
+        cancelCounted()
       } catch (e: FirebaseException) {
         if (e.isOffline()) return CancelRegistrationResult.NetworkError
-        db.runTransaction(DEFAULT_ATTEMPTS) { transaction ->
-              transaction.delete(attendee)
-              transaction.delete(checkIn)
-            }
-            .await()
+        try {
+          db.runTransaction(DEFAULT_ATTEMPTS) { transaction ->
+                transaction.delete(attendee)
+                transaction.delete(checkIn)
+              }
+              .await()
+        } catch (refused: FirebaseException) {
+          if (!refused.isDenied() || !waitForTheRateLimit(attendee)) throw refused
+          cancelCounted()
+        }
       }
       CancelRegistrationResult.Cancelled
     } catch (e: FirebaseException) {
@@ -317,6 +339,25 @@ class FirestoreRegistrationRepository(
     }
   }
 
+  /**
+   * Whether the student's registration [attendee], read from the server, was made less than
+   * [CANCEL_RATE_LIMIT] ago (by this phone's clock, within [RECENT_REGISTRATION]), in which case it
+   * waits until the limit has passed, plus [RATE_LIMIT_MARGIN] for the clocks' difference. A
+   * missing or older registration returns false at once: the refusal has another cause.
+   */
+  private suspend fun waitForTheRateLimit(attendee: DocumentReference): Boolean {
+    val registeredAt =
+        db.runTransaction(SINGLE_ATTEMPT) { transaction ->
+              transaction.get(attendee).getTimestamp(REGISTERED_AT_FIELD)
+            }
+            .await() ?: return false
+    val sinceRegistering = Duration.between(registeredAt.toInstant(), clock.instant())
+    if (sinceRegistering > RECENT_REGISTRATION) return false
+    val left = (CANCEL_RATE_LIMIT - sinceRegistering).coerceIn(Duration.ZERO, CANCEL_RATE_LIMIT)
+    delay((left + RATE_LIMIT_MARGIN).toMillis())
+    return true
+  }
+
   private fun FirebaseException.isDenied() =
       this is FirebaseFirestoreException &&
           code == FirebaseFirestoreException.Code.PERMISSION_DENIED
@@ -327,5 +368,19 @@ class FirestoreRegistrationRepository(
 
     /** The SDK's own number of attempts, which retries a commit another write overtook. */
     val DEFAULT_ATTEMPTS: TransactionOptions = TransactionOptions.Builder().build()
+
+    const val REGISTERED_AT_FIELD = "registeredAt"
+
+    /** The rules' `cancelsAfterCooldown` (#414): a counted cancel waits this long. */
+    val CANCEL_RATE_LIMIT: Duration = Duration.ofSeconds(5)
+
+    /** Added to the wait, so a phone clock slightly ahead of the server's still waits enough. */
+    val RATE_LIMIT_MARGIN: Duration = Duration.ofMillis(500)
+
+    /**
+     * A registration older than this by the phone's clock isn't held back by the limit, even with
+     * the clocks apart, so its refused cancel isn't retried.
+     */
+    val RECENT_REGISTRATION: Duration = Duration.ofMinutes(1)
   }
 }

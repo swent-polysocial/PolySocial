@@ -3,11 +3,14 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (listing the attendees, #370; counted registrations
 // and why one was refused, #373).
 // Contributors: Claude (Opus 5.5, Anthropic) (cancelling deletes the check-in, #467).
+// Contributors: Claude (Opus 5.5, Anthropic) (waiting out the cancel rate limit, #414); Ayoub
+// Fechtane (directed, reviewed and owns it).
 package com.polysocial.model.registration
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
+import com.google.firebase.Timestamp
 import com.google.firebase.firestore.AggregateQuery
 import com.google.firebase.firestore.AggregateQuerySnapshot
 import com.google.firebase.firestore.AggregateSource
@@ -43,6 +46,9 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -84,13 +90,30 @@ class FirestoreRegistrationRepositoryTest {
   private var online = true
   private val network = snapshotNetworkMonitor { online }
 
-  private val repository = FirestoreRegistrationRepository(db, auth, network)
+  private val repository =
+      FirestoreRegistrationRepository(db, auth, network, Clock.fixed(NOW, ZoneOffset.UTC))
 
   private fun snapshot(exists: Boolean, data: Map<String, Any?>? = null) =
       mockk<DocumentSnapshot>().also {
         every { it.exists() } returns exists
         every { it.data } returns data
+        every { it.getTimestamp(any()) } answers { data?.get(firstArg()) as? Timestamp }
       }
+
+  /** The student's stored registration, made [secondsAgo] before [NOW]. */
+  private fun stubRegistrationMade(secondsAgo: Long) {
+    every { transaction.get(attendee) } returns
+        snapshot(
+            exists = true,
+            mapOf("uid" to "student", "registeredAt" to Timestamp(NOW.minusSeconds(secondsAgo))),
+        )
+  }
+
+  /** The counted cancel and its fallback refused, as the rules do within #414's limit. */
+  private fun refuseBothCancels() {
+    commits += failed(PERMISSION_DENIED)
+    commits += failed(PERMISSION_DENIED)
+  }
 
   /** The stored event, with [count] students registered out of [capacity]. */
   private fun storedEvent(count: Int, capacity: Int?) =
@@ -410,6 +433,70 @@ class FirestoreRegistrationRepositoryTest {
     commits += failed(PERMISSION_DENIED)
 
     assertEquals(CancelRegistrationResult.UnexpectedError, repository.cancel("event-1"))
+  }
+
+  @Test
+  fun cancel_rightAfterRegistering_waitsOutTheRateLimit_thenCancelsCounted() = runTest {
+    stubRegistrationMade(secondsAgo = 2)
+    refuseBothCancels()
+
+    assertEquals(CancelRegistrationResult.Cancelled, repository.cancel("event-1"))
+
+    // The 3 seconds left of the 5, plus the half-second margin, on the test's virtual clock.
+    assertEquals(3_500L, testScheduler.currentTime)
+    // The counted cancel, its fallback, the registration's read, and the counted cancel again.
+    assertEquals(
+        listOf(DEFAULT_MAX_ATTEMPTS, DEFAULT_MAX_ATTEMPTS, 1, DEFAULT_MAX_ATTEMPTS),
+        options.map { it.maxAttempts },
+    )
+    verify(exactly = 2) { transaction.update(event, ATTENDEE_COUNT_FIELD, any()) }
+    assertEquals(-1L, countIncrement())
+  }
+
+  @Test
+  fun cancel_bothRefused_forAnOlderRegistration_isAnUnexpectedError_withoutWaiting() = runTest {
+    stubRegistrationMade(secondsAgo = 600)
+    refuseBothCancels()
+
+    assertEquals(CancelRegistrationResult.UnexpectedError, repository.cancel("event-1"))
+
+    assertEquals(0L, testScheduler.currentTime)
+    verify(exactly = 1) { transaction.update(any(), any<String>(), any()) }
+  }
+
+  @Test
+  fun cancel_stillRefusedAfterWaiting_isAnUnexpectedError() = runTest {
+    // A phone clock ahead of the server's can make the retry come too early.
+    stubRegistrationMade(secondsAgo = 4)
+    refuseBothCancels()
+    commits += null
+    commits += failed(PERMISSION_DENIED)
+
+    assertEquals(CancelRegistrationResult.UnexpectedError, repository.cancel("event-1"))
+
+    assertEquals(1_500L, testScheduler.currentTime)
+  }
+
+  @Test
+  fun cancel_readingTheRegistrationOffline_isANetworkError() = runTest {
+    stubRegistrationMade(secondsAgo = 2)
+    refuseBothCancels()
+    every { transaction.get(attendee) } throws failed(UNAVAILABLE)
+
+    assertEquals(CancelRegistrationResult.NetworkError, repository.cancel("event-1"))
+
+    assertEquals(0L, testScheduler.currentTime)
+  }
+
+  @Test
+  fun cancel_bothRefusedForAnotherReason_isntRetried() = runTest {
+    stubRegistrationMade(secondsAgo = 2)
+    commits += failed(PERMISSION_DENIED)
+    commits += failed(FAILED_PRECONDITION)
+
+    assertEquals(CancelRegistrationResult.UnexpectedError, repository.cancel("event-1"))
+
+    assertEquals(2, options.size)
   }
 
   @Test
@@ -750,5 +837,8 @@ class FirestoreRegistrationRepositoryTest {
   private companion object {
     /** How many times the SDK tries a transaction by default. */
     val DEFAULT_MAX_ATTEMPTS = TransactionOptions.Builder().build().maxAttempts
+
+    /** The phone's fixed clock in these tests. */
+    val NOW: Instant = Instant.parse("2026-12-11T12:00:00Z")
   }
 }

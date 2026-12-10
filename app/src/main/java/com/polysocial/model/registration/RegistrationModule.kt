@@ -1,4 +1,6 @@
 // Contributors: Claude Opus 5.5 (drafted the Hilt binding for registrations, #121).
+// Contributors: Claude (Opus 5.5, Anthropic) (the clock for the cancel rate limit, #414); Ayoub
+// Fechtane (directed, reviewed and owns it).
 package com.polysocial.model.registration
 
 import com.google.firebase.firestore.FirebaseFirestore
@@ -8,6 +10,7 @@ import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
+import java.time.Clock
 import javax.inject.Provider
 import javax.inject.Singleton
 
@@ -24,5 +27,6 @@ object RegistrationModule {
       db: Provider<FirebaseFirestore>,
       auth: AuthRepository,
       network: NetworkMonitor,
-  ): RegistrationRepository = FirestoreRegistrationRepository({ db.get() }, auth, network)
+      clock: Clock,
+  ): RegistrationRepository = FirestoreRegistrationRepository({ db.get() }, auth, network, clock)
 }
