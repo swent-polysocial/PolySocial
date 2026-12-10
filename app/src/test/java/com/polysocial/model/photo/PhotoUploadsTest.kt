@@ -1,12 +1,13 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the tests of the queue of photos being added, #388;
-// Retry after a lost create answer, after Lucas's review); Konstantinos Perdikeas (directed,
-// reviewed and owns it).
+// Retry after a lost create answer, after Lucas's review; the account switch, after Lucas's #637
+// review); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.photo
 
 import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
+import com.polysocial.model.auth.FakeAuthSessionSource
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -26,10 +27,12 @@ class PhotoUploadsTest {
   private val repository = FakePhotoRepository(currentUid = "u1")
   private val preparer = FakePhotoPreparer()
   private val auth = FakeAuthRepository(AuthUser("u1", "u1@epfl.ch", isEmailVerified = true))
+  private val sessions = FakeAuthSessionSource("u1")
   private val first: Uri = Uri.parse("content://media/1")
   private val second: Uri = Uri.parse("content://media/2")
 
-  private fun TestScope.uploads() = PhotoUploads(repository, preparer, auth, backgroundScope)
+  private fun TestScope.uploads() =
+      PhotoUploads(repository, preparer, auth, sessions, backgroundScope)
 
   /** The photos that couldn't be added, as [PhotoUploads.notAdded] reports them from now on. */
   private fun TestScope.notAddedOf(uploads: PhotoUploads): List<PhotosNotAdded> {
@@ -104,6 +107,143 @@ class PhotoUploadsTest {
     repository.uploadGate!!.complete(Unit)
     runCurrent()
     assertEquals(listOf(first), preparer.prepared)
+  }
+
+  @Test
+  fun aQueuedPhoto_isNeverSentUnderTheNextAccount_norReportedToIt() = runTest {
+    val uploads = uploads()
+    val notAdded = notAddedOf(uploads)
+    repository.uploadGate = CompletableDeferred()
+    uploads.add("e1", listOf(first, second))
+    runCurrent()
+
+    switchTo("u2")
+    repository.uploadGate!!.complete(Unit)
+    runCurrent()
+
+    assertEquals(listOf(first), preparer.prepared)
+    assertNull(repository.photoOf("e1", "u2_0"))
+    assertNull(repository.photoOf("e1", "u2_1"))
+    assertEquals(emptyList<LocalUpload>(), uploads.uploads.value)
+    assertEquals(emptyList<PhotosNotAdded>(), notAdded)
+  }
+
+  @Test
+  fun aPhotoWhoseTurnComesUnderAnotherAccount_isForgotten_evenBeforeTheSwitchIsReported() =
+      runTest {
+        val uploads = uploads()
+        val notAdded = notAddedOf(uploads)
+        repository.uploadGate = CompletableDeferred()
+        uploads.add("e1", listOf(first, second))
+        runCurrent()
+
+        // Signed in to u2, but the session source hasn't said so yet.
+        auth.user = AuthUser("u2", "u2@epfl.ch", isEmailVerified = true)
+        repository.currentUid = "u2"
+        repository.uploadGate!!.complete(Unit)
+        runCurrent()
+
+        assertEquals(listOf(first), preparer.prepared)
+        assertNull(repository.photoOf("e1", "u2_0"))
+        assertNull(repository.photoOf("e1", "u2_1"))
+        assertEquals(emptyList<LocalUpload>(), uploads.uploads.value)
+        assertEquals(emptyList<PhotosNotAdded>(), notAdded)
+      }
+
+  @Test
+  fun aPhotoBeingPrepared_whenAnotherAccountSignsIn_isntSentUnderIt() = runTest {
+    val gate = CompletableDeferred<Unit>()
+    val slow =
+        object : PhotoPreparer {
+          override suspend fun prepare(uri: Uri): PreparePhotoResult {
+            gate.await()
+            return preparer.prepare(uri)
+          }
+        }
+    val uploads = PhotoUploads(repository, slow, auth, sessions, backgroundScope)
+    uploads.add("e1", listOf(first))
+    runCurrent()
+
+    // Signed in to u2 while the photo is prepared, before the session source says so.
+    auth.user = AuthUser("u2", "u2@epfl.ch", isEmailVerified = true)
+    repository.currentUid = "u2"
+    gate.complete(Unit)
+    runCurrent()
+
+    assertNull(repository.photoOf("e1", "u2_0"))
+    assertEquals(emptyList<LocalUpload>(), uploads.uploads.value)
+  }
+
+  @Test
+  fun aPhotoRefusedAfterTheSwitch_isntReportedToTheNextAccount() = runTest {
+    val gate = CompletableDeferred<Unit>()
+    val refusing =
+        object : PhotoRepository by repository {
+          override suspend fun upload(
+              eventId: String,
+              photo: PreparedPhoto,
+              resumeUploadId: String?,
+              onStart: (uploadId: String) -> Unit,
+              onCreated: (Photo) -> Unit,
+              onProgress: (Float) -> Unit,
+          ): UploadPhotoResult {
+            // Started for u1; the rules refuse it once u2's token is in use.
+            gate.await()
+            return UploadPhotoResult.NotAllowed
+          }
+        }
+    val uploads = PhotoUploads(refusing, preparer, auth, sessions, backgroundScope)
+    val notAdded = notAddedOf(uploads)
+    uploads.add("e1", listOf(first))
+    runCurrent()
+
+    switchTo("u2")
+    runCurrent()
+    gate.complete(Unit)
+    runCurrent()
+
+    assertEquals(emptyList<PhotosNotAdded>(), notAdded)
+    assertEquals(emptyList<LocalUpload>(), uploads.uploads.value)
+  }
+
+  @Test
+  fun aPictureKeptForRetry_isForgottenOnLogout_andNotSentWhenTheAccountComesBack() = runTest {
+    val uploads = uploads()
+    repository.failAfterDocument = true
+    uploads.add("e1", listOf(first))
+    runCurrent()
+    val failed = uploads.uploads.value.single()
+
+    sessions.uid = null
+    runCurrent()
+    assertEquals(emptyList<LocalUpload>(), uploads.uploads.value)
+
+    sessions.uid = "u1"
+    repository.failAfterDocument = false
+    uploads.retry(failed.id)
+    runCurrent()
+    assertEquals(PhotoStatus.UPLOADING, repository.photoOf("e1", "u1_0")?.status)
+    assertEquals(emptyList<LocalUpload>(), uploads.uploads.value)
+  }
+
+  @Test
+  fun anotherAccount_cantRetryOrFinishThePhotosOfTheFirst() = runTest {
+    val uploads = uploads()
+    repository.failAfterDocument = true
+    uploads.add("e1", listOf(first))
+    runCurrent()
+    val failed = uploads.uploads.value.single()
+    repository.failAfterDocument = false
+    // Signed in to u2 before the session source said so.
+    auth.user = AuthUser("u2", "u2@epfl.ch", isEmailVerified = true)
+    repository.currentUid = "u2"
+
+    uploads.retry(failed.id)
+    uploads.finish(failed.pending!!, second)
+    runCurrent()
+
+    assertEquals(listOf(first), preparer.prepared)
+    assertEquals(listOf(failed), uploads.uploads.value)
   }
 
   @Test
@@ -238,7 +378,7 @@ class PhotoUploadsTest {
           override suspend fun prepare(uri: Uri): PreparePhotoResult =
               throw IllegalStateException("decoder")
         }
-    val uploads = PhotoUploads(repository, throwing, auth, backgroundScope)
+    val uploads = PhotoUploads(repository, throwing, auth, sessions, backgroundScope)
 
     uploads.add("e1", listOf(first))
     runCurrent()
@@ -267,7 +407,7 @@ class PhotoUploadsTest {
             return repository.upload(eventId, photo, resumeUploadId, onStart, onCreated, onProgress)
           }
         }
-    val uploads = PhotoUploads(cancelling, preparer, auth, backgroundScope)
+    val uploads = PhotoUploads(cancelling, preparer, auth, sessions, backgroundScope)
 
     uploads.add("e1", listOf(first, second))
     runCurrent()
@@ -335,6 +475,16 @@ class PhotoUploadsTest {
 
     assertEquals(PhotoStatus.UPLOADING, repository.photoOf("e1", "u1_3")?.status)
     assertEquals(listOf(PhotosNotAdded("e1", 1)), notAdded)
+  }
+
+  /** A sign-out, then a sign-in to [uid], reported by the session source. */
+  private fun TestScope.switchTo(uid: String) {
+    auth.user = null
+    sessions.uid = null
+    runCurrent()
+    auth.user = AuthUser(uid, "$uid@epfl.ch", isEmailVerified = true)
+    repository.currentUid = uid
+    sessions.uid = uid
   }
 
   @Test

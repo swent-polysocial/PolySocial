@@ -11,6 +11,7 @@ import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
+import com.polysocial.model.auth.FakeAuthSessionSource
 import com.polysocial.model.checkin.FakeCheckInRepository
 import com.polysocial.model.event.EventRepository
 import com.polysocial.model.event.EventResult
@@ -100,7 +101,13 @@ class AlbumViewModelTest {
             repository,
             CachedPhotoReader(repository, cache, clock),
             cache,
-            PhotoUploads(repository, preparer, auth, backgroundScope),
+            PhotoUploads(
+                repository,
+                preparer,
+                auth,
+                FakeAuthSessionSource(STUDENT),
+                backgroundScope,
+            ),
             checkIns,
             auth,
             network,
