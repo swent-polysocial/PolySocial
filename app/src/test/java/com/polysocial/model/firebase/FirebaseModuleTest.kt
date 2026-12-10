@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (include the session's chat outbox in the fixture, #641).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; #450 under Lucas Pinto Ricardo's supervision and
 // approval).
 // Contributors: OpenAI Codex (verify session Firestore provider, #109).
@@ -15,6 +16,7 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.storage.FirebaseStorage
+import com.polysocial.model.chat.PreferencesChatOutboxStore
 import com.polysocial.model.photo.FilePhotoCache
 import com.polysocial.model.user.AndroidCameraPhotoFile
 import com.polysocial.model.user.ProfilePhotoCache
@@ -76,6 +78,7 @@ class FirebaseModuleTest {
                 FilePhotoCache(context),
                 ProfilePhotoCache(context),
                 AndroidCameraPhotoFile(context),
+                PreferencesChatOutboxStore(context),
             )
         ),
     )
