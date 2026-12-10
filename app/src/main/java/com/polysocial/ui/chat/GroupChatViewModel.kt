@@ -18,6 +18,7 @@ import com.polysocial.model.chat.MarkChatReadResult
 import com.polysocial.model.chat.Message
 import com.polysocial.model.chat.MessageRepository
 import com.polysocial.model.chat.QueueMessageResult
+import com.polysocial.model.chat.SendMessageResult
 import com.polysocial.model.chat.isUnsent
 import com.polysocial.model.event.EventRepository
 import com.polysocial.model.group.GroupRepository
@@ -135,7 +136,8 @@ constructor(
   /** The pending-message UI opts into queueing when it can display retained drafts (#642). */
   internal fun send(queueInExistingChat: Boolean = false) {
     if (state.value.history !is ChatHistory.Ready || auth.currentUser()?.uid != myUid) return
-    drafts.send { text, id ->
+    drafts.send deliver@{ text, id ->
+      if (auth.currentUser()?.uid != myUid) return@deliver SendMessageResult.UnexpectedError
       val queued = if (queueInExistingChat) chatOutbox?.send(outboxDestination, id, text) else null
       queued?.asDraftResult() ?: messages.sendMessage(eventId, groupId, text, id)
     }
