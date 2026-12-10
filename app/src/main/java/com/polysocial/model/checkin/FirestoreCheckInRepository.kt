@@ -2,6 +2,8 @@
 // entrance code, #468; the QR check-in, #470).
 // Contributors: Claude (Opus 5.5, Anthropic) (the shared offline check, #527); Konstantinos
 // Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (an absence only the cache knows is Unknown, #638
+// review); Ayoub Fechtane (directed and owns it).
 package com.polysocial.model.checkin
 
 import com.google.firebase.FirebaseException
@@ -31,6 +33,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.tasks.await
 
 /** Subcollection of `events/{eventId}` holding its check-ins, one document per student UID. */
@@ -169,7 +172,9 @@ class FirestoreCheckInRepository(
    * failure (nobody signed in, an invalid ID, a listener error such as a refused read, a missing or
    * wrong-typed `checkedInAt`) ends it with [CheckInStatus.Error] instead of throwing. The time is
    * read with [ServerTimestampBehavior.ESTIMATE], so it is never missing before the server has set
-   * it.
+   * it. It listens to metadata changes too: a missing document read from the cache is
+   * [CheckInStatus.Unknown], and only the server's answer, which may change nothing but the
+   * metadata, makes it [CheckInStatus.NotCheckedIn].
    */
   override fun observeCheckIn(eventId: String, uid: String): Flow<CheckInStatus> = callbackFlow {
     fun fail() {
@@ -191,7 +196,7 @@ class FirestoreCheckInRepository(
                 .document(eventId)
                 .collection(CHECK_INS_COLLECTION)
                 .document(uid)
-                .addSnapshotListener { snapshot, failure ->
+                .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, failure ->
                   if (failure != null || snapshot == null) fail()
                   else
                       try {
@@ -213,6 +218,8 @@ class FirestoreCheckInRepository(
         if (failure is CancellationException) throw failure
         emit(CheckInStatus.Error)
       }
+      // Metadata changes that leave the status as it was.
+      .distinctUntilChanged()
 
   /**
    * Listens to `events/{eventId}/checkInCode/current`, by ID as the rules require, including
@@ -376,8 +383,9 @@ class FirestoreCheckInRepository(
 
   /** The status a stored check-in [snapshot] shows, or null when its time can't be read. */
   private fun statusOf(snapshot: DocumentSnapshot): CheckInStatus? =
-      if (!snapshot.exists()) CheckInStatus.NotCheckedIn
-      else
+      if (!snapshot.exists()) {
+        if (snapshot.metadata.isFromCache) CheckInStatus.Unknown else CheckInStatus.NotCheckedIn
+      } else
           snapshot.getTimestamp(CHECKED_IN_AT_FIELD, ServerTimestampBehavior.ESTIMATE)?.let {
             CheckInStatus.CheckedIn(it.toInstant())
           }

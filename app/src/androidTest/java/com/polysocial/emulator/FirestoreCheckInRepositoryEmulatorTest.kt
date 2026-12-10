@@ -1,5 +1,5 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (check-in repository tests against the rules, #467;
-// the entrance code, #468; the QR check-in, #470).
+// the entrance code, #468; the QR check-in, #470; an absence only the cache knows, #638 review).
 package com.polysocial.emulator
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -22,9 +22,11 @@ import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -100,10 +102,15 @@ class FirestoreCheckInRepositoryEmulatorTest {
   private suspend fun isCheckedIn(eventId: String, uid: String) =
       emulator.existsAsAdmin("$EVENTS_COLLECTION/$eventId/$CHECK_INS_COLLECTION", uid)
 
-  /** The first status of [uid]'s check-in that isn't [CheckInStatus.NotCheckedIn]. */
+  /**
+   * The first status of [uid]'s check-in that isn't [CheckInStatus.NotCheckedIn] or, before the
+   * server answers, [CheckInStatus.Unknown].
+   */
   private suspend fun FirestoreCheckInRepository.checkedInStatus(eventId: String, uid: String) =
       withTimeout(TIMEOUT_MS) {
-        observeCheckIn(eventId, uid).first { it != CheckInStatus.NotCheckedIn }
+        observeCheckIn(eventId, uid).first {
+          it != CheckInStatus.NotCheckedIn && it != CheckInStatus.Unknown
+        }
       }
 
   @After fun signOutTheOtherStudents() = StudentApps.signOutAll()
@@ -225,6 +232,35 @@ class FirestoreCheckInRepositoryEmulatorTest {
 
     assertTrue("Expected the cached check-in, got $cached", cached is CheckInStatus.CheckedIn)
   }
+
+  @Test
+  fun observe_offline_aCheckInMissingFromTheCache_isUnknown_thenTheServerConfirmsIt() =
+      runBlocking {
+        val uid = signInStudent()
+        seedEvent("live")
+        seedRegistration("live", uid)
+        val statuses = mutableListOf<CheckInStatus>()
+        val confirmed = CompletableDeferred<Unit>()
+        // Opened offline, so the only answer is the cache's, which has no check-in.
+        val listening =
+            whileOffline(emulator.firestore.collection(EVENTS_COLLECTION).document("live")) {
+              val listening = launch {
+                repository().observeCheckIn("live", uid).collect {
+                  statuses += it
+                  if (it == CheckInStatus.NotCheckedIn) confirmed.complete(Unit)
+                }
+              }
+              withTimeout(OFFLINE_TIMEOUT_MS) { while (statuses.isEmpty()) delay(POLL_MS) }
+              listening
+            }
+        try {
+          withTimeout(TIMEOUT_MS) { confirmed.await() }
+        } finally {
+          listening.cancel()
+        }
+
+        assertEquals(listOf(CheckInStatus.Unknown, CheckInStatus.NotCheckedIn), statuses)
+      }
 
   @Test
   fun observe_aMemberOfTheStudentsGroupSeesTheirCheckIn_andAnotherGroupDoesNot() = runBlocking {
@@ -397,5 +433,6 @@ class FirestoreCheckInRepositoryEmulatorTest {
 
     /** Offline, a transaction fails within Firestore's own timeout, well under this. */
     const val OFFLINE_TIMEOUT_MS = 60_000L
+    const val POLL_MS = 50L
   }
 }

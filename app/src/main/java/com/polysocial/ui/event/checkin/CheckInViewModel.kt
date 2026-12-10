@@ -4,6 +4,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the entrance QR scan, #470; kept the scanner and
 // the location check shut while a scanned code is saved, #470 reviews); Ayoub Fechtane (directed
 // and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (an unconfirmed check-in as before, #638 review);
+// Ayoub Fechtane (directed and owns it).
 package com.polysocial.ui.event.checkin
 
 import androidx.lifecycle.ViewModel
@@ -375,12 +377,15 @@ constructor(
     val status =
         withTimeoutOrNull(STATUS_TIMEOUT_MILLIS) {
           val updates = repository.observeCheckIn(target.eventId, target.uid)
-          if (afterWrite) updates.firstOrNull { it != CheckInStatus.NotCheckedIn }
-          else updates.firstOrNull()
+          if (afterWrite) {
+            updates.firstOrNull { it != CheckInStatus.NotCheckedIn && it != CheckInStatus.Unknown }
+          } else updates.firstOrNull()
         }
     return when (status) {
       is CheckInStatus.CheckedIn -> CheckInState.Confirmed(status.checkedInAt)
-      CheckInStatus.NotCheckedIn -> CheckInState.Stage.READY
+      // The student can still check in when only the cache says they haven't, as before.
+      CheckInStatus.NotCheckedIn,
+      CheckInStatus.Unknown -> CheckInState.Stage.READY
       else -> CheckInState.Stage.STATUS_ERROR
     }
   }

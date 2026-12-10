@@ -120,8 +120,9 @@ internal data class LeaveGroupRequest(
  * From the moment the event's check-in window opens, it also observes each member's check-in
  * (#471): one [CheckInRepository.observeCheckIn] per member (at most the group's capacity, 4), live
  * and from the offline cache. A member who leaves the group takes their check-in with them, and a
- * check-in that can't be read leaves that member without a status instead of failing the screen.
- * While the event can't be read, its window is unknown and no check-in is shown.
+ * check-in that can't be read leaves that member without a status instead of failing the screen. So
+ * does one missing from the cache until the server confirms it: offline, "Not checked in" could be
+ * wrong. While the event can't be read, its window is unknown and no check-in is shown.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -231,6 +232,8 @@ constructor(
         is CheckInStatus.CheckedIn ->
             MemberCheckIn.CheckedIn(status.checkedInAt.atZone(clock.zone).toLocalTime())
         CheckInStatus.NotCheckedIn -> MemberCheckIn.NotCheckedIn
+        // Missing only from the cache: they may have checked in on another device (#638 review).
+        CheckInStatus.Unknown,
         CheckInStatus.Error -> null
       }
 

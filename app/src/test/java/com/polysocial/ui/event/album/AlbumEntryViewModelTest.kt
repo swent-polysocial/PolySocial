@@ -1,6 +1,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, test-first, #426; the row before
 // the listing, from Lucas Pinto Ricardo's #628 review); Konstantinos Perdikeas (directed, reviewed
 // and owns them).
+// Contributors: Claude (Opus 5.5, Anthropic) (an unconfirmed check-in, #638 review); Ayoub
+// Fechtane (directed and owns it).
 package com.polysocial.ui.event.album
 
 import androidx.lifecycle.SavedStateHandle
@@ -209,6 +211,17 @@ class AlbumEntryViewModelTest {
         listings.emit(AlbumPhotos.Photos(emptyList(), fromCache = false))
         runCurrent()
         assertEquals(AlbumEntry.Open(photoCount = 0, wereThere = false), entry)
+      }
+
+  @Test
+  fun aCheckInMissingOnlyFromTheCache_showsTheLockedRow_likeNoCheckIn() =
+      runTest(main.dispatcher) {
+        advanceTimeBy(40 * 60_000L)
+        checkIns.unconfirmedUids += STUDENT
+        viewer.value = attendee
+        observe()
+
+        assertEquals(AlbumEntry.Locked, entry)
       }
 
   @Test
