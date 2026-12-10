@@ -1,8 +1,11 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, from Mohamed Khellaf's review of
 // #519, #431).
+// Contributors: OpenAI Codex (outbox result mapping tests, #641).
 package com.polysocial.ui.chat
 
 import com.polysocial.model.chat.MAX_MESSAGE_LENGTH
+import com.polysocial.model.chat.MessageTextError
+import com.polysocial.model.chat.QueueMessageResult
 import com.polysocial.model.chat.SendMessageResult
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -21,6 +24,23 @@ import org.junit.Test
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatDraftsTest {
+
+  @Test
+  fun queuedSendsUseTheMatchingComposerResultOrTheOnlineTransaction() {
+    assertEquals(SendMessageResult.Queued, QueueMessageResult.Queued.asDraftResult())
+    assertEquals(SendMessageResult.Sent, QueueMessageResult.Sent.asDraftResult())
+    assertEquals(SendMessageResult.NetworkError, QueueMessageResult.NetworkError.asDraftResult())
+    assertEquals(
+        SendMessageResult.UnexpectedError,
+        QueueMessageResult.UnexpectedError.asDraftResult(),
+    )
+    assertEquals(
+        SendMessageResult.Invalid(MessageTextError.BLANK),
+        QueueMessageResult.Invalid(MessageTextError.BLANK).asDraftResult(),
+    )
+    assertNull(QueueMessageResult.DirectChatMissing.asDraftResult())
+    assertNull(QueueMessageResult.StoreUnavailable.asDraftResult())
+  }
 
   /** The IDs [ChatDrafts.send] delivered, in order. */
   private val sentIds = mutableListOf<String>()

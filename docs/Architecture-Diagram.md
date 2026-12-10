@@ -1055,6 +1055,9 @@ Retry first checks the server again and uses the same ID only if it is missing. 
 only the local refused draft. A restart between persisting and enqueueing the draft leaves it
 recoverable when the server confirms the ID is missing.
 
+If the device outbox cannot be decoded, keep its data and use the existing online transaction
+for new sends. An unfamiliar stored status is reconciled by message ID before retry is offered.
+
 The outbox is account scoped and cleared with the session on sign-out, account switching and
 account deletion. It is excluded from device backups and device transfer. The Security Rules
 still decide whether a queued write is accepted when it reaches the server. #642 connects the

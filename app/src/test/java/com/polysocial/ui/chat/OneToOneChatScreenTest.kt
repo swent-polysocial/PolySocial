@@ -2,6 +2,7 @@
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared student UI primitives, #475).
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, #431; the missing fallback name,
 // from #520's review; Unsend's menu, confirmation, placeholder and failures, #436).
+// Contributors: OpenAI Codex (explicit outbox test dependency, #641).
 package com.polysocial.ui.chat
 
 import android.content.Context
@@ -331,6 +332,7 @@ class OneToOneChatScreenTest {
             FakeAuthRepository(AuthUser(ME, "me@epfl.ch", true)),
             network,
             Clock.fixed(NOW, ZoneId.of("Europe/Zurich")),
+            emptyChatOutbox(),
         )
     compose.setContent {
       PolySocialTheme { OneToOneChatRoute(onBack = onBack, viewModel = viewModel) }

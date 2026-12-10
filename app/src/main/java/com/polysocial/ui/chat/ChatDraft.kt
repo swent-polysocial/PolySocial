@@ -116,12 +116,13 @@ internal fun chatToday(clock: Clock): Flow<LocalDate> = flow {
   }
 }
 
-/** A missing direct chat still goes through its online first-message transaction. */
+/** A missing direct chat or unreadable outbox goes through the existing online transaction. */
 internal fun QueueMessageResult.asDraftResult(): SendMessageResult? =
     when (this) {
       QueueMessageResult.Queued -> SendMessageResult.Queued
       QueueMessageResult.Sent -> SendMessageResult.Sent
-      QueueMessageResult.DirectChatMissing -> null
+      QueueMessageResult.DirectChatMissing,
+      QueueMessageResult.StoreUnavailable -> null
       QueueMessageResult.NetworkError -> SendMessageResult.NetworkError
       QueueMessageResult.UnexpectedError -> SendMessageResult.UnexpectedError
       is QueueMessageResult.Invalid -> SendMessageResult.Invalid(error)

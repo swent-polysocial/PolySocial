@@ -43,7 +43,7 @@ internal fun localCachesCleaner(
     photoCache: PhotoCache,
     profilePhotoCache: ProfilePhotoCache,
     cameraPhoto: CameraPhotoFile,
-    clearChatOutbox: suspend () -> Unit = {},
+    clearChatOutbox: suspend () -> Unit,
 ): suspend () -> Unit = {
   clearChatOutbox()
   withContext(Dispatchers.IO) { friendsCache.clear() }

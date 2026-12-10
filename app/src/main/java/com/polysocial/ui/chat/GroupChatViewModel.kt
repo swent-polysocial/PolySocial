@@ -13,7 +13,6 @@ import androidx.lifecycle.viewModelScope
 import com.polysocial.model.auth.AuthRepository
 import com.polysocial.model.chat.ChatDestination
 import com.polysocial.model.chat.ChatOutbox
-import com.polysocial.model.chat.ChatOutboxSnapshot
 import com.polysocial.model.chat.MarkChatReadResult
 import com.polysocial.model.chat.Message
 import com.polysocial.model.chat.MessageRepository
@@ -42,7 +41,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
@@ -79,19 +77,18 @@ constructor(
     private val network: NetworkMonitor,
     events: EventRepository,
     clock: Clock,
-    private val chatOutbox: ChatOutbox? = null,
+    private val chatOutbox: ChatOutbox,
 ) : ViewModel() {
   private val eventId = savedStateHandle.get<String>(EventDetailViewModel.EVENT_ID_ARG).orEmpty()
   private val groupId = savedStateHandle.get<String>(GROUP_ID_ARG).orEmpty()
   private val outboxDestination = ChatDestination.Group(eventId, groupId)
-  internal val queuedMessages =
-      chatOutbox?.observe(outboxDestination) ?: flowOf(ChatOutboxSnapshot())
+  internal val queuedMessages = chatOutbox.observe(outboxDestination)
 
   internal suspend fun retryQueuedMessage(id: String): QueueMessageResult =
-      chatOutbox?.retry(outboxDestination, id) ?: QueueMessageResult.UnexpectedError
+      chatOutbox.retry(outboxDestination, id)
 
   internal suspend fun deleteQueuedMessage(id: String): Boolean =
-      chatOutbox?.delete(outboxDestination, id) ?: false
+      chatOutbox.delete(outboxDestination, id)
 
   internal val myUid = auth.currentUser()?.uid
   internal val zone = clock.zone
@@ -138,8 +135,10 @@ constructor(
     if (state.value.history !is ChatHistory.Ready || auth.currentUser()?.uid != myUid) return
     drafts.send deliver@{ text, id ->
       if (auth.currentUser()?.uid != myUid) return@deliver SendMessageResult.UnexpectedError
-      val queued = if (queueInExistingChat) chatOutbox?.send(outboxDestination, id, text) else null
-      queued?.asDraftResult() ?: messages.sendMessage(eventId, groupId, text, id)
+      val queued = if (queueInExistingChat) chatOutbox.send(outboxDestination, id, text) else null
+      queued?.asDraftResult()
+          ?: if (auth.currentUser()?.uid == myUid) messages.sendMessage(eventId, groupId, text, id)
+          else SendMessageResult.UnexpectedError
     }
   }
 

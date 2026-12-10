@@ -6,6 +6,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (Unsend's menu, confirmation, placeholder and
 // failures in the group chat, #440).
 // Contributors: Claude (Opus 5.5, Anthropic) (the chat marked read while it shows, #458).
+// Contributors: OpenAI Codex (group outbox handoff and online fallback tests, #641).
 package com.polysocial.ui.chat
 
 import android.content.Context
@@ -30,9 +31,15 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.polysocial.R
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
+import com.polysocial.model.chat.ChatDestination
+import com.polysocial.model.chat.ChatOutbox
+import com.polysocial.model.chat.ChatOutboxSnapshot
 import com.polysocial.model.chat.FakeMessageRepository
 import com.polysocial.model.chat.MAX_MESSAGE_LENGTH
 import com.polysocial.model.chat.MessageRepository
+import com.polysocial.model.chat.OutboxMessage
+import com.polysocial.model.chat.OutboxStatus
+import com.polysocial.model.chat.QueueMessageResult
 import com.polysocial.model.chat.SendMessageResult
 import com.polysocial.model.chat.UnsendMessageResult
 import com.polysocial.model.chat.isUnsent
@@ -52,6 +59,9 @@ import com.polysocial.ui.theme.PolySocialTheme
 import com.polysocial.utils.MainDispatcherRule
 import com.polysocial.utils.MutableTestClock
 import com.polysocial.utils.settleCompose
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
@@ -59,6 +69,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -761,11 +772,68 @@ class GroupChatScreenTest {
     assertEquals(null, viewModel.state.value.unsend)
   }
 
+  @Test
+  fun queuedDraftLeavesTheComposerAndRefusedDraftCanBeRetriedAndDeleted() {
+    val destination = ChatDestination.Group(EVENT, group.id)
+    val snapshot = MutableStateFlow(ChatOutboxSnapshot())
+    val outbox = mockk<ChatOutbox>()
+    every { outbox.observe(destination) } returns snapshot
+    coEvery { outbox.send(destination, any(), "Meet at six") } coAnswers
+        {
+          snapshot.value =
+              ChatOutboxSnapshot(
+                  listOf(OutboxMessage(destination, secondArg(), ME, "Meet at six", NOW))
+              )
+          QueueMessageResult.Queued
+        }
+    val viewModel = show(chatOutbox = outbox)
+    network.online = false
+    enter("Meet at six")
+    viewModel.send(queueInExistingChat = true)
+    settle()
+
+    val pending = runBlocking { viewModel.queuedMessages.first().messages.single() }
+    assertEquals("Meet at six", pending.text)
+    assertEquals("", viewModel.state.value.draft.text)
+    assertTrue(messages.messagesOf(EVENT, group.id).isEmpty())
+
+    snapshot.value = ChatOutboxSnapshot(listOf(pending.copy(status = OutboxStatus.NotSent)))
+    coEvery { outbox.retry(destination, pending.id) } returns QueueMessageResult.NetworkError
+    coEvery { outbox.delete(destination, pending.id) } coAnswers
+        {
+          snapshot.value = ChatOutboxSnapshot()
+          true
+        }
+    runBlocking {
+      assertEquals(QueueMessageResult.NetworkError, viewModel.retryQueuedMessage(pending.id))
+      assertEquals(OutboxStatus.NotSent, viewModel.queuedMessages.first().messages.single().status)
+      assertTrue(viewModel.deleteQueuedMessage(pending.id))
+      assertTrue(viewModel.queuedMessages.first().messages.isEmpty())
+    }
+  }
+
+  @Test
+  fun anUnreadableOutboxUsesTheExistingOnlineSend() {
+    val destination = ChatDestination.Group(EVENT, group.id)
+    val outbox = emptyChatOutbox()
+    coEvery { outbox.send(destination, any(), "Meet at six") } returns
+        QueueMessageResult.StoreUnavailable
+    val viewModel = show(chatOutbox = outbox)
+
+    enter("Meet at six")
+    viewModel.send(queueInExistingChat = true)
+    settle()
+
+    assertEquals("Meet at six", messages.messagesOf(EVENT, group.id).single().text)
+    assertEquals("", viewModel.state.value.draft.text)
+  }
+
   private fun show(
       repository: MessageRepository = messages,
       groupRepository: GroupRepository = groups,
       clock: Clock = Clock.fixed(NOW, ZoneId.of("Europe/Zurich")),
       profileRepository: PublicProfileRepository = profiles,
+      chatOutbox: ChatOutbox = emptyChatOutbox(),
   ): GroupChatViewModel {
     val viewModel =
         GroupChatViewModel(
@@ -782,6 +850,7 @@ class GroupChatScreenTest {
             network,
             events,
             clock,
+            chatOutbox,
         )
     compose.setContent { PolySocialTheme { GroupChatRoute(onBack = {}, viewModel = viewModel) } }
     settle()
