@@ -1,7 +1,8 @@
 <!-- Contributors: Claude (initial architecture overview); OpenAI Codex (Sprint 2 feature slices and access design, #139). -->
+<!-- Contributors: Claude (Opus 5.5, Anthropic) (the album, chats and profile rows brought up to main for M3); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 <svg xmlns="http://www.w3.org/2000/svg" width="1480" height="1348" viewBox="0 0 1480 1348" font-family="Segoe UI, Helvetica, Arial, sans-serif">
 <title>PolySocial architecture</title>
-<desc>UI, pure domain logic, repository boundaries and external services, one row per feature, as on main for M3. Green is built, blue is in progress, yellow is an external service or device API.</desc>
+<desc>UI, pure domain logic, repository boundaries and external services, one row per feature, as on main for M3. Green is built, yellow is an external service or device API.</desc>
 <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#495057"/></marker></defs>
 <rect width="1480" height="1348" fill="white"/>
 <text x="24" y="28" font-size="22" font-weight="700" text-anchor="start" fill="#212529">PolySocial · architecture on main (M3)</text>
@@ -16,8 +17,8 @@
 <text x="1218.0" y="105" font-size="13" font-weight="400" text-anchor="middle" fill="#495057">backend or device implementation</text>
 <rect x="24" y="122" width="310" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
 <text x="179.0" y="145" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Accounts and profiles</text>
-<text x="179.0" y="163" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">Welcome, Sign up, Log in, Verify email</text>
-<text x="179.0" y="181" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">Profile setup, My profile, Privacy &amp; data</text>
+<text x="179.0" y="163" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">Sign up, Log in, Verify email, Profile setup</text>
+<text x="179.0" y="181" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">My profile, Edit profile + photo, Privacy &amp; data</text>
 <rect x="372" y="122" width="200" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
 <text x="472.0" y="145" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Sign-up checks</text>
 <text x="472.0" y="163" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">EPFL email · name length</text>
@@ -25,7 +26,7 @@
 <rect x="612" y="122" width="320" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
 <text x="772.0" y="145" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">AuthRepository + profile repositories</text>
 <text x="772.0" y="163" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">UserProfile · PublicProfile · Username</text>
-<text x="772.0" y="181" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">AccountDeletionRepository</text>
+<text x="772.0" y="181" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">ProfilePhoto · AccountDeletion</text>
 <rect x="980" y="122" width="476" height="86" rx="9" fill="#fff3bf" stroke="#e67700" stroke-width="1.6"/>
 <text x="1218.0" y="145" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Firebase Authentication + Firestore</text>
 <text x="1218.0" y="163" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">users/{uid} private · publicProfiles · usernames</text>
@@ -111,8 +112,8 @@
 <path d="M935 581 H975" fill="none" stroke="#495057" stroke-width="1.5" marker-end="url(#arrow)"/>
 <rect x="24" y="642" width="310" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
 <text x="179.0" y="665" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Chats tab · group and friend chats</text>
-<text x="179.0" y="683" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">unsend a message</text>
-<text x="179.0" y="701" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">delete a one-to-one chat for me</text>
+<text x="179.0" y="683" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">unsend a message · unread chats in bold</text>
+<text x="179.0" y="701" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">delete a group or one-to-one chat for me</text>
 <rect x="372" y="642" width="200" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
 <text x="472.0" y="665" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Message rules</text>
 <text x="472.0" y="683" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">text ≤ 1000 characters</text>
@@ -166,10 +167,10 @@
 <path d="M337 893 H367" fill="none" stroke="#495057" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M575 893 H607" fill="none" stroke="#495057" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M935 893 H975" fill="none" stroke="#495057" stroke-width="1.5" marker-end="url(#arrow)"/>
-<rect x="24" y="954" width="310" height="86" rx="9" fill="#dbe4ff" stroke="#364fc7" stroke-width="1.6"/>
-<text x="179.0" y="977" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Event album · in progress</text>
-<text x="179.0" y="995" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">album screen: #426</text>
-<text x="179.0" y="1013" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">unlocked by check-in</text>
+<rect x="24" y="954" width="310" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
+<text x="179.0" y="977" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Event album</text>
+<text x="179.0" y="995" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">browse · full screen · delete my photo</text>
+<text x="179.0" y="1013" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">add up to 10 photos · unlocked by check-in</text>
 <rect x="372" y="954" width="200" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
 <text x="472.0" y="977" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Photo sizing</text>
 <text x="472.0" y="995" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">scaled size</text>
@@ -177,7 +178,7 @@
 <rect x="612" y="954" width="320" height="86" rx="9" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="1.6"/>
 <text x="772.0" y="977" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">PhotoRepository + PhotoPreparer</text>
 <text x="772.0" y="995" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">resize and compress before upload</text>
-<text x="772.0" y="1013" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">built in #424 · file cleanup: #425</text>
+<text x="772.0" y="1013" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">PhotoUploads: one at a time, Retry</text>
 <rect x="980" y="954" width="476" height="86" rx="9" fill="#fff3bf" stroke="#e67700" stroke-width="1.6"/>
 <text x="1218.0" y="977" font-size="14" font-weight="600" text-anchor="middle" fill="#212529">Cloud Storage + Firestore events/{eventId}/photos</text>
 <text x="1218.0" y="995" font-size="12.5" font-weight="400" text-anchor="middle" fill="#212529">only students who checked in and organizers</text>
@@ -210,9 +211,7 @@
 <text x="24" y="1260" font-size="14" font-weight="400" text-anchor="start" fill="#212529">ViewModels never import Firebase, HTTP or location SDKs; MapboxRenderer is the UI SDK exception. Offline data comes from Firestore's own cache.</text>
 <rect x="24" y="1274" width="26" height="18" rx="4" fill="#d3f9d8" stroke="#2b8a3e"/>
 <text x="59" y="1288" font-size="14" font-weight="400" text-anchor="start" fill="#212529">Built on main</text>
-<rect x="260" y="1274" width="26" height="18" rx="4" fill="#dbe4ff" stroke="#364fc7"/>
-<text x="295" y="1288" font-size="14" font-weight="400" text-anchor="start" fill="#212529">In progress</text>
-<rect x="480" y="1274" width="26" height="18" rx="4" fill="#fff3bf" stroke="#e67700"/>
-<text x="515" y="1288" font-size="14" font-weight="400" text-anchor="start" fill="#212529">External service / device</text>
+<rect x="260" y="1274" width="26" height="18" rx="4" fill="#fff3bf" stroke="#e67700"/>
+<text x="295" y="1288" font-size="14" font-weight="400" text-anchor="start" fill="#212529">External service / device</text>
 <text x="24" y="1314" font-size="13" font-weight="400" text-anchor="start" fill="#495057">Details: docs/Architecture-Diagram.md, mirrored on the wiki's Architecture Diagram page</text>
 </svg>
