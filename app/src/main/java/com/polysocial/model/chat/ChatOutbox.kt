@@ -130,27 +130,30 @@ internal constructor(
   /** Called once for the app process. Works on startup and reconnect without an open chat. */
   fun start(scope: CoroutineScope) {
     scope.launch {
-      combine(sessions.uidChanges(), network.observeOnline(), changes) { uid, online, _ ->
-            uid to online
-          }
-          .collectLatest { (uid, online) ->
-            if (uid == null) return@collectLatest
-            do {
-              val settled =
-                  withTimeoutOrNull(RECONCILE_TIMEOUT_MILLIS) {
-                    try {
-                      operations.withLock { store.load() }
-                      !online || reconcile(uid)
-                    } catch (e: CancellationException) {
-                      throw e
-                    } catch (_: Exception) {
-                      false
-                    }
-                  } == true
-              if (!settled) delay(RECONCILE_RETRY_MILLIS)
-            } while (!settled && auth.currentUser()?.uid == uid)
-          }
+      sessions.uidChanges().collectLatest { uid ->
+        if (uid != null) {
+          combine(network.observeOnline(), changes) { online, _ -> online }
+              .collectLatest { online -> reconcileUntilSettled(uid, online) }
+        }
+      }
     }
+  }
+
+  private suspend fun reconcileUntilSettled(uid: String, online: Boolean) {
+    do {
+      val settled =
+          withTimeoutOrNull(RECONCILE_TIMEOUT_MILLIS) {
+            try {
+              operations.withLock { store.load() }
+              !online || reconcile(uid)
+            } catch (e: CancellationException) {
+              throw e
+            } catch (_: Exception) {
+              false
+            }
+          } == true
+      if (!settled) delay(RECONCILE_RETRY_MILLIS)
+    } while (!settled && auth.currentUser()?.uid == uid)
   }
 
   /** The signed-in student's pending and refused messages, optionally for one specific chat. */
