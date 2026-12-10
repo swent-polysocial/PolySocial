@@ -11,6 +11,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (check-in tests, written test-first, #467).
 // Contributors: Claude (Opus 5.5, Anthropic) (entrance code and QR check-in tests, written test-first, #468).
 // Contributors: Claude (Opus 5.5, Anthropic) (unsend tests for one-to-one chats, #435).
+// Contributors: Claude (Opus 5.5, Anthropic) (the registration rate limit tests and S19's older registration, #414); Ayoub Fechtane (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (unsend tests for group chats, #439).
 // Contributors: Claude (Opus 5.5, Anthropic) (one-to-one chat tests and the message helpers both chats share, #428, from #365's prototype tests by Claude (Fable 5.2 and Opus 5.5, Anthropic); the refused messages both chats share, and cases a mutation check found missing, from a test review, #428).
 const { after, before, beforeEach, test } = require("node:test");
@@ -3031,6 +3032,119 @@ test("a counted registration may send the stored capacity back as 10.0, not anot
   assert.deepEqual(await restField("events/open", "attendeeCount"), restInt(4));
 });
 
+// ---- The rate limit on registration changes (#414) ----
+// A counted cancel needs its registration at least 5 seconds old (registeredAt, the server time
+// it was made), so one student writes the event at most twice every 5 seconds and a client
+// looping register and cancel can't make the organizers' saves lose their transactions.
+
+/**
+ * [uid]'s registration as stored [seconds] ago. The create rule requires registeredAt to be the
+ * request time, so only a write with the rules disabled can store it.
+ */
+function registeredAgo(uid, seconds) {
+  return { uid, registeredAt: Timestamp.fromMillis(Date.now() - seconds * 1000) };
+}
+
+/** Stores [uid]'s registration made [seconds] ago, counted in the event's attendeeCount. */
+async function seedRegistrationMadeAgo(eventId, uid, seconds) {
+  await env.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, `events/${eventId}/attendees/${uid}`), registeredAgo(uid, seconds));
+    await updateDoc(doc(db, `events/${eventId}`), { attendeeCount: increment(1) });
+  });
+}
+
+/**
+ * An organizer's save as the app sends it (writeAsOrganizer, #373): a transaction that reads the
+ * event and writes [fields], with the SDK's default attempts.
+ */
+function organizerSaves(uid, eventId, fields) {
+  const db = studentDb(uid);
+  return runTransaction(db, async (transaction) => {
+    const event = await transaction.get(doc(db, `events/${eventId}`));
+    if (!event.exists()) throw new Error(`events/${eventId} is missing`);
+    transaction.update(doc(db, `events/${eventId}`), fields);
+  });
+}
+
+test("a counted cancel within 5 seconds of registering is refused, and the place stays counted", async () => {
+  await seedEvent("fresh", upcomingEventBy("u2"));
+  assert.equal(await registersAsApp("u1", "fresh"), true);
+  assert.equal(await cancelsAsApp("u1", "fresh"), false);
+  // The fallback, the registration deleted alone, is refused too: the event still counts it.
+  assert.equal(await cancelsAloneAsApp("u1", "fresh"), false);
+  await expectStored("fresh", 1, ["u1"]);
+});
+
+test("a counted cancel 5 seconds after registering is accepted", async () => {
+  await seedEvent("settled", upcomingEventBy("u2"));
+  await seedRegistrationMadeAgo("settled", "u1", 6);
+  assert.equal(await cancelsAsApp("u1", "settled"), true);
+  await expectStored("settled", 0, []);
+});
+
+test("a register right after a cancel is accepted, and the next cancel waits again", async () => {
+  await seedEvent("again", upcomingEventBy("u2"));
+  await seedRegistrationMadeAgo("again", "u1", 60);
+  assert.equal(await cancelsAsApp("u1", "again"), true);
+  assert.equal(await registersAsApp("u1", "again"), true);
+  assert.equal(await cancelsAsApp("u1", "again"), false);
+  await expectStored("again", 1, ["u1"]);
+});
+
+test("a registration just made can still be deleted alone once its event is gone", async () => {
+  await seedEvent("dropped", upcomingEventBy("u2"));
+  assert.equal(await registersAsApp("u1", "dropped"), true);
+  await assertSucceeds(deleteDoc(doc(studentDb("u2"), "events/dropped")));
+  // Nothing is counted any more, so the limit doesn't hold the student's own data back.
+  assert.equal(await cancelsAloneAsApp("u1", "dropped"), true);
+});
+
+test("the limit doesn't touch other students: two register and cancel without waiting on each other", async () => {
+  await seedEvent("shared", upcomingEventBy("u2"));
+  await seedRegistrationMadeAgo("shared", "u1", 60);
+  await seedRegistrationMadeAgo("shared", "u3", 60);
+  assert.deepEqual(
+    await Promise.all([cancelsAsApp("u1", "shared"), cancelsAsApp("u3", "shared")]),
+    [true, true],
+  );
+  await expectStored("shared", 0, []);
+});
+
+test("an organizer's saves succeed while a client loops register and cancel", async () => {
+  await seedEvent("busy", upcomingEventBy("u2"));
+  await seedRegistrationMadeAgo("busy", "u1", 60);
+  let looping = true;
+  let changes = 0;
+  const start = Date.now();
+  // As fast as the emulator answers, like #414's misbehaving client: each accepted change
+  // rewrites the event, each refused one doesn't.
+  const loop = (async () => {
+    while (looping) {
+      for (const change of [cancelsAsApp, registersAsApp]) {
+        try {
+          if (await change("u1", "busy")) changes++;
+        } catch (error) {
+          // A contended commit can fail with another code (ABORTED): the loop goes on.
+        }
+      }
+    }
+  })();
+  try {
+    for (let i = 1; i <= 5; i++) {
+      await assertSucceeds(organizerSaves("u2", "busy", { title: `Study session ${i}` }));
+    }
+  } finally {
+    looping = false;
+    await loop;
+  }
+  // One cancel and one register per started 5 seconds, however fast the loop ran.
+  const allowed = 2 * (Math.floor((Date.now() - start) / 5000) + 1);
+  assert.ok(changes <= allowed, `expected at most ${allowed} accepted changes, got ${changes}`);
+  const stored = await storedCount("busy");
+  assert.equal(stored.count, stored.attendees.length);
+});
+
 // ---- events restricted to sections (#369) ----
 // A public event lists the sections whose students may read it (allowedSections, [] for every
 // section). Its organizers read it whatever their section. The field always exists: the read rule
@@ -3242,7 +3356,8 @@ test("S18 an organizer can't drop allowedSections by overwriting the event witho
 test("S19 a student whose section an organizer removes still cancels, and the place is freed", async () => {
   await seedStudentInSection("u1", "IN");
   await seedEvent("shrinking", upcomingEventBy("u2", { allowedSections: [], capacity: 1 }));
-  await assertSucceeds(registerCounted(studentDb("u1"), "shrinking", "u1"));
+  // Registered more than 5 seconds ago, so the counted cancel isn't held back by #414's limit.
+  await seedRegistrationMadeAgo("shrinking", "u1", 60);
   await assertSucceeds(updateDoc(doc(studentDb("u2"), "events/shrinking"), { allowedSections: ["MA"] }));
   await assertFails(getDoc(doc(studentDb("u1"), "events/shrinking")));
 
