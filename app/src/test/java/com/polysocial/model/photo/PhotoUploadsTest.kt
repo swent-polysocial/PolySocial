@@ -1,6 +1,6 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the tests of the queue of photos being added, #388;
-// Retry after a lost create answer, after Lucas's review; the account switch, after Lucas's #637
-// review); Konstantinos Perdikeas (directed, reviewed and owns it).
+// Retry after a lost create answer, after Lucas's review; the account switch and the finish in two
+// albums, after Lucas's #637 review); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.photo
 
 import android.net.Uri
@@ -107,6 +107,43 @@ class PhotoUploadsTest {
     repository.uploadGate!!.complete(Unit)
     runCurrent()
     assertEquals(listOf(first), preparer.prepared)
+  }
+
+  @Test
+  fun finishingTheFirstSlot_ofTwoAlbums_whileTheFirstRuns_finishesBoth() = runTest {
+    val uploads = uploads()
+    // The same upload ID too, so only the event tells them apart.
+    val inA = Photo("eA", "u1_0", "u1", "up0", PhotoStatus.UPLOADING, null, Instant.MAX)
+    val inB = inA.copy(eventId = "eB")
+    repository.seedPhoto(inA)
+    repository.seedPhoto(inB)
+    repository.uploadGate = CompletableDeferred()
+
+    uploads.finish(inA, first)
+    runCurrent()
+    uploads.finish(inB, second)
+    runCurrent()
+
+    assertEquals(listOf(inA, inB), uploads.uploads.value.map { it.pending })
+    repository.uploadGate!!.complete(Unit)
+    runCurrent()
+    assertEquals(listOf(first, second), preparer.prepared)
+    assertEquals(PhotoStatus.READY, repository.photoOf("eA", "u1_0")?.status)
+    assertEquals(PhotoStatus.READY, repository.photoOf("eB", "u1_0")?.status)
+  }
+
+  @Test
+  fun finishingASlotUsedAgain_whileItsOldUploadRuns_isntTakenForTheOldOne() = runTest {
+    val uploads = uploads()
+    val old = Photo("e1", "u1_0", "u1", "old", PhotoStatus.UPLOADING, null, Instant.MAX)
+    repository.uploadGate = CompletableDeferred()
+
+    uploads.finish(old, first)
+    runCurrent()
+    uploads.finish(old.copy(uploadId = "new"), second)
+    runCurrent()
+
+    assertEquals(listOf("old", "new"), uploads.uploads.value.map { it.pending?.uploadId })
   }
 
   @Test

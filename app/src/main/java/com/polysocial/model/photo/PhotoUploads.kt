@@ -1,7 +1,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the queue of photos being added, #388; Retry after a
 // lost create answer, after Lucas's review; a cancelled task kept for Retry; each photo bound to
-// its account, after Lucas's #637 review); Konstantinos Perdikeas (directed, reviewed and owns
-// it).
+// its account and a finish told apart by event and upload, after Lucas's #637 review);
+// Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.photo
 
 import android.net.Uri
@@ -130,10 +130,12 @@ class PhotoUploads(
   /**
    * Finishes [pending], a photo left `uploading` that this phone no longer has the picture of, with
    * the photo picked again at [uri]: the same slot and upload ID ([PhotoRepository.retryUpload]).
+   * Ignored while that same photo is being finished; slot IDs repeat across events and a slot can
+   * be used again, so the event, the slot and the upload ID together tell which photo it is.
    */
   fun finish(pending: Photo, uri: Uri) {
     if (pending.uploaderId != auth.currentUser()?.uid) return
-    if (current.value.any { it.pending?.id == pending.id }) return
+    if (current.value.any { it.pending?.isSamePhoto(pending) == true }) return
     val upload = newUpload(pending.eventId, pending.uploaderId, pending)
     scope.launch {
       queue.withLock {
@@ -166,6 +168,9 @@ class PhotoUploads(
         fail(upload.id)
         true
       }
+
+  private fun Photo.isSamePhoto(other: Photo) =
+      eventId == other.eventId && id == other.id && uploadId == other.uploadId
 
   private suspend fun prepareAndUpload(upload: LocalUpload, uri: Uri): Boolean {
     if (!isStillQueued(upload)) return true
