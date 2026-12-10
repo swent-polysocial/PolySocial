@@ -24,6 +24,8 @@ import com.polysocial.model.chat.hideChatUpTo
 import com.polysocial.model.chat.isChatHidden
 import com.polysocial.model.chat.isChatUnread
 import com.polysocial.model.chat.observeChatPreviews
+import com.polysocial.model.chat.visibleGroupChats
+import com.polysocial.model.chat.visibleOneToOneChats
 import com.polysocial.model.event.EventCategory
 import com.polysocial.model.event.EventRepository
 import com.polysocial.model.event.EventResult
@@ -565,17 +567,14 @@ constructor(
     if (chats !is Read.Done || markers !is Read.Done || friendships !is Read.Done) {
       return Read.Waiting
     }
-    val hiddenUpTo = markers.value.hiddenUpTo
     return Read.Done(
         chats.value.copy(
             previews =
-                chats.value.previews.filterNot {
-                  isChatHidden(
-                      hiddenUpTo[it.chat.id],
-                      it.latestMessage,
-                      friendships.value[it.chat.id],
-                  )
-                }
+                visibleOneToOneChats(
+                    chats.value.previews,
+                    markers.value.hiddenUpTo,
+                    friendships.value,
+                )
         )
     )
   }
@@ -590,18 +589,8 @@ constructor(
     val markers = groupMarkers
     if (groups == Read.Failed || markers == Read.Failed) return Read.Failed
     if (groups !is Read.Done || markers !is Read.Done) return Read.Waiting
-    val hiddenUpTo = markers.value.hiddenUpTo
     return Read.Done(
-        groups.value.copy(
-            chats =
-                groups.value.chats.filterNot {
-                  isChatHidden(
-                      hiddenGroupChatId(it.group.eventId, it.group.id)?.let(hiddenUpTo::get),
-                      it.latestMessage,
-                      friendship = null,
-                  )
-                }
-        )
+        groups.value.copy(chats = visibleGroupChats(groups.value.chats, markers.value.hiddenUpTo))
     )
   }
 

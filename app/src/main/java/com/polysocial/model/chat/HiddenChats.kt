@@ -1,4 +1,4 @@
-// Contributors: Claude
+// Contributors: Claude; Claude (Opus 5.5, Anthropic) (the shared listing filters, #458, #442).
 package com.polysocial.model.chat
 
 import com.polysocial.model.event.isReadableEventId
@@ -110,6 +110,37 @@ fun isChatHidden(
   val acceptedAt = friendship.acceptedAtWhileFriends()
   return (messageAt == null || messageAt <= hiddenUpTo) &&
       (acceptedAt == null || acceptedAt <= hiddenUpTo)
+}
+
+/**
+ * The one-to-one chats the Chats tab lists, and the Chats icon's dot counts: [previews] without
+ * those the student deleted for themselves ([isChatHidden], with their marker in [hiddenUpTo] by
+ * pair ID and the pair's friendship in [friendships]). The one place this filter lives, so the tab
+ * and the dot can't disagree.
+ */
+fun visibleOneToOneChats(
+    previews: List<OneToOneChatPreview>,
+    hiddenUpTo: Map<String, Instant>,
+    friendships: Map<String, Friendship>,
+): List<OneToOneChatPreview> = previews.filterNot {
+  isChatHidden(hiddenUpTo[it.chat.id], it.latestMessage, friendships[it.chat.id])
+}
+
+/**
+ * The group chats the Chats tab lists, and the Chats icon's dot counts (#442): [chats] without
+ * those the student deleted for themselves, by their marker in [hiddenUpTo] under
+ * [hiddenGroupChatId], with no friendship. The one place this filter lives, as for
+ * [visibleOneToOneChats].
+ */
+fun visibleGroupChats(
+    chats: List<ChatPreview>,
+    hiddenUpTo: Map<String, Instant>,
+): List<ChatPreview> = chats.filterNot {
+  isChatHidden(
+      hiddenGroupChatId(it.group.eventId, it.group.id)?.let(hiddenUpTo::get),
+      it.latestMessage,
+      friendship = null,
+  )
 }
 
 /** The friendship's `acceptedAt` while it is accepted, null for none or a pending request. */

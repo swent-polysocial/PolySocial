@@ -1,9 +1,10 @@
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared Kotlin test fixtures, #502).
-// Contributors: Claude
+// Contributors: Claude; Claude (Opus 5.5, Anthropic) (the shared listing filters' tests, #458).
 package com.polysocial.model.chat
 
 import com.polysocial.model.friend.FriendshipStatus
 import com.polysocial.model.friend.testFriendship
+import com.polysocial.model.group.Group
 import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -171,6 +172,59 @@ class HiddenChatsTest {
     assertNull(hiddenGroupChatId("a".repeat(1499), "g"))
   }
 
+  @Test
+  fun visibleOneToOneChats_leavesOutOnlyTheChatsHiddenUpToTheirLatestMessage() {
+    val hidden = OneToOneChatPreview(OneToOneChat("hidden", BOB), message(at(30)))
+    val newer = OneToOneChatPreview(OneToOneChat("newer", BOB), message(at(31)))
+    val unmarked = OneToOneChatPreview(OneToOneChat("unmarked", BOB), message(at(30)))
+
+    val visible =
+        visibleOneToOneChats(
+            listOf(hidden, newer, unmarked),
+            hiddenUpTo = mapOf("hidden" to at(30), "newer" to at(30)),
+            friendships = mapOf("hidden" to friends, "newer" to friends),
+        )
+
+    assertEquals(listOf(newer, unmarked), visible)
+  }
+
+  @Test
+  fun visibleOneToOneChats_listsAHiddenChatAgain_onceTheFriendshipIsAcceptedAfterTheMarker() {
+    val chat = OneToOneChatPreview(OneToOneChat("pair", BOB), message(at(30)))
+    val again = friendship(FriendshipStatus.ACCEPTED, acceptedAt = at(50))
+
+    assertEquals(
+        listOf(chat),
+        visibleOneToOneChats(listOf(chat), mapOf("pair" to at(30)), mapOf("pair" to again)),
+    )
+  }
+
+  @Test
+  fun visibleGroupChats_findsEachMarkerUnderTheGroupsMarkerId_andANewerMessageListsItAgain() {
+    val hidden = groupChat("party", message(at(30)))
+    val newer = groupChat("climb", message(at(31)))
+    val noMessage = groupChat("quiz", latestMessage = null)
+    val hiddenUpTo =
+        mapOf(
+            checkNotNull(hiddenGroupChatId("event", "party")) to at(30),
+            checkNotNull(hiddenGroupChatId("event", "climb")) to at(30),
+            // A one-to-one marker under the group's ID alone hides nothing.
+            "quiz" to at(30),
+        )
+
+    assertEquals(
+        listOf(newer, noMessage),
+        visibleGroupChats(listOf(hidden, newer, noMessage), hiddenUpTo),
+    )
+  }
+
+  @Test
+  fun visibleGroupChats_listsEveryChat_withoutMarkers() {
+    val chats = listOf(groupChat("party", message(at(30))), groupChat("quiz", latestMessage = null))
+
+    assertEquals(chats, visibleGroupChats(chats, emptyMap()))
+  }
+
   private companion object {
     const val ALICE = "alice"
     const val BOB = "bob"
@@ -178,6 +232,9 @@ class HiddenChatsTest {
     fun at(minute: Long): Instant = Instant.parse("2030-02-01T10:00:00Z").plusSeconds(minute * 60)
 
     fun message(createdAt: Instant) = Message("m1", BOB, "Hi", createdAt)
+
+    fun groupChat(groupId: String, latestMessage: Message?) =
+        ChatPreview(Group(groupId, "event", 4, listOf(ALICE, BOB), BOB, at(0)), latestMessage)
 
     fun friendship(
         status: FriendshipStatus = FriendshipStatus.ACCEPTED,
