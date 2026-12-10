@@ -20,6 +20,7 @@
 // Contributors: OpenAI Codex (profile username test tag, #451).
 // Contributors: Gemini 4 Neon (high) (Search chats test tags, #646), under Lucas Pinto Ricardo's
 // supervision and approval.
+// Contributors: Claude (Opus 5.5, Anthropic) (the Chats icon's dot tag, #458).
 package com.polysocial.resources
 
 // Like R, but C
@@ -119,6 +120,7 @@ object C {
     const val nav_item_events = "nav_item_events"
     const val nav_item_map = "nav_item_map"
     const val nav_item_chats = "nav_item_chats"
+    const val nav_chats_unread_dot = "nav_chats_unread_dot"
     const val nav_item_profile = "nav_item_profile"
     const val nav_item_organization = "nav_item_organization"
 
