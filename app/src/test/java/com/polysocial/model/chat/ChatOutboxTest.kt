@@ -175,6 +175,7 @@ class ChatOutboxTest {
     val outbox = outbox()
     val lookup = CompletableDeferred<Unit>()
     backend.directLookup = lookup
+    backend.availability = OutboxChatAvailability.Missing
     val first = async { outbox.send(direct, "first", "First draft") }
     runCurrent()
     val second = async { outbox.send(group, "second", "Second draft") }
