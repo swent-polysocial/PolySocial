@@ -1,9 +1,11 @@
+// Contributors: OpenAI Codex (chat outbox contract for the pending-message UI, #641).
 // Contributors: OpenAI Codex (the draft, its stages and its retry under one ID, #238); Claude
 // (Opus 5.5, Anthropic) (moved here from GroupChatViewModel to share them with the one-to-one
 // chat, #431).
 package com.polysocial.ui.chat
 
 import com.polysocial.model.chat.MAX_MESSAGE_LENGTH
+import com.polysocial.model.chat.QueueMessageResult
 import com.polysocial.model.chat.SendMessageResult
 import com.polysocial.model.chat.validateMessageText
 import java.time.Clock
@@ -90,7 +92,8 @@ internal class ChatDrafts(private val scope: CoroutineScope) {
           }
       val next =
           when (result) {
-            SendMessageResult.Sent -> ChatDraft()
+            SendMessageResult.Sent,
+            SendMessageResult.Queued -> ChatDraft()
             SendMessageResult.NetworkError -> pending.copy(stage = ChatDraft.Stage.OFFLINE)
             else -> pending.copy(stage = ChatDraft.Stage.FAILED)
           }
@@ -112,3 +115,14 @@ internal fun chatToday(clock: Clock): Flow<LocalDate> = flow {
     delay(Duration.between(now, midnight).toMillis().coerceAtLeast(1))
   }
 }
+
+/** A missing direct chat still goes through its online first-message transaction. */
+internal fun QueueMessageResult.asDraftResult(): SendMessageResult? =
+    when (this) {
+      QueueMessageResult.Queued -> SendMessageResult.Queued
+      QueueMessageResult.Sent -> SendMessageResult.Sent
+      QueueMessageResult.DirectChatMissing -> null
+      QueueMessageResult.NetworkError -> SendMessageResult.NetworkError
+      QueueMessageResult.UnexpectedError -> SendMessageResult.UnexpectedError
+      is QueueMessageResult.Invalid -> SendMessageResult.Invalid(error)
+    }

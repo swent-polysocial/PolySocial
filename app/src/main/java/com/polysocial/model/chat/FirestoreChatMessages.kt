@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (offline chat outbox integration, #641).
 // Contributors: Claude (Opus 5.5, Anthropic) (the group chat's listener, send failures and
 // single-attempt transaction, in FirestoreMessageRepository, #237).
 // Contributors: OpenAI Codex (the same-ID retry check, #238).
@@ -365,6 +366,7 @@ private fun QuerySnapshot.toMessagesResult() =
     MessagesResult.Success(
         documents.mapNotNull {
           messageFromFirestore(it.id, it.getData(ServerTimestampBehavior.ESTIMATE))
+              ?.copy(hasPendingWrites = it.metadata.hasPendingWrites())
         },
         metadata.isFromCache,
     )

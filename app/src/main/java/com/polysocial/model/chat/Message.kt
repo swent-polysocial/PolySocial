@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (offline chat outbox integration, #641).
 // Contributors: Claude (Opus 5.5, Anthropic) (drafted the chat message model, #237).
 // Contributors: OpenAI Codex (explicit deleted message author, #241).
 // Contributors: Claude (Opus 5.5, Anthropic) (a one-to-one chat's messages, #428).
@@ -31,13 +32,15 @@ const val MAX_MESSAGE_LENGTH = 1000
  * @property senderId the sender UID, or [DELETED_MESSAGE_SENDER] after account deletion.
  * @property text what they wrote, 1 to [MAX_MESSAGE_LENGTH] characters, or [UNSENT_MESSAGE_TEXT]
  *   once its sender unsent it (see [isUnsent]).
- * @property createdAt when the server stored it, which orders the chat.
+ * @property createdAt the server time, or Firestore's estimate until the write is confirmed.
+ * @property hasPendingWrites whether this device still has a local write for the message.
  */
 data class Message(
     val id: String,
     val senderId: String,
     val text: String,
     val createdAt: Instant,
+    val hasPendingWrites: Boolean = false,
 )
 
 /** Whether its sender unsent this message, which then shows "This message was deleted". */

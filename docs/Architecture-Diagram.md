@@ -1,3 +1,4 @@
+<!-- Contributors: OpenAI Codex (device chat outbox and reconciliation, #641). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the offline sync model decided in #546, section 3.14 and decision 27); Franciszek Najda (directed it). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the M3 status refresh: legend, data model, rules and backlog statuses, and the overview image); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (adding photos noted as built, #388); Konstantinos Perdikeas (directed, reviewed and owns it). -->
@@ -1038,6 +1039,26 @@ M3's Blue criterion asks for an "advanced offline mode: shared data stays consis
 - **Sync note:** "Changes waiting to sync" on the Chats tab and both chat screens (there is no app-wide banner) while a message is pending (Sending… or Waiting for connection), online or offline: below the offline banner when offline, under the top bar when online (#640's Figma frames). It goes once every pending message is sent or shown as Not sent: a Not sent message shows its own state, not the note.
 - **Security Rules:** no change and no loosening. A queued write is checked when it reaches the server, against the data then: a message queued in a group the student has left, or to a friend who removed them, is refused, which is the Not sent state.
 - **Privacy:** the outbox keeps unsent message text on the device only. It is cleared with the session cache (logout, account switch, account deletion) and the privacy notice says so (#641).
+
+#### Device outbox for existing chats (#641)
+
+The group and one-to-one chat ViewModels have the same queue contract. Before a plain Firestore
+write, the outbox persists the account, chat, draft ID, text and queued time in private device
+preferences. Firestore keeps messages in server timestamp order. The message snapshot exposes
+`hasPendingWrites` while the current device is still waiting for confirmation. The first
+message of a one-to-one chat still creates its chat and message in the existing online transaction.
+
+The app waits for pending writes on startup and reconnection, then checks the original ID on the
+server. A stored message from the sender clears the outbox entry. A missing or denied read keeps
+the text as Not sent. A transient failure keeps the entry pending and triggers another check.
+Retry first checks the server again and uses the same ID only if it is missing. Delete removes
+only the local refused draft. A restart between persisting and enqueueing the draft leaves it
+recoverable when the server confirms the ID is missing.
+
+The outbox is account scoped and cleared with the session on sign-out, account switching and
+account deletion. It is excluded from device backups and device transfer. The Security Rules
+still decide whether a queued write is accepted when it reaches the server. #642 connects the
+composer and renders the pending and rejected messages. #643 renders their sync note.
 
 ## 4. Key flows
 

@@ -1,9 +1,11 @@
+// Contributors: OpenAI Codex (offline chat outbox integration, #641).
 // Contributors: Claude (Hilt application entry point).
 // Contributors: Claude (Opus 5.5, Anthropic) started the session guard for the process, #198;
 // Mohamed Khellaf (reviewed and revised).
 package com.polysocial
 
 import android.app.Application
+import com.polysocial.model.chat.ChatOutbox
 import com.polysocial.model.firebase.FirestoreSessionGuard
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
@@ -19,10 +21,13 @@ import kotlinx.coroutines.SupervisorJob
 @HiltAndroidApp
 class PolySocialApp : Application() {
   @Inject lateinit var sessionGuard: FirestoreSessionGuard
+  @Inject lateinit var chatOutbox: ChatOutbox
 
   override fun onCreate() {
     super.onCreate()
     // Main.immediate: the guard blocks the cache inside Firebase's main-thread auth callback.
-    sessionGuard.start(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
+    val processScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    sessionGuard.start(processScope)
+    chatOutbox.start(processScope)
   }
 }

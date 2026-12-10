@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (stub per-message write metadata, #641).
 // Contributors: Claude (Opus 5.5, Anthropic) (Firestore mocks of the group chat repository's
 // tests, #237); Claude (Fable 5.2, Anthropic) (the latest message's query, #363).
 // Contributors: Claude (Opus 5.5, Anthropic) (moved them here, so the one-to-one chat
@@ -52,6 +53,7 @@ fun messageDocument(id: String, data: Map<String, Any?>): DocumentSnapshot =
     mockk<DocumentSnapshot>().also {
       every { it.id } returns id
       every { it.getData(ServerTimestampBehavior.ESTIMATE) } returns data
+      every { it.metadata.hasPendingWrites() } returns false
     }
 
 /** A query's snapshot of [documents], in that order, from the cache if [fromCache]. */

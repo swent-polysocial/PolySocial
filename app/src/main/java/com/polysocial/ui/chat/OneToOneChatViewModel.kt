@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (chat outbox contract for the pending-message UI, #641).
 // Contributors: Claude (Opus 5.5, Anthropic) (the one-to-one chat's state, from #430's frames,
 // #431; the shared history read, the name read again on Retry and its first name, from #520's
 // review; unsending the student's own messages, #436; closing Unsend once read-only, #589).
@@ -8,10 +9,14 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.polysocial.model.auth.AuthRepository
+import com.polysocial.model.chat.ChatDestination
+import com.polysocial.model.chat.ChatOutbox
+import com.polysocial.model.chat.ChatOutboxSnapshot
 import com.polysocial.model.chat.MarkChatReadResult
 import com.polysocial.model.chat.Message
 import com.polysocial.model.chat.MyOneToOneChatsResult
 import com.polysocial.model.chat.OneToOneChatRepository
+import com.polysocial.model.chat.QueueMessageResult
 import com.polysocial.model.chat.isUnsent
 import com.polysocial.model.friend.FriendRepository
 import com.polysocial.model.friend.FriendshipStatus
@@ -34,6 +39,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
@@ -117,8 +123,19 @@ constructor(
     private val auth: AuthRepository,
     network: NetworkMonitor,
     clock: Clock,
+    private val chatOutbox: ChatOutbox? = null,
 ) : ViewModel() {
   private val pairId = savedStateHandle.get<String>(PAIR_ID_ARG).orEmpty()
+  private val outboxDestination = ChatDestination.Direct(pairId)
+  internal val queuedMessages =
+      chatOutbox?.observe(outboxDestination) ?: flowOf(ChatOutboxSnapshot())
+
+  internal suspend fun retryQueuedMessage(id: String): QueueMessageResult =
+      chatOutbox?.retry(outboxDestination, id) ?: QueueMessageResult.UnexpectedError
+
+  internal suspend fun deleteQueuedMessage(id: String): Boolean =
+      chatOutbox?.delete(outboxDestination, id) ?: false
+
   internal val myUid = auth.currentUser()?.uid
   internal val zone = clock.zone
   internal val today =
@@ -227,9 +244,13 @@ constructor(
 
   internal fun edit(text: String) = drafts.edit(text)
 
-  internal fun send() {
+  /** The pending-message UI opts into queueing when it can display retained drafts (#642). */
+  internal fun send(queueInExistingChat: Boolean = false) {
     if (!state.value.canWrite || auth.currentUser()?.uid != myUid) return
-    drafts.send { text, id -> chats.sendMessage(pairId, text, id) }
+    drafts.send { text, id ->
+      val queued = if (queueInExistingChat) chatOutbox?.send(outboxDestination, id, text) else null
+      queued?.asDraftResult() ?: chats.sendMessage(pairId, text, id)
+    }
   }
 
   /** Asks to confirm unsending [message], if it is the student's own and can still be unsent. */
