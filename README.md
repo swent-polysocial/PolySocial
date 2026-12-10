@@ -34,6 +34,7 @@
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (Cloud Storage's setup, its rules tests and deploy, #423); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the Storage emulator in the repository tests' command, #424); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the read markers deleted with the account, #458). -->
+<!-- Contributors: Claude (Opus 5.5, Anthropic) (the M3 docs refresh: end-to-end tests, stale setup and verification notes); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 
 # PolySocial
 
@@ -114,7 +115,7 @@ Every feature has the same layers (MVVM, as in Android's [app architecture guide
 | `model/firebase` | The Firebase instances and the session guard, which keeps one account from reading another's offline cache |
 | `resources/C.kt` | Test tags |
 
-`MainActivity` hosts the Compose app (the sign-in flow, then the app shell) and `PolySocialApp` starts Hilt. Tests live in `app/src/test` (JVM and Robolectric), `app/src/androidTest` (device tests; `emulator/` runs against the Firebase emulators) and `app/src/sharedTest` (fakes both use).
+`MainActivity` hosts the Compose app (the sign-in flow, then the app shell) and `PolySocialApp` starts Hilt. Tests live in `app/src/test` (JVM and Robolectric), `app/src/androidTest` (device tests; `emulator/` runs against the Firebase emulators, and `endtoend/` drives the whole app through its main flows: the student flow, managing an event, finding a group and chatting, a friend chat, offline registered events and the event album) and `app/src/sharedTest` (fakes both use).
 
 **Key components:**
 
@@ -151,7 +152,7 @@ Mapbox mobile tokens cannot use Google’s package/SHA-1 restrictions; URL restr
 
 Without a token, CI and local builds still compile and the map displays a setup state. The account/token must be provided before native map rendering, tile errors and billing can be verified on a device. The map observes `EventRepository.getUpcomingPublicEvents()` through `RepositoryMapEventSource`: public events update live, cached events remain usable offline, and Retry starts a new collection after a query error. The 14-day window is fixed when collection starts. Event-query Retry preserves a healthy map and its camera; renderer-only Retry keeps the event listener and preview. Individual resource failures after first map load leave cached areas and markers usable, with unavailable tiles potentially blank; only initial/style failures show the map Retry state. No fixture events are used in production.
 
-**Map privacy:** Mapbox receives map resource requests for the viewed area. The renderer does not enable a location puck, GPS subscription or geofencing. Optional Mapbox telemetry and geofencing consent are set to disabled through the Compose attribution control when the map is created; SDK initialization/accounting requests still occur. Mapbox’s logo, attribution and telemetry preference dialog remain visible. No map tile prefetching or explicit offline region downloads are added; tiles already cached by the SDK remain usable. The shared app notice under Profile → Privacy & data is tracked in [#103](https://github.com/swent-polysocial/PolySocial/issues/103), with ownership and wording to be decided by the team.
+**Map privacy:** Mapbox receives map resource requests for the viewed area. The renderer does not enable a location puck, GPS subscription or geofencing. Optional Mapbox telemetry and geofencing consent are set to disabled through the Compose attribution control when the map is created; SDK initialization/accounting requests still occur. Mapbox’s logo, attribution and telemetry preference dialog remain visible. No map tile prefetching or explicit offline region downloads are added; tiles already cached by the SDK remain usable. The app's privacy notice, under Profile → Privacy & data (#103), says what the map sends.
 
 Before every commit, check that `git status` never lists these files. If it does, fix `.gitignore` first and don't commit them.
 
@@ -199,7 +200,7 @@ Sign in to GitHub (artifacts cannot be downloaded anonymously). After a successf
 
 If you are moving from an APK signed before [#383](https://github.com/swent-polysocial/PolySocial/issues/383) or from a developer's APK signed with a different key, uninstall it once before switching. Uninstalling removes the app's local data. Subsequent CI APKs install as updates. Install on an Android phone running Android 9 (API 28) or newer, allowing installation from that source when Android asks.
 
-The APK is built from the commit whose checks, unit tests, device-test shards, Sonar analysis and release build all succeeded; the device-test shards build their own APKs. Artifacts expire after **7 days**, so use a recent successful `main` run for the Sprint review or M1. PR runs do not publish an APK. The one-day `ci-main-debug-apk` artifact is an internal handoff between jobs; download **polysocial.apk**.
+The APK is built from the commit whose checks, unit tests, device-test shards, Sonar analysis and release build all succeeded; the device-test shards build their own APKs. Artifacts expire after **7 days**, so use a recent successful `main` run for a Sprint review, or the milestone's release. PR runs do not publish an APK. The one-day `ci-main-debug-apk` artifact is an internal handoff between jobs; download **polysocial.apk**.
 
 For the CI APK to show the map, a repository maintainer must configure the GitHub Actions `LOCAL_PROPERTIES` secret with base64-encoded properties containing `MAPBOX_ACCESS_TOKEN=your-public-token` (see [Mapbox setup](#mapbox-setup)). A developer's local file is not available to GitHub's runner. An absent secret or token still allows a successful build, but the installed app shows the map setup state. Only use a public `pk.` token; never include a secret `sk.` token or a developer's SDK path in this CI configuration.
 
@@ -316,7 +317,7 @@ Install the packages once (Node.js **22.12 or newer**: `firebase-admin` depends 
 
 ```bash
 npm ci --prefix firebase/functions
-node --test firebase/functions/deleteAccountHandler.test.js firebase/functions/registrations.test.js firebase/functions/deleteUnverifiedAccountsHandler.test.js firebase/functions/groups.test.js firebase/functions/photos.test.js
+node --test firebase/functions/deleteAccountHandler.test.js firebase/functions/registrations.test.js firebase/functions/deleteUnverifiedAccountsHandler.test.js firebase/functions/groups.test.js firebase/functions/photos.test.js firebase/functions/syncFriendLists.test.js
 ```
 
 The emulator tests call `deleteAccount` over HTTP, like the app, delete events, groups and album photos to run the triggers (their shared setup and fakes are in `firebase/functions/testing`, which isn't deployed), check the `attendeeCount` that deleting registrations lowers (#405) and what the other student keeps of a one-to-one chat (#429), and run the cleanup of unverified accounts on accounts imported with their creation time, with the Auth, Firestore, Functions and Storage emulators (one file at a time, since each clears the emulators). Storage holds the profile photo `deleteAccount` deletes (#453) and the album's files that `deleteAccount` and `deletePhotoFiles` delete (#425): without it, every deletion fails at the profile photo's step. The Functions emulator runs a scheduled function only through the Pub/Sub emulator, so it lists `deleteUnverifiedAccounts` as ignored: the tests call the cleanup's handler directly, and one calls the exported function in the test's own process, as Cloud Scheduler's HTTP request reaches it.
@@ -349,7 +350,7 @@ The script requires an explicit project and confirmation. It uses the same trans
 
 **After #472 merges, deploy the functions** (the same command, no rules or index; the `checkIns.uid` index the account step queries was deployed with #467): until then, deleting an account keeps its check-ins and cancelling an event keeps its check-ins and entrance code, until the TTL policy deletes them 30 days after the event. It updates `deleteAccount` and `deleteEventRegistrations` only.
 
-**After #425 merges, deploy the index first, then the functions**, from an up-to-date `main`, once the Cloud Storage bucket exists, with its `albums/` lifecycle rule ([Deploying to Firebase](#deploying-to-firebase); production has none yet, so a person creates it first). `deleteAccount`'s album step queries `photos where uploaderId == <UID>`, which needs the new collection-group index on `photos.uploaderId`: deploy it (`firebase deploy --only firestore:indexes --project <project-id>`), **wait until the console shows it built** (Firestore → Indexes), then deploy the functions (the same command as above). With the functions first, every account deletion fails at that step until the index is built. The deploy updates `deleteAccount` (the marker in its own first transaction, the check-ins before the profile, the album photos before the Auth user) and creates `deleteEventPhotos` and `deletePhotoFiles`; no rules change. Deploy them before an app that adds photos (#388) is distributed: until then, deleting an account or an event, or the TTL policy, would leave the photos' files behind.
+**After #425 merges, deploy the index first, then the functions**, from an up-to-date `main`, once the Cloud Storage bucket exists, with its `albums/` lifecycle rule ([Deploying to Firebase](#deploying-to-firebase); production's was created on 9 December 2026, #632). `deleteAccount`'s album step queries `photos where uploaderId == <UID>`, which needs the new collection-group index on `photos.uploaderId`: deploy it (`firebase deploy --only firestore:indexes --project <project-id>`), **wait until the console shows it built** (Firestore → Indexes), then deploy the functions (the same command as above). With the functions first, every account deletion fails at that step until the index is built. The deploy updates `deleteAccount` (the marker in its own first transaction, the check-ins before the profile, the album photos before the Auth user) and creates `deleteEventPhotos` and `deletePhotoFiles`; no rules change. Deploy them before an app that adds photos (#388) is distributed: until then, deleting an account or an event, or the TTL policy, would leave the photos' files behind.
 
 **After #382 merges, deploy the functions** (the same command, no rules or index): until then, cancelling an event still leaves its groups, markers and messages, and a group its last member left keeps its messages. The deploy creates `deleteEventGroups` and `deleteGroupMessages` and updates `deleteEventRegistrations`, whose guard now also checks the event's creator; nothing else changes. They only clean up deletions made after they are live (deployed on 2026-11-22): what earlier cancelled events and emptied groups left behind was deleted on 2026-12-02 by the one-off sweep in [Deleting data left by earlier cancellations](#deleting-data-left-by-earlier-cancellations).
 
@@ -467,10 +468,9 @@ Email verification and association approval are separate checks.
 5. Re-read both documents and confirm the UID, association name and type are
    still the ones reviewed. If anything changed during review, revoke approval
    and check again. Name/type are locked while approved.
-6. Ask the applicant to restart the app (or sign out and back in). On current
-   `main`, approval opens the existing app with the association's own Events
-   list (#132). Once #140 is integrated, verified accounts get their own
-   Events, Map and Organization tabs. Approval permits publishing and managing
+6. Ask the applicant to restart the app (or sign out and back in). Approval
+   opens the association's own app, with its Events, Map and Organization tabs
+   (#140). Approval permits publishing and managing
    only their own events; it grants no student profile, group, chat or matching
    access.
 
