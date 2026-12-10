@@ -79,7 +79,7 @@ class SearchChatsScreenTest {
 
   @Test
   fun emptyQuery_showsPrompt_hidesClearButton_andBackForwards() {
-    show("", SearchChatsUiState.EmptyQuery(isOffline = false))
+    show("", SearchChatsUiState.EmptyQuery(isOffline = false, partlyFailed = false))
 
     composeTestRule.onNodeWithTag(SearchChatsTags.SCREEN).assertIsDisplayed()
     composeTestRule.onNodeWithTag(SearchChatsTags.EMPTY_QUERY).assertIsDisplayed()
@@ -95,7 +95,14 @@ class SearchChatsScreenTest {
 
   @Test
   fun results_showGroupAndOneToOneRows_openOnTap_andClearQuery() {
-    show("lea", SearchChatsUiState.Results(listOf(groupRow, friendRow), isOffline = false))
+    show(
+        "lea",
+        SearchChatsUiState.Results(
+            listOf(groupRow, friendRow),
+            isOffline = false,
+            partlyFailed = false,
+        ),
+    )
 
     composeTestRule.onNodeWithTag(SearchChatsTags.RESULTS).assertIsDisplayed()
     composeTestRule
@@ -117,7 +124,7 @@ class SearchChatsScreenTest {
 
   @Test
   fun noMatches_showsEmptyFilterAndClearSearchAction() {
-    show("ski", SearchChatsUiState.NoMatches(isOffline = false))
+    show("ski", SearchChatsUiState.NoMatches(isOffline = false, partlyFailed = false))
 
     composeTestRule.onNodeWithTag(SearchChatsTags.NO_MATCHES).assertIsDisplayed()
     composeTestRule.onNodeWithText("No matching chats").assertIsDisplayed()
@@ -162,7 +169,7 @@ class SearchChatsScreenTest {
 
   @Test
   fun noChatsState_showsSharedEmptyChats() {
-    show("", SearchChatsUiState.NoChats(isOffline = false))
+    show("", SearchChatsUiState.NoChats(isOffline = false, partlyFailed = false))
     composeTestRule.onNodeWithTag(ChatsTags.EMPTY).assertIsDisplayed()
   }
 
@@ -170,7 +177,9 @@ class SearchChatsScreenTest {
   fun liveQueryTransitions_updateBetweenPromptResultsAndNoMatches() {
     var query by mutableStateOf("")
     var state by
-        mutableStateOf<SearchChatsUiState>(SearchChatsUiState.EmptyQuery(isOffline = false))
+        mutableStateOf<SearchChatsUiState>(
+            SearchChatsUiState.EmptyQuery(isOffline = false, partlyFailed = false)
+        )
     composeTestRule.setContent {
       PolySocialTheme {
         SearchChatsScreen(
@@ -183,13 +192,13 @@ class SearchChatsScreenTest {
 
     composeTestRule.onNodeWithTag(SearchChatsTags.EMPTY_QUERY).assertIsDisplayed()
     query = "lea"
-    state = SearchChatsUiState.Results(listOf(groupRow), isOffline = false)
+    state = SearchChatsUiState.Results(listOf(groupRow), isOffline = false, partlyFailed = false)
     composeTestRule.onNodeWithTag(SearchChatsTags.RESULTS).assertIsDisplayed()
     query = "ski"
-    state = SearchChatsUiState.NoMatches(isOffline = false)
+    state = SearchChatsUiState.NoMatches(isOffline = false, partlyFailed = false)
     composeTestRule.onNodeWithTag(SearchChatsTags.NO_MATCHES).assertIsDisplayed()
     composeTestRule.onNodeWithTag(SearchChatsTags.CLEAR_ACTION).performClick()
-    state = SearchChatsUiState.EmptyQuery(isOffline = false)
+    state = SearchChatsUiState.EmptyQuery(isOffline = false, partlyFailed = false)
     composeTestRule.onNodeWithTag(SearchChatsTags.EMPTY_QUERY).assertIsDisplayed()
   }
 }
