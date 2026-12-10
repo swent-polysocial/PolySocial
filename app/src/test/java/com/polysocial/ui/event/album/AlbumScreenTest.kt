@@ -3,6 +3,8 @@
 // Perdikeas (directed, reviewed and owns them).
 // Contributors: Claude (Opus 5.5, Anthropic) (the tests of adding photos' bar, tiles and notices,
 // #388); Konstantinos Perdikeas (directed, reviewed and owns them).
+// Contributors: Claude (Opus 5.5, Anthropic) (the spoken percentage in the phone's language, after
+// Lucas's #637 review); Konstantinos Perdikeas (directed, reviewed and owns them).
 package com.polysocial.ui.event.album
 
 import android.content.Context
@@ -33,13 +35,17 @@ import com.polysocial.model.photo.PhotoStatus
 import com.polysocial.resources.C
 import com.polysocial.ui.theme.PolySocialTheme
 import java.io.ByteArrayOutputStream
+import java.text.NumberFormat
 import java.time.Instant
 import java.time.LocalDate
+import java.util.Locale
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /** The album (#426) in each of its Figma section 26 frames: 02, 03, 04, 05 and 06. */
@@ -345,6 +351,20 @@ class AlbumScreenTest {
   }
 
   @Test
+  @Config(qualifiers = "fr-rFR")
+  fun aSendingTile_saysItsPercentage_inThePhonesLanguage() {
+    showAdding(
+        loaded(listOf(tile("a_0", AlbumThumbnail.Loading)))
+            .copy(uploads = listOf(UploadTile.Sending(1, 0.62f))),
+    )
+
+    // French spaces the sign ("62 %"), unlike the English "62%".
+    val french = NumberFormat.getPercentInstance(Locale.FRANCE).format(0.62)
+    assertNotEquals("62%", french)
+    rule.onNodeWithContentDescription("Uploading photo, $french").assertIsDisplayed()
+  }
+
+  @Test
   fun frames07And08_whileSending_theButtonCountsThem_andTheTilesComeFirst() {
     val state =
         loaded(listOf(tile("a_0", AlbumThumbnail.Loading)))
@@ -358,7 +378,7 @@ class AlbumScreenTest {
         .onNodeWithTag(AlbumAddTags.BUTTON)
         .assertTextEquals("Uploading 2 photos…")
         .assertIsNotEnabled()
-    rule.onNodeWithContentDescription("Uploading photo, 62 percent").assertIsDisplayed()
+    rule.onNodeWithContentDescription("Uploading photo, 62%").assertIsDisplayed()
     // The meta counts only the ready photos.
     rule
         .onNodeWithTag(AlbumTags.META)

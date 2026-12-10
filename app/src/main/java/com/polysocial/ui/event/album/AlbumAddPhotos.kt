@@ -1,5 +1,6 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the Add photos bar, the upload tiles and the album's
-// notices, #388, from Figma section 26); Konstantinos Perdikeas (directed, reviewed and owns it).
+// notices, #388, from Figma section 26; plurals and a locale's percentage, after Lucas's #637
+// review); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.event.album
 
 import androidx.compose.foundation.background
@@ -22,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -41,6 +43,7 @@ import com.polysocial.ui.common.NoticeSnackbar
 import com.polysocial.ui.theme.Bg
 import com.polysocial.ui.theme.Disabled
 import com.polysocial.ui.theme.Ink
+import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
@@ -109,9 +112,19 @@ private fun noteOf(adding: AddPhotos): String =
           stringResource(R.string.album_add_closed, day(adding.closedOn), day(adding.deletedOn))
       is AddPhotos.Open ->
           when (adding.left) {
-            0 -> stringResource(R.string.album_add_full, MAX_PHOTOS_PER_STUDENT)
+            0 ->
+                pluralStringResource(
+                    R.plurals.album_add_full,
+                    MAX_PHOTOS_PER_STUDENT,
+                    MAX_PHOTOS_PER_STUDENT,
+                )
             MAX_PHOTOS_PER_STUDENT ->
-                stringResource(R.string.album_add_up_to, MAX_PHOTOS_PER_STUDENT, day(adding.until))
+                pluralStringResource(
+                    R.plurals.album_add_up_to,
+                    MAX_PHOTOS_PER_STUDENT,
+                    MAX_PHOTOS_PER_STUDENT,
+                    day(adding.until),
+                )
             else ->
                 pluralStringResource(
                     R.plurals.album_add_left,
@@ -144,7 +157,12 @@ private fun AddButton(text: String, enabled: Boolean, onClick: () -> Unit) {
 @Composable
 internal fun SendingTile(progress: Float) {
   val percent = (progress.coerceIn(0f, 1f) * 100).roundToInt()
-  val description = stringResource(R.string.album_upload_sending, percent)
+  val locale = LocalConfiguration.current.locales[0]
+  val description =
+      stringResource(
+          R.string.album_upload_sending,
+          NumberFormat.getPercentInstance(locale).format(percent / 100.0),
+      )
   Box(
       Modifier.aspectRatio(1f)
           .clip(UPLOAD_TILE_SHAPE)

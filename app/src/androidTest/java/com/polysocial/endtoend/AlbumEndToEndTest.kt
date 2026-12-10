@@ -332,8 +332,9 @@ class AlbumEndToEndTest {
     try {
       node(AlbumAddTags.NOTE)
           .assertTextEquals(
-              compose.activity.getString(
-                  R.string.album_add_up_to,
+              compose.activity.resources.getQuantityString(
+                  R.plurals.album_add_up_to,
+                  MAX_PHOTOS_PER_STUDENT,
                   MAX_PHOTOS_PER_STUDENT,
                   DAY_FORMAT.format(LAST_ADDING_DAY),
               )
