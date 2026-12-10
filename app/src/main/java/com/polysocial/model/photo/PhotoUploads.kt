@@ -1,11 +1,12 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the queue of photos being added, #388; Retry after a
-// lost create answer, after Lucas's review; a cancelled task kept for Retry); Konstantinos
-// Perdikeas (directed, reviewed and owns
+// lost create answer, after Lucas's review; a cancelled task kept for Retry; each photo bound to
+// its account, after Lucas's #637 review); Konstantinos Perdikeas (directed, reviewed and owns
 // it).
 package com.polysocial.model.photo
 
 import android.net.Uri
 import com.polysocial.model.auth.AuthRepository
+import com.polysocial.model.auth.AuthSessionSource
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
@@ -62,12 +63,17 @@ data class PhotosNotAdded(val eventId: String, val count: Int)
  * slots in that order and share the connection. A picked file that can't be read or prepared, or a
  * photo the rules refuse (adding closed, the limit reached on another phone), is dropped and
  * counted in [notAdded]; a lost connection or any other failure keeps it as [LocalUpload.failed].
+ *
+ * Each photo belongs to the account that picked it ([LocalUpload.uploaderId]): once [sessions]
+ * reports another account or a sign-out, that account's photos and pictures are forgotten, and a
+ * photo whose turn comes under another account is forgotten instead of sent, without a notice.
  */
 @Singleton
 class PhotoUploads(
     private val photos: PhotoRepository,
     private val preparer: PhotoPreparer,
     private val auth: AuthRepository,
+    sessions: AuthSessionSource,
     private val scope: CoroutineScope,
 ) {
   @Inject
@@ -75,7 +81,8 @@ class PhotoUploads(
       photos: PhotoRepository,
       preparer: PhotoPreparer,
       auth: AuthRepository,
-  ) : this(photos, preparer, auth, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+      sessions: AuthSessionSource,
+  ) : this(photos, preparer, auth, sessions, CoroutineScope(SupervisorJob() + Dispatchers.Default))
 
   private val current = MutableStateFlow<List<LocalUpload>>(emptyList())
   private val dropped = MutableSharedFlow<PhotosNotAdded>(extraBufferCapacity = DROPPED_BUFFER)
@@ -89,6 +96,10 @@ class PhotoUploads(
   /** Photos that couldn't be added, once per pick or Retry that dropped some. */
   val notAdded: SharedFlow<PhotosNotAdded> = dropped.asSharedFlow()
 
+  init {
+    scope.launch { sessions.uidChanges().collect { uid -> forgetAllBut(uid) } }
+  }
+
   /** Adds the photos at [uris] to the album of [eventId], for the signed-in student. */
   fun add(eventId: String, uris: List<Uri>) {
     val uid = auth.currentUser()?.uid ?: return
@@ -97,7 +108,7 @@ class PhotoUploads(
     scope.launch {
       queue.withLock {
         val lost = batch.count { (uri, upload) -> !run(upload) { prepareAndUpload(upload, uri) } }
-        report(eventId, lost)
+        report(eventId, uid, lost)
       }
     }
   }
@@ -105,12 +116,13 @@ class PhotoUploads(
   /** Retries the failed upload [id] with the picture this phone kept for it. */
   fun retry(id: Long) {
     val upload = current.value.find { it.id == id && it.failed } ?: return
+    if (upload.uploaderId != auth.currentUser()?.uid) return
     val picture = pictures[id] ?: return
     restart(id)
     scope.launch {
       queue.withLock {
         val added = run(upload) { send(upload, picture) }
-        report(upload.eventId, if (added) 0 else 1)
+        report(upload.eventId, upload.uploaderId, if (added) 0 else 1)
       }
     }
   }
@@ -120,12 +132,13 @@ class PhotoUploads(
    * the photo picked again at [uri]: the same slot and upload ID ([PhotoRepository.retryUpload]).
    */
   fun finish(pending: Photo, uri: Uri) {
+    if (pending.uploaderId != auth.currentUser()?.uid) return
     if (current.value.any { it.pending?.id == pending.id }) return
     val upload = newUpload(pending.eventId, pending.uploaderId, pending)
     scope.launch {
       queue.withLock {
         val added = run(upload) { prepareAndUpload(upload, uri) }
-        report(upload.eventId, if (added) 0 else 1)
+        report(upload.eventId, upload.uploaderId, if (added) 0 else 1)
       }
     }
   }
@@ -155,6 +168,7 @@ class PhotoUploads(
       }
 
   private suspend fun prepareAndUpload(upload: LocalUpload, uri: Uri): Boolean {
+    if (!isStillQueued(upload)) return true
     val prepared = preparer.prepare(uri)
     if (prepared !is PreparePhotoResult.Prepared) {
       drop(upload.id)
@@ -166,6 +180,9 @@ class PhotoUploads(
 
   /** Uploads [picture] for [upload]: a retry of its pending photo once it has one. */
   private suspend fun send(upload: LocalUpload, picture: PreparedPhoto): Boolean {
+    // Checked right before the repository reads the signed-in account, with no suspension between:
+    // another account can only sign in after a sign-out, so it can't take this photo.
+    if (!isStillQueued(upload)) return true
     val progress = { share: Float -> change(upload.id) { it.copy(progress = share) } }
     val latest = current.value.find { it.id == upload.id }
     val pending = latest?.pending
@@ -202,6 +219,22 @@ class PhotoUploads(
     }
   }
 
+  /**
+   * Whether [upload] still waits for its account: forgotten if another account or nobody is signed
+   * in now, or if [forgetAllBut] already forgot it. A forgotten photo isn't counted as not added.
+   */
+  private fun isStillQueued(upload: LocalUpload): Boolean {
+    if (auth.currentUser()?.uid == upload.uploaderId && current.value.any { it.id == upload.id }) {
+      return true
+    }
+    remove(upload.id)
+    return false
+  }
+
+  /** Forgets every photo and picture of an account other than [uid], the one signed in now. */
+  private fun forgetAllBut(uid: String?) =
+      current.value.filter { it.uploaderId != uid }.forEach { remove(it.id) }
+
   private fun restart(id: Long) = change(id) { it.copy(progress = 0f, failed = false) }
 
   private fun fail(id: Long) = change(id) { it.copy(failed = true) }
@@ -218,8 +251,11 @@ class PhotoUploads(
         uploads.map { if (it.id == id) transform(it) else it }
       }
 
-  private fun report(eventId: String, count: Int) {
-    if (count > 0) dropped.tryEmit(PhotosNotAdded(eventId, count))
+  /** Tells [uid]'s album of [eventId] that [count] photos weren't added, if [uid] is still in. */
+  private fun report(eventId: String, uid: String, count: Int) {
+    if (count > 0 && auth.currentUser()?.uid == uid) {
+      dropped.tryEmit(PhotosNotAdded(eventId, count))
+    }
   }
 
   private companion object {
