@@ -2,8 +2,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the Chats list, from #362's Figma section 16, #364;
 // one-to-one rows and the partly failed note, from #430's Figma section 25, #432; an unsent latest
 // message's placeholder, #436).
-// Contributors: Claude (Opus 5.5, Anthropic) (unread rows in bold, from #586's Figma section 28,
-// #458).
+// Contributors: Claude (Opus 5.5, Anthropic) (unread rows in bold, and the Chats icon's dot, from
+// #586's Figma section 28, #458).
 // Contributors: Gemini 4 Neon (high) (shared chat row, note and empty composables with Search
 // chats, #646), under Lucas Pinto Ricardo's supervision and approval.
 package com.polysocial.ui.chat
@@ -95,6 +95,17 @@ object ChatsTags {
   const val DELETE_FOR_ME_CANCEL = "chats_delete_for_me_cancel"
   const val DELETE_FOR_ME_NOTICE = "chats_delete_for_me_notice"
   const val DELETE_FOR_ME_TRY_AGAIN = "chats_delete_for_me_try_again"
+}
+
+/**
+ * Whether the tab bar's Chats icon shows its dot (#458): [ChatsDotViewModel.unread], read while the
+ * bar is composed. Call it with the Events graph's entry as the `ViewModelStoreOwner`, as
+ * [com.polysocial.ui.navigation.AppShell] does, so logout clears the ViewModel.
+ */
+@Composable
+fun chatsUnreadDot(viewModel: ChatsDotViewModel = hiltViewModel()): Boolean {
+  val unread by viewModel.unread.collectAsStateWithLifecycle()
+  return unread
 }
 
 /**
