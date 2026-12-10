@@ -1,6 +1,6 @@
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, test-first, #467; the entrance
-// code, #468; the QR check-in, #470).
+// code, #468; the QR check-in, #470; an absence only the cache knows, #638 review).
 package com.polysocial.model.checkin
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -340,7 +340,8 @@ class FirestoreCheckInRepositoryTest {
   private fun stubListener(uid: String = "member") {
     val document = mockk<DocumentReference>()
     every { checkIns.document(uid) } returns document
-    every { document.addSnapshotListener(capture(listener)) } returns registration
+    every { document.addSnapshotListener(MetadataChanges.INCLUDE, capture(listener)) } returns
+        registration
   }
 
   private fun stored(checkedInAt: Any?) =
@@ -355,7 +356,12 @@ class FirestoreCheckInRepositoryTest {
         }
       }
 
-  private fun missing() = mockk<DocumentSnapshot>().also { every { it.exists() } returns false }
+  private fun missing(fromCache: Boolean = false) =
+      mockk<DocumentSnapshot>().also {
+        every { it.exists() } returns false
+        every { it.metadata } returns
+            mockk<SnapshotMetadata>().also { m -> every { m.isFromCache } returns fromCache }
+      }
 
   @Test
   fun observe_emitsTheCheckInOnEveryChange_andStopsListeningWhenCancelled() = runTest {
@@ -372,6 +378,25 @@ class FirestoreCheckInRepositoryTest {
 
     assertEquals(listOf(CheckInStatus.NotCheckedIn, CheckInStatus.CheckedIn(start)), statuses)
     verify { registration.remove() }
+  }
+
+  @Test
+  fun observe_aCheckInMissingOnlyFromTheCache_isUnknown_untilTheServerConfirmsIt() = runTest {
+    stubListener()
+    val statuses = mutableListOf<CheckInStatus>()
+    val collecting =
+        launch(UnconfinedTestDispatcher(testScheduler)) {
+          repository.observeCheckIn("event-1", "member").collect { statuses += it }
+        }
+
+    // Offline, the cache has no check-in: the member may have checked in on another device.
+    listener.captured.onEvent(missing(fromCache = true), null)
+    // Back online, the server confirms there is none, which changes only the metadata.
+    listener.captured.onEvent(missing(fromCache = false), null)
+    listener.captured.onEvent(missing(fromCache = false), null)
+    collecting.cancel()
+
+    assertEquals(listOf(CheckInStatus.Unknown, CheckInStatus.NotCheckedIn), statuses)
   }
 
   @Test

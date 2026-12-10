@@ -1,6 +1,8 @@
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; reused the movable test clock, #502).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; tested check-in for #469 under Lucas Pinto
 // Ricardo’s supervision and approval).
+// Contributors: Claude (Opus 5.5, Anthropic) (an unconfirmed check-in, #638 review); Ayoub
+// Fechtane (directed and owns it).
 package com.polysocial.ui.event.checkin
 
 import com.polysocial.model.checkin.CheckInRepository
@@ -147,6 +149,31 @@ class CheckInViewModelTest {
     runCurrent()
     assertEquals(CheckInState.Confirmed(checkedInAt), vm.state.value)
     assertEquals(1, location.preciseRequestCount)
+  }
+
+  @Test
+  fun aCheckInMissingOnlyFromTheCacheStillLetsTheStudentCheckIn() = runTest {
+    val committed = CompletableDeferred<CheckInResult>()
+    val updates = MutableStateFlow<CheckInStatus>(CheckInStatus.Unknown)
+    val gated =
+        object : CheckInRepository by repository {
+          override suspend fun checkIn(eventId: String) = committed.await()
+
+          override fun observeCheckIn(eventId: String, uid: String) = updates
+        }
+    val vm = viewModel(repository = gated)
+    vm.open(target)
+    runCurrent()
+    assertEquals(Stage.READY, vm.state.value)
+
+    vm.onLocationAction(true)
+    committed.complete(CheckInResult.CheckedIn)
+    runCurrent()
+    // Still unconfirmed after the write: it waits for the check-in itself.
+    assertEquals(Stage.SAVING, vm.state.value)
+    updates.value = CheckInStatus.CheckedIn(checkedInAt)
+    runCurrent()
+    assertEquals(CheckInState.Confirmed(checkedInAt), vm.state.value)
   }
 
   @Test

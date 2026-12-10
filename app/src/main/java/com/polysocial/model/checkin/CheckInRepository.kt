@@ -1,5 +1,5 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the check-in repository contract, #467; the entrance
-// code, #468; the QR check-in, #470).
+// code, #468; the QR check-in, #470; the unconfirmed absence, #471 review).
 package com.polysocial.model.checkin
 
 import java.time.Instant
@@ -59,8 +59,15 @@ sealed interface CheckInStatus {
   /** The student checked in at [checkedInAt], the server's time. */
   data class CheckedIn(val checkedInAt: Instant) : CheckInStatus
 
-  /** The student hasn't checked in for this event. */
+  /** The student hasn't checked in for this event, as the server confirmed. */
   data object NotCheckedIn : CheckInStatus
+
+  /**
+   * The offline cache has no check-in for the student, and the server hasn't confirmed that there
+   * is none yet: the device is offline, or still waiting for the server's answer. The student may
+   * have checked in on another device, so this isn't [NotCheckedIn].
+   */
+  data object Unknown : CheckInStatus
 
   /**
    * The check-in can't be read: nobody is signed in, an ID is invalid, the Security Rules refuse it
@@ -146,8 +153,10 @@ interface CheckInRepository {
    * or a member of their group for that event, for "3 of 4 checked in".
    *
    * The flow emits on every change, including from the offline cache while the device is offline. A
-   * slow collector gets only the latest status. It ends after a [CheckInStatus.Error], which is
-   * always delivered first. Cancelling the collection stops listening.
+   * check-in missing from the cache is [CheckInStatus.Unknown] until the server confirms there is
+   * none ([CheckInStatus.NotCheckedIn]). A slow collector gets only the latest status. It ends
+   * after a [CheckInStatus.Error], which is always delivered first. Cancelling the collection stops
+   * listening.
    */
   fun observeCheckIn(eventId: String, uid: String): Flow<CheckInStatus>
 

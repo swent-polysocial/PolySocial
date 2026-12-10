@@ -2,6 +2,8 @@
 // event, written test-first, #426); Konstantinos Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (the row before the listing, from Lucas Pinto
 // Ricardo's #628 review); Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (an unconfirmed check-in as before, #638 review);
+// Ayoub Fechtane (directed and owns it).
 package com.polysocial.ui.event.album
 
 import androidx.lifecycle.SavedStateHandle
@@ -92,7 +94,9 @@ constructor(
   private fun attendeeEntry(status: CheckInStatus, window: CheckInWindow): Flow<AlbumEntry?> =
       when (status) {
         is CheckInStatus.CheckedIn -> open(wereThere = true)
-        CheckInStatus.NotCheckedIn ->
+        // An absence the server hasn't confirmed yet is treated as one, as before Unknown existed.
+        CheckInStatus.NotCheckedIn,
+        CheckInStatus.Unknown ->
             checkInAvailability(window, clock).map {
               if (it == CheckInAvailability.OPEN) AlbumEntry.Locked else null
             }

@@ -194,6 +194,26 @@ class YourGroupCheckInsTest {
         assertEquals(1, viewModel.state.value.checkIns?.checkedIn)
       }
 
+  @Test
+  fun offline_aMemberMissingFromTheCache_hasNoStatus_insteadOfNotCheckedIn() =
+      runTest(main.dispatcher) {
+        groups.seedGroup(EVENT, listOf(ME, PEER))
+        // The peer may have checked in on another device while this one was offline.
+        checkIns.unconfirmedUids += PEER
+        network.online = false
+        val viewModel = watch(at = START)
+
+        assertEquals(
+            GroupCheckIns(mapOf(ME to MemberCheckIn.NotCheckedIn)),
+            viewModel.state.value.checkIns,
+        )
+
+        // Their check-in reaches this device.
+        checkIns.seedCheckIn(EVENT, PEER, START)
+        runCurrent()
+        assertEquals(1, viewModel.state.value.checkIns?.checkedIn)
+      }
+
   private fun TestScope.watch(
       at: Instant,
       repository: CheckInRepository = checkIns,

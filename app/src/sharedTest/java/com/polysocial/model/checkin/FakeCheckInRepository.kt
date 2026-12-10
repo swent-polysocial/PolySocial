@@ -1,5 +1,5 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote this fake for tests, #467; the entrance code,
-// #468; the QR check-in, #470; its gate, #470 review).
+// #468; the QR check-in, #470; its gate, #470 review; the unconfirmed absence, #638 review).
 package com.polysocial.model.checkin
 
 import com.polysocial.model.event.Event
@@ -38,6 +38,12 @@ class FakeCheckInRepository(
 
   /** The students whose check-ins [observeCheckIn] can't read, like a refused read. */
   val unreadableUids = mutableSetOf<String>()
+
+  /**
+   * The students whose missing check-in [observeCheckIn] reports as [CheckInStatus.Unknown], like a
+   * check-in missing from the offline cache that the server hasn't confirmed.
+   */
+  val unconfirmedUids = mutableSetOf<String>()
 
   /**
    * When set, [checkIn] and [checkInWithCode] return this result instead of checking in, like a
@@ -128,7 +134,8 @@ class FakeCheckInRepository(
     if (uid in unreadableUids) return flowOf(CheckInStatus.Error)
     return checkIns
         .map { stored ->
-          stored[eventId to uid]?.let { CheckInStatus.CheckedIn(it) } ?: CheckInStatus.NotCheckedIn
+          stored[eventId to uid]?.let { CheckInStatus.CheckedIn(it) }
+              ?: if (uid in unconfirmedUids) CheckInStatus.Unknown else CheckInStatus.NotCheckedIn
         }
         .distinctUntilChanged()
   }
