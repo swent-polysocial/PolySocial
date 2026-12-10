@@ -1,8 +1,9 @@
-// Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, #458).
+// Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, and the Chats icon's dot's, #458).
 package com.polysocial.model.chat
 
 import com.google.firebase.Timestamp
 import com.polysocial.model.event.toTimestamp
+import com.polysocial.model.group.Group
 import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -95,9 +96,67 @@ class ReadChatsTest {
     assertNull(readUpToFromFirestore(mapOf(HIDDEN_UP_TO to Timestamp.now())))
   }
 
+  // anyChatUnread
+
+  private fun groupChat(groupId: String, latest: Message?) =
+      ChatPreview(Group(groupId, EVENT, 4, listOf(ALICE, BOB), BOB, AT_10), latest)
+
+  private fun pairChat(pairId: String, latest: Message) =
+      OneToOneChatPreview(OneToOneChat(pairId, BOB), latest)
+
+  private fun groupMarker(groupId: String) = checkNotNull(hiddenGroupChatId(EVENT, groupId))
+
+  @Test
+  fun anyChatUnread_isTrue_forAnUnreadGroupChat_orAnUnreadOneToOneChat() {
+    val group = groupChat("g1", message(BOB, AT_11))
+    val pair = pairChat("p1", message(BOB, AT_11))
+
+    assertTrue(anyChatUnread(listOf(group), mapOf(), listOf(), mapOf(), ALICE))
+    assertTrue(anyChatUnread(listOf(), mapOf(), listOf(pair), mapOf("p1" to AT_10), ALICE))
+  }
+
+  @Test
+  fun anyChatUnread_isFalse_onceEveryChatIsReadOrTheStudentsOwn() {
+    val read = groupChat("g1", message(BOB, AT_10))
+    val mine = groupChat("g2", message(ALICE, AT_11))
+    val empty = groupChat("g3", null)
+    val pairRead = pairChat("p1", message(BOB, AT_10))
+
+    assertFalse(
+        anyChatUnread(
+            listOf(read, mine, empty),
+            mapOf(groupMarker("g1") to AT_10),
+            listOf(pairRead),
+            mapOf("p1" to AT_10),
+            ALICE,
+        )
+    )
+    assertFalse(anyChatUnread(listOf(), mapOf(), listOf(), mapOf(), ALICE))
+  }
+
+  @Test
+  fun anyChatUnread_countsAKindWhoseMarkersArentKnown_asRead() {
+    val group = groupChat("g1", message(BOB, AT_11))
+    val pair = pairChat("p1", message(BOB, AT_11))
+
+    // Before the markers answer, or once they fail, as the Chats tab's rows.
+    assertFalse(anyChatUnread(listOf(group), null, listOf(pair), null, ALICE))
+    assertTrue(anyChatUnread(listOf(group), null, listOf(pair), mapOf(), ALICE))
+    assertTrue(anyChatUnread(listOf(group), mapOf(), listOf(pair), null, ALICE))
+  }
+
+  @Test
+  fun anyChatUnread_aGroupWithoutAMarkerId_isUnreadLikeOneWithoutAMarker() {
+    // A "~" in the group ID gives no marker ID (hiddenGroupChatId), so no marker can be found.
+    val group = groupChat("bad~id", message(BOB, AT_10))
+
+    assertTrue(anyChatUnread(listOf(group), mapOf(), listOf(), null, ALICE))
+  }
+
   private companion object {
     const val ALICE = "alice"
     const val BOB = "bob"
+    const val EVENT = "party"
     val AT_10: Instant = Instant.parse("2030-02-01T10:00:00.123456789Z")
     val AT_11: Instant = Instant.parse("2030-02-01T11:00:00Z")
     val AT_12: Instant = Instant.parse("2030-02-01T12:00:00Z")

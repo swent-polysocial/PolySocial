@@ -1,4 +1,5 @@
-// Contributors: Claude (Opus 5.5, Anthropic) (the read markers' results and the unread rule, #458).
+// Contributors: Claude (Opus 5.5, Anthropic) (the read markers' results and the unread rule; the
+// Chats icon's dot, #458).
 package com.polysocial.model.chat
 
 import java.time.Instant
@@ -83,3 +84,37 @@ fun isChatUnread(readUpTo: Instant?, latestMessage: Message?, myUid: String): Bo
  */
 fun readUpToShown(messages: List<Message>, myUid: String?): Instant? =
     messages.filter { it.senderId != myUid }.maxOfOrNull { it.createdAt }
+
+/**
+ * Whether the signed-in student ([myUid]) has an unread chat (#458, Architecture Diagram 3.13): the
+ * dot on the tab bar's Chats icon. A chat counts when [isChatUnread] says so, as its row on the
+ * Chats tab would show it in bold.
+ *
+ * A kind of chats whose markers are null (they haven't answered, or couldn't be read) counts as
+ * read, as its rows do on the Chats tab, so the dot doesn't show for every chat before they answer.
+ * A group chat without a marker ID ([hiddenGroupChatId]) has no marker, as on the Chats tab.
+ *
+ * @param groupChats the group chats the student is in.
+ * @param readGroupChats the student's group chat markers, by [hiddenGroupChatId], or null.
+ * @param oneToOneChats the one-to-one chats the Chats tab lists: those deleted for the student
+ *   (#438) already left out.
+ * @param readChats the student's one-to-one chat markers, by pair ID, or null.
+ */
+fun anyChatUnread(
+    groupChats: List<ChatPreview>,
+    readGroupChats: Map<String, Instant>?,
+    oneToOneChats: List<OneToOneChatPreview>,
+    readChats: Map<String, Instant>?,
+    myUid: String,
+): Boolean {
+  val groupUnread =
+      readGroupChats != null &&
+          groupChats.any { chat ->
+            val markerId = hiddenGroupChatId(chat.group.eventId, chat.group.id)
+            isChatUnread(markerId?.let(readGroupChats::get), chat.latestMessage, myUid)
+          }
+  val oneToOneUnread =
+      readChats != null &&
+          oneToOneChats.any { isChatUnread(readChats[it.chat.id], it.latestMessage, myUid) }
+  return groupUnread || oneToOneUnread
+}
