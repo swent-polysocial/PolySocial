@@ -1,5 +1,5 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the Chats icon's dot, from #586's Figma section 28,
-// #458; hidden group chats left out, #442).
+// #458; hidden group chats left out, #442; no blink on return, after review).
 package com.polysocial.ui.chat
 
 import androidx.lifecycle.ViewModel
@@ -32,7 +32,6 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filterNot
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 
 /**
@@ -48,16 +47,18 @@ import kotlinx.coroutines.flow.stateIn
  * two kinds of read markers. Offline, all of them come from the cache, so the dot shows the cached
  * chats' state.
  *
- * Anything that hasn't answered, or couldn't be read, counts as read: the dot is only a hint, and
- * the Chats tab itself shows the failure with Retry. Each kind of chat counts only once its
- * deletions (and, for one-to-one chats, the friendships) have answered, so a chat deleted for the
- * student never shows the dot; the lists are filtered by the Chats tab's own [visibleGroupChats]
- * and [visibleOneToOneChats].
+ * A read that failed counts as read: the dot is only a hint, and the Chats tab itself shows the
+ * failure with Retry. Each kind of chat counts only once its deletions (and, for one-to-one chats,
+ * the friendships) have answered, so a chat deleted for the student never shows the dot; the lists
+ * are filtered by the Chats tab's own [visibleGroupChats] and [visibleOneToOneChats].
+ *
+ * The dot changes only once every read has answered, so it starts off, and when the reads start
+ * again it keeps its last state until they answer instead of blinking off.
  *
  * The reads run while the dot is shown, and stop [STOP_TIMEOUT_MILLIS] after it no longer is (a
  * chat or another full-screen screen); coming back reads everything again, which also retries a
- * failed read. The student is the one signed in when the reads start; the ViewModel belongs to the
- * Events graph, so logout clears it.
+ * failed read, while the dot keeps its last state. The student is the one signed in when the reads
+ * start; the ViewModel belongs to the Events graph, so logout clears it.
  */
 @HiltViewModel
 class ChatsDotViewModel
@@ -69,7 +70,7 @@ constructor(
     private val friends: FriendRepository,
     private val auth: AuthRepository,
 ) : ViewModel() {
-  /** Whether the Chats icon shows its dot. False until the reads have answered. */
+  /** Whether the Chats icon shows its dot. False until every read has answered. */
   val unread: StateFlow<Boolean> =
       observeUnread()
           .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), false)
@@ -93,16 +94,15 @@ constructor(
   }
 
   /**
-   * The group chats the Chats tab lists: null until the chats and their deletions have both
-   * answered, or once one of them failed, as the tab never lists them unfiltered (#442).
+   * The group chats the Chats tab lists, once the chats and their deletions have both answered:
+   * null if one of them failed, as the tab never lists them unfiltered (#442).
    */
   private fun listedGroupChats(): Flow<List<ChatPreview>?> =
       combine(
           chats
               .observeMyChats()
               .filterNot { it == MyChatsResult.Loading }
-              .map { (it as? MyChatsResult.Success)?.chats }
-              .onStart { emit(null) },
+              .map { (it as? MyChatsResult.Success)?.chats },
           messages.observeHiddenGroupChats().hiddenUpTo(),
       ) { groups, hiddenUpTo ->
         if (groups == null || hiddenUpTo == null) null else visibleGroupChats(groups, hiddenUpTo)
@@ -114,42 +114,35 @@ constructor(
   private fun readChats(): Flow<Map<String, Instant>?> = oneToOneChats.observeReadChats().readUpTo()
 
   /**
-   * The one-to-one chats the Chats tab lists: null until the chats, the deletions and the
-   * friendships have all answered, or once one of them failed, as the tab never lists them
-   * unfiltered.
+   * The one-to-one chats the Chats tab lists, once the chats, the deletions and the friendships
+   * have all answered: null if one of them failed, as the tab never lists them unfiltered.
    */
   private fun listedOneToOneChats(): Flow<List<OneToOneChatPreview>?> =
       combine(
           oneToOneChats
               .observeChatPreviews()
               .filterNot { it == OneToOneChatPreviewsResult.Loading }
-              .map { (it as? OneToOneChatPreviewsResult.Success)?.previews }
-              .onStart { emit(null) },
+              .map { (it as? OneToOneChatPreviewsResult.Success)?.previews },
           oneToOneChats.observeHiddenChats().hiddenUpTo(),
-          friends
-              .observeFriendships()
-              .map { result ->
-                (result as? FriendshipsResult.Success)?.friendships?.associateBy { it.id }
-              }
-              .onStart { emit(null) },
+          friends.observeFriendships().map { result ->
+            (result as? FriendshipsResult.Success)?.friendships?.associateBy { it.id }
+          },
       ) { previews, hiddenUpTo, friendships ->
         if (previews == null || hiddenUpTo == null || friendships == null) null
         else visibleOneToOneChats(previews, hiddenUpTo, friendships)
       }
 
-  /** A kind of delete-for-me markers, or null until they answered or once they failed. */
+  /** A kind of delete-for-me markers once they answered, or null if they failed. */
   private fun Flow<HiddenChatsResult>.hiddenUpTo(): Flow<Map<String, Instant>?> = filterNot {
     it == HiddenChatsResult.Loading
   }
       .map { (it as? HiddenChatsResult.Success)?.hiddenUpTo }
-      .onStart { emit(null) }
 
-  /** A kind of read markers, or null until they answered or once they failed. */
+  /** A kind of read markers once they answered, or null if they failed. */
   private fun Flow<ReadChatsResult>.readUpTo(): Flow<Map<String, Instant>?> = filterNot {
     it == ReadChatsResult.Loading
   }
       .map { (it as? ReadChatsResult.Success)?.readUpTo }
-      .onStart { emit(null) }
 
   companion object {
     /**
