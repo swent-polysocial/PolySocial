@@ -951,6 +951,7 @@ class PrivacyScreenTest {
             "up to 10 photos each",
             "needs no permission: the app reads only the photos you pick",
             "keeps no location, camera or time data",
+            "sent to Firebase Cloud Storage in the United States",
             "a small thumbnail, your account identifier, the time it was added",
             "logging out removes them",
             "Deleting a photo, your account or the event deletes it",
