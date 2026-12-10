@@ -2,6 +2,9 @@
 // detail screen, #42; app bar action placeholder, #84).
 // Contributors: Claude (Opus 5.5, Anthropic) (the tab root placeholder moved to the shared tests,
 // #364).
+// Contributors: Gemini 4 Neon (high) (removed unused PlaceholderActionScreen once Search chats
+// replaced the last action placeholder, #646), under Lucas Pinto Ricardo's supervision and
+// approval.
 package com.polysocial.ui.navigation
 
 import androidx.compose.foundation.layout.Box
@@ -26,20 +29,6 @@ fun PlaceholderDetailScreen(tab: Tab, modifier: Modifier = Modifier) {
   ) {
     Text(
         text = stringResource(R.string.placeholder_detail_coming_soon),
-        style = MaterialTheme.typography.titleMedium,
-    )
-  }
-}
-
-/** Stand-in for the screen an app bar [action] opens until its feature is built. */
-@Composable
-fun PlaceholderActionScreen(action: TabAction, modifier: Modifier = Modifier) {
-  Box(
-      modifier = modifier.fillMaxSize().testTag(action.screenTag),
-      contentAlignment = Alignment.Center,
-  ) {
-    Text(
-        text = stringResource(R.string.placeholder_coming_soon, stringResource(action.label)),
         style = MaterialTheme.typography.titleMedium,
     )
   }

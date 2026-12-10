@@ -554,28 +554,24 @@ fun AppShell(
             }
           }
         }
-        tab.action?.let { action ->
-          composable(tab.routeOf(action)) { entry ->
-            if (action == TabAction.SEARCH_CHATS) {
-              val chatsGraphEntry =
-                  remember(entry) { navController.getBackStackEntry(Tab.CHATS.route) }
-              searchChatsContent(
-                  SearchChatsNavigation(
-                      chatsViewModelStoreOwner = chatsGraphEntry,
-                      onBack = { if (entry.isResumed) navController.popBackStack() },
-                      onOpenChat = { eventId, groupId ->
-                        if (entry.isResumed) {
-                          navController.navigate(tab.groupChatRoute(eventId, groupId))
-                        }
-                      },
-                      onOpenOneToOneChat = { pairId ->
-                        if (entry.isResumed) navController.navigate(tab.oneToOneChatRoute(pairId))
-                      },
-                  )
-              )
-            } else {
-              PlaceholderActionScreen(action)
-            }
+        if (tab == Tab.CHATS) {
+          composable(tab.routeOf(TabAction.SEARCH_CHATS)) { entry ->
+            val chatsGraphEntry =
+                remember(entry) { navController.getBackStackEntry(Tab.CHATS.route) }
+            searchChatsContent(
+                SearchChatsNavigation(
+                    chatsViewModelStoreOwner = chatsGraphEntry,
+                    onBack = { if (entry.isResumed) navController.popBackStack() },
+                    onOpenChat = { eventId, groupId ->
+                      if (entry.isResumed) {
+                        navController.navigate(tab.groupChatRoute(eventId, groupId))
+                      }
+                    },
+                    onOpenOneToOneChat = { pairId ->
+                      if (entry.isResumed) navController.navigate(tab.oneToOneChatRoute(pairId))
+                    },
+                )
+            )
           }
         }
         composable(
