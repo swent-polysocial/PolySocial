@@ -15,9 +15,9 @@ import com.polysocial.model.chat.OneToOneChatPreviewsResult
 import com.polysocial.model.chat.OneToOneChatRepository
 import com.polysocial.model.chat.ReadChatsResult
 import com.polysocial.model.chat.anyChatUnread
-import com.polysocial.model.chat.hiddenGroupChatId
-import com.polysocial.model.chat.isChatHidden
 import com.polysocial.model.chat.observeChatPreviews
+import com.polysocial.model.chat.visibleGroupChats
+import com.polysocial.model.chat.visibleOneToOneChats
 import com.polysocial.model.friend.FriendRepository
 import com.polysocial.model.friend.FriendshipsResult
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -51,7 +51,8 @@ import kotlinx.coroutines.flow.stateIn
  * Anything that hasn't answered, or couldn't be read, counts as read: the dot is only a hint, and
  * the Chats tab itself shows the failure with Retry. Each kind of chat counts only once its
  * deletions (and, for one-to-one chats, the friendships) have answered, so a chat deleted for the
- * student never shows the dot.
+ * student never shows the dot; the lists are filtered by the Chats tab's own [visibleGroupChats]
+ * and [visibleOneToOneChats].
  *
  * The reads run while the dot is shown, and stop [STOP_TIMEOUT_MILLIS] after it no longer is (a
  * chat or another full-screen screen); coming back reads everything again, which also retries a
@@ -104,14 +105,7 @@ constructor(
               .onStart { emit(null) },
           messages.observeHiddenGroupChats().hiddenUpTo(),
       ) { groups, hiddenUpTo ->
-        if (groups == null || hiddenUpTo == null) return@combine null
-        groups.filterNot {
-          isChatHidden(
-              hiddenGroupChatId(it.group.eventId, it.group.id)?.let(hiddenUpTo::get),
-              it.latestMessage,
-              friendship = null,
-          )
-        }
+        if (groups == null || hiddenUpTo == null) null else visibleGroupChats(groups, hiddenUpTo)
       }
 
   private fun readGroupChats(): Flow<Map<String, Instant>?> =
@@ -139,10 +133,8 @@ constructor(
               }
               .onStart { emit(null) },
       ) { previews, hiddenUpTo, friendships ->
-        if (previews == null || hiddenUpTo == null || friendships == null) return@combine null
-        previews.filterNot {
-          isChatHidden(hiddenUpTo[it.chat.id], it.latestMessage, friendships[it.chat.id])
-        }
+        if (previews == null || hiddenUpTo == null || friendships == null) null
+        else visibleOneToOneChats(previews, hiddenUpTo, friendships)
       }
 
   /** A kind of delete-for-me markers, or null until they answered or once they failed. */
