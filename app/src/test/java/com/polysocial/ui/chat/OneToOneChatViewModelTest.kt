@@ -69,7 +69,7 @@ class OneToOneChatViewModelTest {
   private fun viewModel(
       pairId: String = PAIR,
       repository: OneToOneChatRepository = chats,
-      outbox: ChatOutbox? = null,
+      outbox: ChatOutbox = emptyChatOutbox(),
   ) =
       OneToOneChatViewModel(
           SavedStateHandle(mapOf(OneToOneChatViewModel.PAIR_ID_ARG to pairId)),
@@ -86,8 +86,9 @@ class OneToOneChatViewModelTest {
   private fun TestScope.started(
       pairId: String = PAIR,
       repository: OneToOneChatRepository = chats,
+      outbox: ChatOutbox = emptyChatOutbox(),
   ): OneToOneChatViewModel {
-    val viewModel = viewModel(pairId, repository)
+    val viewModel = viewModel(pairId, repository, outbox)
     backgroundScope.launch { viewModel.state.collect {} }
     runCurrent()
     return viewModel
@@ -235,6 +236,7 @@ class OneToOneChatViewModelTest {
                 auth,
                 network,
                 clock,
+                emptyChatOutbox(),
             )
         backgroundScope.launch { silent.state.collect {} }
         runCurrent()
@@ -255,6 +257,50 @@ class OneToOneChatViewModelTest {
         assertEquals(ChatHistory.Failed, viewModel.state.value.history)
         assertEquals(ChatFriend.Unavailable, viewModel.state.value.friend)
         assertEquals(emptyList<Any>(), profiles.requestedUids)
+      }
+
+  @Test
+  fun outboxFallbackCreatesTheFirstChatWithTheOriginalDraftId() =
+      runTest(main.dispatcher) {
+        befriend()
+        val outbox = emptyChatOutbox()
+        var queuedId: String? = null
+        coEvery { outbox.send(ChatDestination.Direct(PAIR), any(), "Hello") } coAnswers
+            {
+              queuedId = secondArg()
+              QueueMessageResult.DirectChatMissing
+            }
+        val viewModel = started(outbox = outbox)
+
+        viewModel.edit("Hello")
+        viewModel.send(queueInExistingChat = true)
+        runCurrent()
+
+        val message = chats.messagesOf(PAIR).single()
+        assertEquals(queuedId, message.id)
+        assertEquals("Hello", message.text)
+        assertEquals(ChatDraft(), viewModel.state.value.draft)
+      }
+
+  @Test
+  fun anAccountChangeDuringQueueingCannotSendThroughTheOnlineFallback() =
+      runTest(main.dispatcher) {
+        befriend()
+        val outbox = emptyChatOutbox()
+        coEvery { outbox.send(ChatDestination.Direct(PAIR), any(), "Hello") } coAnswers
+            {
+              auth.user = AuthUser(FRIEND, "other@epfl.ch", true)
+              QueueMessageResult.StoreUnavailable
+            }
+        val viewModel = started(outbox = outbox)
+
+        viewModel.edit("Hello")
+        viewModel.send(queueInExistingChat = true)
+        runCurrent()
+
+        assertTrue(chats.messagesOf(PAIR).isEmpty())
+        assertEquals("Hello", viewModel.state.value.draft.text)
+        assertEquals(ChatDraft.Stage.FAILED, viewModel.state.value.draft.stage)
       }
 
   // ---- Sending ----

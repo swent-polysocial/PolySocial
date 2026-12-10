@@ -52,6 +52,7 @@ class LocalCachesCleanerTest {
   private val photos = FakePhotoCache()
   private val profilePhotos by lazy { ProfilePhotoCache(File(folder.root, "profile_photos")) }
   private val camera = FakeCameraPhotoFile()
+  private val outbox = PreferencesChatOutboxStore(ApplicationProvider.getApplicationContext())
   private val photo =
       Photo("e1", "u1_0", "u1", "AbCdEfGhIjKlMnOpQr_-09", PhotoStatus.READY, null, Instant.MAX)
   private val profile = PublicProfile("u2", "Fictional Student", "IN", "BA1")
@@ -62,7 +63,6 @@ class LocalCachesCleanerTest {
     photos.store(photo, PhotoFile.THUMBNAIL, byteArrayOf(1), photos.session)
     profilePhotos.store("u2", Instant.EPOCH, byteArrayOf(2), profilePhotos.session)
 
-    val outbox = PreferencesChatOutboxStore(ApplicationProvider.getApplicationContext())
     outbox.clear()
     outbox.update {
       listOf(
@@ -93,7 +93,7 @@ class LocalCachesCleanerTest {
   fun aPhotoCacheThatCantBeCleared_failsTheSessionsCleanup() = runBlocking {
     photos.failClear = true
     try {
-      localCachesCleaner(friends, photos, profilePhotos, camera)()
+      localCachesCleaner(friends, photos, profilePhotos, camera, outbox::clear)()
       fail("the cleanup should fail")
     } catch (expected: IOException) {
       // FirestoreSession.clear turns it into CacheClearResult.UnexpectedError, below.
@@ -103,7 +103,11 @@ class LocalCachesCleanerTest {
     every { db.terminate() } returns Tasks.forResult(null)
     every { db.clearPersistence() } returns Tasks.forResult(null)
     val session =
-        FirestoreSession(localCachesCleaner(friends, photos, profilePhotos, camera)) { db }
+        FirestoreSession(
+            localCachesCleaner(friends, photos, profilePhotos, camera, outbox::clear)
+        ) {
+          db
+        }
     assertEquals(CacheClearResult.UnexpectedError, session.clear())
     assertTrue(session.isBlocked)
     photos.failClear = false
@@ -113,7 +117,14 @@ class LocalCachesCleanerTest {
   @Test
   fun aCameraPhotoThatCantBeDeleted_failsTheSessionsCleanup_untilItIsGone() = runTest {
     val context = ApplicationProvider.getApplicationContext<Context>()
-    val clean = localCachesCleaner(friends, photos, profilePhotos, AndroidCameraPhotoFile(context))
+    val clean =
+        localCachesCleaner(
+            friends,
+            photos,
+            profilePhotos,
+            AndroidCameraPhotoFile(context),
+            outbox::clear,
+        )
     // No photo left: nothing to delete.
     clean()
     // A folder with a file in it, in the photo's place: File.delete can't remove it.

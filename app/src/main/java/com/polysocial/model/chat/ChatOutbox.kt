@@ -60,6 +60,9 @@ sealed interface QueueMessageResult {
   /** No direct chat exists yet. Only the online first-message transaction can create it. */
   data object DirectChatMissing : QueueMessageResult
 
+  /** The store could not be read. No write was queued for this call. */
+  data object StoreUnavailable : QueueMessageResult
+
   data class Invalid(val error: MessageTextError) : QueueMessageResult
 
   data object NetworkError : QueueMessageResult
@@ -148,6 +151,9 @@ internal constructor(
               !online || reconcile(uid)
             } catch (e: CancellationException) {
               throw e
+            } catch (_: ChatOutboxReadException) {
+              // Wait for the next session or network change instead of polling unreadable data.
+              true
             } catch (_: Exception) {
               false
             }
@@ -178,7 +184,12 @@ internal constructor(
       if (!isReadableEventId(id) || !destination.isValidFor(uid)) {
         return@withOperation QueueMessageResult.UnexpectedError
       }
-      store.load()
+      try {
+        store.load()
+      } catch (_: ChatOutboxReadException) {
+        return@withOperation if (network.isOnline()) QueueMessageResult.StoreUnavailable
+        else QueueMessageResult.NetworkError
+      }
       val previous = find(uid, destination, id)
       if (previous != null) {
         return@withOperation if (

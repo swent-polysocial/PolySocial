@@ -191,11 +191,54 @@ class ChatOutboxTest {
     assertTrue(store.snapshot.value.messages.isEmpty())
   }
 
+  @Test
+  fun anUnreadableOutboxDoesNotPollOrQueueAndAllowsAnOnlineFallback() = runTest {
+    store.failLoad = true
+    network.online = true
+    val outbox = outbox()
+    started(outbox)
+    advanceTimeBy(12_000)
+    runCurrent()
+    assertEquals(1, store.loads)
+    assertTrue(outbox.observe(group).first().unavailable)
+    assertEquals(QueueMessageResult.StoreUnavailable, outbox.send(group, "draft", "Hello"))
+
+    network.online = false
+    assertEquals(QueueMessageResult.NetworkError, outbox.send(group, "draft", "Hello"))
+    assertTrue(backend.writes.isEmpty())
+  }
+
+  @Test
+  fun retryOfAMessageAlreadyReceivedRemovesItWithoutAnotherWrite() = runTest {
+    val outbox = outbox()
+    outbox.send(group, "draft", "Hello")
+    backend.flush.complete(Unit)
+    network.online = true
+    started(outbox)
+    assertEquals(OutboxStatus.NotSent, outbox.observe(group).first().messages.single().status)
+
+    network.online = false
+    assertEquals(QueueMessageResult.NetworkError, outbox.retry(group, "draft"))
+    network.online = true
+    backend.server = OutboxServerMessage.Own
+    assertEquals(QueueMessageResult.Sent, outbox.retry(group, "draft"))
+    assertTrue(outbox.observe(group).first().messages.isEmpty())
+    assertEquals(1, backend.writes.size)
+  }
+
   private class MemoryStore : ChatOutboxStore {
     override val snapshot = MutableStateFlow(ChatOutboxSnapshot())
     var failWrite = false
+    var failLoad = false
+    var loads = 0
 
-    override suspend fun load() = Unit
+    override suspend fun load() {
+      loads++
+      if (failLoad) {
+        snapshot.value = ChatOutboxSnapshot(unavailable = true)
+        throw ChatOutboxReadException(IllegalArgumentException())
+      }
+    }
 
     override suspend fun update(change: (List<OutboxMessage>) -> List<OutboxMessage>) {
       if (failWrite) throw IOException()

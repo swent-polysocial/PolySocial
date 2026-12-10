@@ -18,6 +18,10 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** The on-device draft data could not be decoded. Leave it intact for recovery or logout. */
+internal class ChatOutboxReadException(cause: Exception) :
+    IOException("The chat outbox could not be read", cause)
+
 /** Private preferences excluded from device backup. Edits and session cleanup use one lock. */
 @Singleton
 internal class PreferencesChatOutboxStore
@@ -65,7 +69,7 @@ constructor(@ApplicationContext context: Context) : ChatOutboxStore {
       loaded = true
     } catch (e: Exception) {
       current.value = ChatOutboxSnapshot(unavailable = true)
-      throw IOException("The chat outbox could not be read", e)
+      throw ChatOutboxReadException(e)
     }
   }
 
@@ -101,7 +105,11 @@ constructor(@ApplicationContext context: Context) : ChatOutboxStore {
           senderId = value.getString("senderId"),
           text = value.getString("text"),
           queuedAt = Instant.ofEpochMilli(value.getLong("queuedAt")),
-          status = OutboxStatus.valueOf(value.getString("status")),
+          // Reconcile unfamiliar states by ID before deciding whether retry is safe.
+          status =
+              value.getString("status").let { name ->
+                OutboxStatus.entries.find { it.name == name } ?: OutboxStatus.Pending
+              },
       )
 
   private companion object {
