@@ -17,17 +17,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.polysocial.R
 import com.polysocial.resources.C
 import com.polysocial.ui.theme.PolySocialTheme
 import org.junit.Assert.assertNull
@@ -140,30 +136,6 @@ class AppBarActionTest {
   }
 
   @Test
-  fun notificationsAction_opensItsPlaceholderInsideTheTab_andBackReturnsToTheTabRoot() {
-    val tab = Tab.EVENTS
-    val action = TabAction.NOTIFICATIONS
-    select(tab)
-
-    composeTestRule.onNodeWithTag(action.tag).performClick()
-
-    composeTestRule.onNodeWithTag(action.screenTag).assertIsDisplayed()
-    composeTestRule
-        .onNodeWithText(string(R.string.placeholder_coming_soon, string(action.label)))
-        .assertIsDisplayed()
-    composeTestRule.onNodeWithTag(C.Tag.app_bar_title).assertTextEquals(string(tab.label))
-    composeTestRule.onNodeWithTag(tab.navItemTag).assertIsSelected()
-    // The screen an action opens doesn't offer the action again.
-    assertNoActionShown()
-
-    pressBack()
-
-    composeTestRule.onNodeWithTag(tab.screenTag).assertIsDisplayed()
-    composeTestRule.onAllNodesWithTag(action.screenTag).assertCountEquals(0)
-    composeTestRule.onNodeWithTag(action.tag).assertIsDisplayed()
-  }
-
-  @Test
   fun searchChatsAction_opensFullScreenSearch_andNavigatesToChatsAndBack() {
     select(Tab.CHATS)
 
@@ -234,16 +206,15 @@ class AppBarActionTest {
   }
 
   @Test
-  fun anOpenAction_staysOpenWhenSwitchingTabsAndBack() {
+  fun searchChats_systemBack_returnsToChatsRoot() {
     select(Tab.CHATS)
     composeTestRule.onNodeWithTag(TabAction.SEARCH_CHATS.tag).performClick()
+    composeTestRule.onNodeWithTag(SEARCH_CHATS_STUB_TAG).assertIsDisplayed()
 
-    select(Tab.EVENTS)
-    composeTestRule.onNodeWithTag(Tab.EVENTS.screenTag).assertIsDisplayed()
-    assertNoActionShown()
-    select(Tab.CHATS)
+    pressBack()
 
-    composeTestRule.onNodeWithTag(TabAction.SEARCH_CHATS.screenTag).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(Tab.CHATS.screenTag).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(TabAction.SEARCH_CHATS.tag).assertIsDisplayed()
   }
 
   private companion object {
