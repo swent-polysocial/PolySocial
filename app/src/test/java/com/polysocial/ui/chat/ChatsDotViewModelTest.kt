@@ -1,4 +1,4 @@
-// Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, #458).
+// Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, #458; hidden group chats, #442).
 package com.polysocial.ui.chat
 
 import com.polysocial.model.auth.AuthRepository
@@ -99,6 +99,36 @@ class ChatsDotViewModelTest {
         oneToOne.seedHiddenChat(leaChat, NOON)
 
         assertFalse(shown().unread.value)
+      }
+
+  @Test
+  fun aGroupChatDeletedForTheStudent_showsNoDot_untilANewerMessageBringsItBack() =
+      runTest(main.dispatcher) {
+        val party = groups.seedGroup("party", listOf(ME, "lea"))
+        messages.seedMessage("party", party.id, "m1", "lea", "Group news", NOON)
+        messages.seedHiddenGroupChat("party", party.id, NOON)
+        val viewModel = shown()
+        // Deleted while still unread: the Chats tab no longer lists it, so no dot either.
+        assertFalse(viewModel.unread.value)
+
+        messages.seedMessage("party", party.id, "m2", "lea", "Still coming?", NOON.plusSeconds(60))
+        runCurrent()
+
+        assertTrue(viewModel.unread.value)
+      }
+
+  @Test
+  fun groupDeletionsThatCantBeRead_dontCountTheGroups_butTheOneToOneChatsStill() =
+      runTest(main.dispatcher) {
+        val party = groups.seedGroup("party", listOf(ME, "lea"))
+        messages.seedMessage("party", party.id, "m1", "lea", "Group news", NOON)
+        messages.hiddenGroupChatsReadFailure = FakeMessageRepository.ReadFailure.NETWORK
+        // Never listed unfiltered, so a group chat deleted for the student can't show the dot.
+        assertFalse(shown().unread.value)
+
+        oneToOne.seedChat(leaChat)
+        oneToOne.seedMessage(leaChat, "p1", "lea", "Hi", NOON)
+        assertTrue(shown().unread.value)
       }
 
   @Test
