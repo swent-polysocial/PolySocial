@@ -88,8 +88,8 @@ them.
 
 Data left behind by events cancelled and groups emptied before the triggers were
 deployed was deleted on 2026-12-02 by the one-off sweep
-`firebase/functions/scripts/sweepOrphans.js` (#512, README "Deleting data left by earlier
-cancellations"). An account deletion
+`firebase/functions/scripts/sweepOrphans.js` (#512, `docs/Operations.md` "Deleting data left
+by earlier cancellations"). An account deletion
 whose anonymising batch updates a message the trigger has just deleted queries again
 (`NOT_FOUND`, #429, above).
 

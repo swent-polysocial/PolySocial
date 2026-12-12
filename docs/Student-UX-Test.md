@@ -1,4 +1,4 @@
-<!-- Contributors: Mehdi (@mehdifddl), human author, reported feedback from five external students; OpenAI Codex drafted the protocol and documented his aggregate report for #240. -->
+<!-- Contributors: Mehdi (@mehdifddl), human author, reported feedback from five external students; OpenAI Codex drafted the protocol and documented his aggregate report for #240; Claude. -->
 
 # Student UX test · #240
 
@@ -10,15 +10,17 @@ multi-day trial were not confirmed.
 
 ## Preparation
 
-1. Download `polysocial-apk` from a successful `main` run, following the README's
-   **Downloading the CI APK** instructions. Record the commit and artifact link below.
-   Follow the current README's signing and installation guidance when switching builds.
+1. Download `polysocial-apk` from a successful `main` run, following the
+   **Downloading the CI APK** instructions in `docs/Operations.md`. Record the commit and
+   artifact link below. Follow its current signing and installation guidance when switching
+   builds.
 2. Check installation, launch, Google/email sign-in and map rendering on the phone before
    distributing that build. Provide another sign-in method if that APK's signing certificate
    is not registered for Google sign-in. Never ask for a password or verification link.
 3. Use clearly fictional demo events and groups. A team member may refresh demo data using
-   the README; an agent must not seed production. Do not ask participants to send messages,
-   create events or exercise features that the selected build does not support.
+   `docs/Operations.md` ("Seeding demo data"); an agent must not seed production. Do not ask
+   participants to send messages, create events or exercise features that the selected build
+   does not support.
 4. Explain participation is voluntary, they can stop or skip any task, and no recording is
    made. Tell them this prototype stores their account and interactions as described in
    **Privacy & data**. Do not promise deletion of group data before its cleanup is deployed.
