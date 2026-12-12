@@ -7,6 +7,7 @@
 // failures in the group chat, #440).
 // Contributors: Claude (Opus 5.5, Anthropic) (the chat marked read while it shows, #458).
 // Contributors: OpenAI Codex (group outbox handoff and online fallback tests, #641).
+// Contributors: Claude (Opus 5.5, Anthropic) (pending and Not sent messages on screen, #642).
 package com.polysocial.ui.chat
 
 import android.content.Context
@@ -60,6 +61,7 @@ import com.polysocial.utils.MainDispatcherRule
 import com.polysocial.utils.MutableTestClock
 import com.polysocial.utils.settleCompose
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import java.time.Clock
@@ -69,7 +71,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -789,27 +790,90 @@ class GroupChatScreenTest {
     val viewModel = show(chatOutbox = outbox)
     network.online = false
     enter("Meet at six")
-    viewModel.send(queueInExistingChat = true)
-    settle()
+    tap(ChatTags.SEND)
 
-    val pending = runBlocking { viewModel.queuedMessages.first().messages.single() }
-    assertEquals("Meet at six", pending.text)
-    assertEquals("", viewModel.state.value.draft.text)
+    // Offline, the composer queues it: it shows, waiting, and nothing reached the server.
+    val pending = snapshot.value.messages.single()
+    assertEquals(ChatDraft(), viewModel.state.value.draft)
+    compose.onNodeWithText("Meet at six").assertIsDisplayed()
+    compose
+        .onNodeWithTag(ChatTags.state(pending.id))
+        .assertTextEquals(context.getString(R.string.chat_waiting_for_connection))
     assertTrue(messages.messagesOf(EVENT, group.id).isEmpty())
 
+    // Refused once back online: kept with its text, and Try again leaves it Not sent if it fails.
+    network.online = true
     snapshot.value = ChatOutboxSnapshot(listOf(pending.copy(status = OutboxStatus.NotSent)))
-    coEvery { outbox.retry(destination, pending.id) } returns QueueMessageResult.NetworkError
+    coEvery { outbox.retry(destination, pending.id) } returns QueueMessageResult.UnexpectedError
     coEvery { outbox.delete(destination, pending.id) } coAnswers
         {
           snapshot.value = ChatOutboxSnapshot()
           true
         }
-    runBlocking {
-      assertEquals(QueueMessageResult.NetworkError, viewModel.retryQueuedMessage(pending.id))
-      assertEquals(OutboxStatus.NotSent, viewModel.queuedMessages.first().messages.single().status)
-      assertTrue(viewModel.deleteQueuedMessage(pending.id))
-      assertTrue(viewModel.queuedMessages.first().messages.isEmpty())
-    }
+    settle()
+    text(R.string.chat_not_sent).assertIsDisplayed()
+    tap(ChatTags.retryNotSent(pending.id))
+    coVerify(exactly = 1) { outbox.retry(destination, pending.id) }
+    text(R.string.chat_not_sent).assertIsDisplayed()
+
+    tap(ChatTags.deleteNotSent(pending.id))
+    coVerify(exactly = 1) { outbox.delete(destination, pending.id) }
+    compose.onNodeWithText("Meet at six").assertDoesNotExist()
+    text(R.string.chat_empty).assertIsDisplayed()
+  }
+
+  @Test
+  fun aRetriedMessageWaitsAgainUntilTheServerHasIt() {
+    val destination = ChatDestination.Group(EVENT, group.id)
+    val notSent = OutboxMessage(destination, "queued", ME, "On my way", NOW, OutboxStatus.NotSent)
+    val snapshot = MutableStateFlow(ChatOutboxSnapshot(listOf(notSent)))
+    val outbox = mockk<ChatOutbox>()
+    every { outbox.observe(destination) } returns snapshot
+    coEvery { outbox.retry(destination, notSent.id) } coAnswers
+        {
+          snapshot.value = ChatOutboxSnapshot(listOf(notSent.copy(status = OutboxStatus.Pending)))
+          QueueMessageResult.Queued
+        }
+    show(chatOutbox = outbox)
+
+    tap(ChatTags.retryNotSent(notSent.id))
+    compose
+        .onNodeWithTag(ChatTags.state(notSent.id))
+        .assertTextEquals(context.getString(R.string.chat_sending))
+
+    // Firestore's listener shows it, then the server confirms it: a normal message, shown once.
+    messages.seedMessage(EVENT, group.id, notSent.id, ME, "On my way", NOW, hasPendingWrites = true)
+    settle()
+    compose.onAllNodesWithText("On my way").assertCountEquals(1)
+    compose
+        .onNodeWithTag(ChatTags.state(notSent.id))
+        .assertTextEquals(context.getString(R.string.chat_sending))
+    snapshot.value = ChatOutboxSnapshot()
+    messages.seedMessage(EVENT, group.id, notSent.id, ME, "On my way", NOW)
+    settle()
+    compose.onAllNodesWithText("On my way").assertCountEquals(1)
+    compose.onNodeWithTag(ChatTags.state(notSent.id)).assertDoesNotExist()
+  }
+
+  @Test
+  fun aPendingMessageWaitsForTheConnectionAndCantBeUnsentYet() {
+    messages.seedMessage(EVENT, group.id, MINE, ME, "Running late", NOW, hasPendingWrites = true)
+    network.online = false
+    show()
+
+    text(R.string.chat_offline).assertIsDisplayed()
+    compose
+        .onNodeWithTag(ChatTags.state(MINE))
+        .assertTextEquals(context.getString(R.string.chat_waiting_for_connection))
+    compose.onNodeWithTag(ChatUnsendTags.bubble(MINE)).performTouchInput { longClick() }
+    settle()
+    compose.onNodeWithTag(ChatUnsendTags.MENU).assertDoesNotExist()
+
+    network.online = true
+    settle()
+    compose
+        .onNodeWithTag(ChatTags.state(MINE))
+        .assertTextEquals(context.getString(R.string.chat_sending))
   }
 
   @Test
@@ -821,7 +885,7 @@ class GroupChatScreenTest {
     val viewModel = show(chatOutbox = outbox)
 
     enter("Meet at six")
-    viewModel.send(queueInExistingChat = true)
+    viewModel.send()
     settle()
 
     assertEquals("Meet at six", messages.messagesOf(EVENT, group.id).single().text)

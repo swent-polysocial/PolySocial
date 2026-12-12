@@ -1,4 +1,6 @@
 // Contributors: OpenAI Codex (chat outbox contract for the pending-message UI, #641).
+// Contributors: Claude (Opus 5.5, Anthropic) (messages queued offline in the state, Try again and
+// Delete, #642).
 // Contributors: Claude (Opus 5.5, Anthropic) (the one-to-one chat's state, from #430's frames,
 // #431; the shared history read, the name read again on Retry and its first name, from #520's
 // review; unsending the student's own messages, #436; closing Unsend once read-only, #589).
@@ -15,7 +17,7 @@ import com.polysocial.model.chat.MarkChatReadResult
 import com.polysocial.model.chat.Message
 import com.polysocial.model.chat.MyOneToOneChatsResult
 import com.polysocial.model.chat.OneToOneChatRepository
-import com.polysocial.model.chat.QueueMessageResult
+import com.polysocial.model.chat.OutboxMessage
 import com.polysocial.model.chat.SendMessageResult
 import com.polysocial.model.chat.isUnsent
 import com.polysocial.model.friend.FriendRepository
@@ -43,6 +45,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 /** Who the student chats with, as the header shows them. */
 internal sealed interface ChatFriend {
@@ -86,6 +89,7 @@ internal data class OneToOneChatState(
     val draft: ChatDraft = ChatDraft(),
     val offline: Boolean = false,
     val unsend: ChatUnsend? = null,
+    val queued: List<OutboxMessage> = emptyList(),
 ) {
   val readOnly: Boolean
     get() = access.readOnly
@@ -109,6 +113,11 @@ internal data class OneToOneChatState(
  * yet, after confirming ([ChatUnsends], #436); a failure keeps it, with Try again. The placeholder
  * then comes from the message listener, for both students. Once the chat turns read-only, the
  * confirmation or the failure notice closes (#589).
+ *
+ * Once the chat exists, a message is queued in the device outbox ([ChatOutbox], #641), online or
+ * offline; the first message still needs a connection, as only it creates the chat. The state lists
+ * the outbox messages the history doesn't show yet ([OneToOneChatState.queued], #642); a Not sent
+ * one can be tried again or deleted.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -128,11 +137,15 @@ constructor(
   private val outboxDestination = ChatDestination.Direct(pairId)
   internal val queuedMessages = chatOutbox.observe(outboxDestination)
 
-  internal suspend fun retryQueuedMessage(id: String): QueueMessageResult =
-      chatOutbox.retry(outboxDestination, id)
+  /** Tries the Not sent message [id] again; it stays Not sent while it still can't be sent. */
+  internal fun retryQueued(id: String) {
+    viewModelScope.launch { chatOutbox.retry(outboxDestination, id) }
+  }
 
-  internal suspend fun deleteQueuedMessage(id: String): Boolean =
-      chatOutbox.delete(outboxDestination, id)
+  /** Removes the Not sent message [id] from this device. */
+  internal fun deleteQueued(id: String) {
+    viewModelScope.launch { chatOutbox.delete(outboxDestination, id) }
+  }
 
   internal val myUid = auth.currentUser()?.uid
   internal val zone = clock.zone
@@ -216,11 +229,13 @@ constructor(
   internal val state =
       combine(
               combine(name, access, ::Pair),
-              history,
+              combine(history, queuedMessages) { history, queued ->
+                history to queued.notInHistory(history)
+              },
               drafts.draft,
               network.observeOnline(),
               unsends.unsend,
-          ) { (name, access), history, draft, online, unsend ->
+          ) { (name, access), (history, queued), draft, online, unsend ->
             OneToOneChatState(
                 friend = if (access == ChatAccess.ACCOUNT_DELETED) ChatFriend.Deleted else name,
                 history = history,
@@ -228,6 +243,7 @@ constructor(
                 draft = draft,
                 offline = !online,
                 unsend = unsend,
+                queued = queued,
             )
           }
           .stateIn(
@@ -242,13 +258,15 @@ constructor(
 
   internal fun edit(text: String) = drafts.edit(text)
 
-  /** The pending-message UI opts into queueing when it can display retained drafts (#642). */
-  internal fun send(queueInExistingChat: Boolean = false) {
+  /**
+   * Sends the draft through the outbox, or with the online send when the chat doesn't exist yet or
+   * the outbox can't be read.
+   */
+  internal fun send() {
     if (!state.value.canWrite || auth.currentUser()?.uid != myUid) return
     drafts.send deliver@{ text, id ->
       if (auth.currentUser()?.uid != myUid) return@deliver SendMessageResult.UnexpectedError
-      val queued = if (queueInExistingChat) chatOutbox.send(outboxDestination, id, text) else null
-      queued?.asDraftResult()
+      chatOutbox.send(outboxDestination, id, text).asDraftResult()
           ?: if (auth.currentUser()?.uid == myUid) chats.sendMessage(pairId, text, id)
           else SendMessageResult.UnexpectedError
     }

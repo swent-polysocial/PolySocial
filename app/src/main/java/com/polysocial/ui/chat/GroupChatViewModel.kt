@@ -1,4 +1,6 @@
 // Contributors: OpenAI Codex (chat outbox contract for the pending-message UI, #641).
+// Contributors: Claude (Opus 5.5, Anthropic) (messages queued offline in the state, Try again and
+// Delete, #642).
 // Contributors: OpenAI Codex (live chat, membership gating, stable sender names, connectivity
 // and retry state, #238).
 // Contributors: Claude (Opus 5.5, Anthropic) (the draft and today's date moved to ChatDraft.kt, to
@@ -16,7 +18,7 @@ import com.polysocial.model.chat.ChatOutbox
 import com.polysocial.model.chat.MarkChatReadResult
 import com.polysocial.model.chat.Message
 import com.polysocial.model.chat.MessageRepository
-import com.polysocial.model.chat.QueueMessageResult
+import com.polysocial.model.chat.OutboxMessage
 import com.polysocial.model.chat.SendMessageResult
 import com.polysocial.model.chat.isUnsent
 import com.polysocial.model.event.EventRepository
@@ -47,6 +49,7 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.launch
 
 internal data class ChatState(
     val event: EventDetails? = null,
@@ -54,11 +57,16 @@ internal data class ChatState(
     val draft: ChatDraft = ChatDraft(),
     val offline: Boolean = false,
     val unsend: ChatUnsend? = null,
+    val queued: List<OutboxMessage> = emptyList(),
 )
 
 /**
  * Holds the route's draft and observes messages while the student belongs to the selected group. An
  * unchanged failed draft keeps its document ID across manual retries.
+ *
+ * A message is queued in the device outbox ([ChatOutbox], #641), online or offline, so it is sent
+ * once the student is back online. The state lists the outbox messages the history doesn't show yet
+ * ([ChatState.queued], #642); a Not sent one can be tried again or deleted.
  *
  * While a member, the student can unsend one of their own stored messages that isn't unsent yet,
  * after confirming ([ChatUnsends], #440); a failure keeps it, with Try again. The placeholder then
@@ -84,11 +92,15 @@ constructor(
   private val outboxDestination = ChatDestination.Group(eventId, groupId)
   internal val queuedMessages = chatOutbox.observe(outboxDestination)
 
-  internal suspend fun retryQueuedMessage(id: String): QueueMessageResult =
-      chatOutbox.retry(outboxDestination, id)
+  /** Tries the Not sent message [id] again; it stays Not sent while it still can't be sent. */
+  internal fun retryQueued(id: String) {
+    viewModelScope.launch { chatOutbox.retry(outboxDestination, id) }
+  }
 
-  internal suspend fun deleteQueuedMessage(id: String): Boolean =
-      chatOutbox.delete(outboxDestination, id)
+  /** Removes the Not sent message [id] from this device. */
+  internal fun deleteQueued(id: String) {
+    viewModelScope.launch { chatOutbox.delete(outboxDestination, id) }
+  }
 
   internal val myUid = auth.currentUser()?.uid
   internal val zone = clock.zone
@@ -111,12 +123,14 @@ constructor(
   internal val state =
       combine(
               events.observeGroupEvent(eventId, zone),
-              history,
+              combine(history, queuedMessages) { history, queued ->
+                history to queued.notInHistory(history)
+              },
               drafts.draft,
               network.observeOnline(),
               unsends.unsend,
-          ) { event, history, draft, online, unsend ->
-            ChatState(event, history, draft, offline = !online, unsend = unsend)
+          ) { event, (history, queued), draft, online, unsend ->
+            ChatState(event, history, draft, offline = !online, unsend = unsend, queued = queued)
           }
           .stateIn(
               viewModelScope,
@@ -130,13 +144,15 @@ constructor(
 
   internal fun edit(text: String) = drafts.edit(text)
 
-  /** The pending-message UI opts into queueing when it can display retained drafts (#642). */
-  internal fun send(queueInExistingChat: Boolean = false) {
+  /**
+   * Sends the draft through the outbox, or with the online send if the outbox can't be read. The
+   * group chat exists once the student is a member, so it can always be queued.
+   */
+  internal fun send() {
     if (state.value.history !is ChatHistory.Ready || auth.currentUser()?.uid != myUid) return
     drafts.send deliver@{ text, id ->
       if (auth.currentUser()?.uid != myUid) return@deliver SendMessageResult.UnexpectedError
-      val queued = if (queueInExistingChat) chatOutbox.send(outboxDestination, id, text) else null
-      queued?.asDraftResult()
+      chatOutbox.send(outboxDestination, id, text).asDraftResult()
           ?: if (auth.currentUser()?.uid == myUid) messages.sendMessage(eventId, groupId, text, id)
           else SendMessageResult.UnexpectedError
     }
