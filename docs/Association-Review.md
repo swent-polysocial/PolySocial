@@ -117,6 +117,6 @@ set to `false`. Client updates to the flag are denied.
 
 The board owner applies this wording to the product draft after merge.
 
-[console]: ../README.md#verifying-an-association
+[console]: Operations.md#verifying-an-association
 [unverified-cleanup]: https://github.com/swent-polysocial/PolySocial/issues/226
 [association-deletion]: ../CONTEXT.md#open-questions-dont-guess-ask
