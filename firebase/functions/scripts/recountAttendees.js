@@ -5,9 +5,9 @@
 // Gives every event its `attendeeCount`: the number of its registrations. Run once by a person,
 // right after #373's Security Rules are deployed, so that events registered for before the counter
 // existed start with the right value, and again if a counter ever drifts. Usage and the one-time
-// sign-in are in the README ("Recounting attendees"). It never runs in CI or from an agent, takes
-// no key file (on a real project it uses the person's own Google Cloud sign-in), and logs only
-// counts, never an event or a student.
+// sign-in are in docs/Operations.md ("Recounting attendees"). It never runs in CI or from an
+// agent, takes no key file (on a real project it uses the person's own Google Cloud sign-in), and
+// logs only counts, never an event or a student.
 const { parseProjectArgs } = require("./projectArgs");
 
 /**

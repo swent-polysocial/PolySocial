@@ -8,7 +8,7 @@
 // SDK's real listUsers, deleteUsers and batches. It calls the handler directly: the Functions
 // emulator only runs a scheduled function through the Pub/Sub emulator, which isn't started. One
 // test calls the function index.js exports instead, in this process, the way Cloud Scheduler calls
-// it over HTTP. Run from the repository root (see the README):
+// it over HTTP. Run from the repository root (see docs/Operations.md):
 // firebase emulators:exec --project demo-polysocial --only firestore,auth,functions,storage "node --test --test-concurrency=1 firebase/functions/*.emulator.test.js"
 const { after, before, beforeEach, test } = require("node:test");
 const assert = require("node:assert/strict");
@@ -131,7 +131,7 @@ async function callAsCloudScheduler() {
   if (process.env.GCLOUD_PROJECT !== PROJECT_ID) {
     throw new Error(
       `GCLOUD_PROJECT is not ${PROJECT_ID}: run this test inside ` +
-        "`firebase emulators:exec --project demo-polysocial ...`, as the README says.",
+        "`firebase emulators:exec --project demo-polysocial ...`, as docs/Operations.md says.",
     );
   }
   const { deleteUnverifiedAccounts } = require("./index");

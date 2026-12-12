@@ -9,8 +9,9 @@ const { MAX_BATCH_WRITES } = require("./registrations");
 /**
  * How long an email and password sign-up may stay unverified before the daily cleanup deletes it,
  * in days.
- * The one place to change the period. The README's Cloud Functions section and the app's privacy
- * notice (`privacy_notice_deletion_body` in strings.xml) state it too: change them together.
+ * The one place to change the period. The Cloud Functions section of docs/Operations.md and the
+ * app's privacy notice (`privacy_notice_deletion_body` in strings.xml) state it too: change them
+ * together.
  */
 const UNVERIFIED_ACCOUNT_RETENTION_DAYS = 7;
 

@@ -3,7 +3,7 @@
 
 // Deletes album photos and events in the Firestore emulator and waits for the deletePhotoFiles and
 // deleteEventPhotos triggers (#425), running in the Functions emulator, to delete the photos and
-// their files in the Storage emulator. Run from the repository root (see the README):
+// their files in the Storage emulator. Run from the repository root (see docs/Operations.md):
 // firebase emulators:exec --project demo-polysocial --only firestore,auth,functions,storage "node --test --test-concurrency=1 firebase/functions/*.emulator.test.js"
 const { beforeEach, test } = require("node:test");
 const assert = require("node:assert/strict");

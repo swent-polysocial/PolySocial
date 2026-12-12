@@ -4,7 +4,7 @@
 "use strict";
 
 // Runs the recount against the Firestore emulator, with the Admin SDK as the script does. Run from
-// the repository root (see the README, "Recounting attendees"):
+// the repository root (see docs/Operations.md, "Recounting attendees"):
 // firebase emulators:exec --project demo-polysocial --only firestore "node firebase/functions/scripts/recountAttendees.emulator.test.js"
 const { test } = require("node:test");
 const assert = require("node:assert/strict");

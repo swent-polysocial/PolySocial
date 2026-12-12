@@ -3,7 +3,7 @@
 "use strict";
 
 // Runs the backfill against the Firestore emulator, with the Admin SDK as the script does. Run
-// from the repository root (see the README, "Backfilling allowedSections"):
+// from the repository root (see docs/Operations.md, "Backfilling allowedSections"):
 // firebase emulators:exec --project demo-polysocial --only firestore "node firebase/functions/scripts/backfillAllowedSections.emulator.test.js"
 // A "demo-" project never reaches a real Firebase project.
 const { after, before, beforeEach, test } = require("node:test");

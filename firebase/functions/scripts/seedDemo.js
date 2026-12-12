@@ -6,12 +6,12 @@
 "use strict";
 
 // Writes (or, with --remove, deletes) the fictional demo data from demoData.js, with its Storage
-// files from demoAssets. Usage and the one-time sign-in are in the README ("Seeding demo data").
-// It touches only the demo- documents and files, everything under the demo events (including what
-// real students added to them), and the documents that link a demo student to someone
-// (friendships, one-to-one chats, friend-list rows and those chats' read markers), never anything
-// else, and takes no key file: on a real project it uses the person's own Google Cloud sign-in
-// (gcloud auth application-default login).
+// files from demoAssets. Usage and the one-time sign-in are in docs/Operations.md
+// ("Seeding demo data"). It touches only the demo- documents and files, everything under the demo
+// events (including what real students added to them), and the documents that link a demo student
+// to someone (friendships, one-to-one chats, friend-list rows and those chats' read markers), never
+// anything else, and takes no key file: on a real project it uses the person's own Google Cloud
+// sign-in (gcloud auth application-default login).
 const { randomBytes } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");

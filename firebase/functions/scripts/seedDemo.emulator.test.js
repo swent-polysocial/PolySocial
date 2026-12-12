@@ -7,7 +7,7 @@
 "use strict";
 
 // Seeds and removes the demo data in the Firestore and Storage emulators, with the Admin SDK as
-// the script does. Run from the repository root (see the README):
+// the script does. Run from the repository root (see docs/Operations.md):
 // firebase emulators:exec --project demo-polysocial --only firestore,storage "node firebase/functions/scripts/seedDemo.emulator.test.js"
 const { after, before, beforeEach, test } = require("node:test");
 const assert = require("node:assert/strict");
