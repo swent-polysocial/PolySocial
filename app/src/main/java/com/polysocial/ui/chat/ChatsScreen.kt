@@ -6,6 +6,7 @@
 // #586's Figma section 28, #458).
 // Contributors: Gemini 4 Neon (high) (shared chat row, note and empty composables with Search
 // chats, #646), under Lucas Pinto Ricardo's supervision and approval.
+// Contributors: Claude (Opus 5.5, Anthropic) (the sync note below the offline banner, #643).
 package com.polysocial.ui.chat
 
 import androidx.compose.foundation.background
@@ -120,9 +121,11 @@ fun ChatsRoute(
     modifier: Modifier = Modifier,
     onOpenOneToOneChat: (pairId: String) -> Unit = {},
     viewModel: ChatsViewModel = hiltViewModel(),
+    syncViewModel: ChatSyncViewModel = hiltViewModel(),
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
   val deleteForMe by viewModel.deleteForMeState.collectAsStateWithLifecycle()
+  val waitingToSync by syncViewModel.waitingToSync.collectAsStateWithLifecycle()
   Box(modifier.fillMaxSize()) {
     ChatsScreen(
         state,
@@ -131,6 +134,7 @@ fun ChatsRoute(
         onOpenOneToOneChat = onOpenOneToOneChat,
         onDeleteForMe = viewModel::askDeleteForMe,
         onDeleteGroupChatForMe = viewModel::askDeleteGroupChatForMe,
+        waitingToSync = waitingToSync,
     )
     // Figma "Delete for me · failed": 20 dp from the sides, 16 dp above the navigation bar.
     DeleteForMe(
@@ -154,6 +158,9 @@ fun ChatsRoute(
  * action"). With [onDeleteGroupChatForMe], a long press on a group row opens the same menu, which
  * calls it with the row's event and group IDs (#442; Figma draws only the group's confirmation, so
  * the menu sits as on a one-to-one row). A row without its callback has no menu.
+ *
+ * With [waitingToSync], the chats have the sync note below the offline banner, or above them when
+ * online (#643).
  */
 @Composable
 fun ChatsScreen(
@@ -164,6 +171,7 @@ fun ChatsScreen(
     onOpenOneToOneChat: (pairId: String) -> Unit = {},
     onDeleteForMe: ((pairId: String) -> Unit)? = null,
     onDeleteGroupChatForMe: ((eventId: String, groupId: String) -> Unit)? = null,
+    waitingToSync: Boolean = false,
 ) {
   when (state) {
     ChatsUiState.Loading -> LoadingState(stringResource(R.string.loading_chats), modifier)
@@ -187,11 +195,17 @@ fun ChatsScreen(
             OfflineBanner(
                 stringResource(R.string.chats_offline),
                 ChatsTags.OFFLINE_BANNER,
-                Modifier.padding(start = 20.dp, end = 20.dp, bottom = 14.dp),
+                // Figma section 31: the sync note sits 6 dp below the banner.
+                Modifier.padding(
+                    start = 20.dp,
+                    end = 20.dp,
+                    bottom = if (waitingToSync) 6.dp else 14.dp,
+                ),
                 textStyle = secondaryTextStyle(),
                 verticalAlignment = Alignment.Top,
             )
           }
+          if (waitingToSync) SyncNote(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 14.dp))
           if (state.partlyFailed) PartlyFailedNote(onRetry)
           if (state.rows.isEmpty()) {
             EmptyChats(Modifier.weight(1f))

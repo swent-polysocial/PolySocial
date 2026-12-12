@@ -4,6 +4,7 @@
 // from #520's review; Unsend's menu, confirmation, placeholder and failures, #436).
 // Contributors: OpenAI Codex (explicit outbox test dependency, #641).
 // Contributors: Claude (Opus 5.5, Anthropic) (queued and Not sent messages, #642).
+// Contributors: Claude (Opus 5.5, Anthropic) (the sync note, #643).
 package com.polysocial.ui.chat
 
 import android.content.Context
@@ -204,12 +205,12 @@ class OneToOneChatScreenTest {
   // ---- Unsend (#436) ----
 
   /** A friends' chat with the friend's message [THEIRS] and the student's [MINE], shown. */
-  private fun showMessages() {
+  private fun showMessages(syncOutbox: ChatOutbox = emptyChatOutbox()) {
     friends.seedAcceptedFriendship(FRIEND, ME)
     chats.seedChat(PAIR)
     chats.seedMessage(PAIR, THEIRS, FRIEND, "Meet at 20:00?", NOW)
     chats.seedMessage(PAIR, MINE, ME, "Perfect, see you there!", NOW.plusSeconds(60))
-    show()
+    show(syncOutbox = syncOutbox)
   }
 
   private fun longPress(id: String) {
@@ -448,7 +449,24 @@ class OneToOneChatScreenTest {
     compose.onNodeWithTag(ChatTags.state(notSent.id)).assertDoesNotExist()
   }
 
-  private fun show(onBack: () -> Unit = {}, outbox: ChatOutbox = emptyChatOutbox()) {
+  @Test
+  fun online_aPendingMessageShowsTheSyncNote_withoutTheOfflineBanner() {
+    val queued = OutboxMessage(ChatDestination.Direct(PAIR), "queued", ME, "On my way", NOW)
+    val syncOutbox =
+        mockk<ChatOutbox> {
+          every { observe(null) } returns MutableStateFlow(ChatOutboxSnapshot(listOf(queued)))
+        }
+    showMessages(syncOutbox)
+
+    compose.onNodeWithTag(ChatTags.SYNC_NOTE).assertIsDisplayed()
+    compose.onNodeWithTag(ChatTags.OFFLINE).assertDoesNotExist()
+  }
+
+  private fun show(
+      onBack: () -> Unit = {},
+      outbox: ChatOutbox = emptyChatOutbox(),
+      syncOutbox: ChatOutbox = emptyChatOutbox(),
+  ) {
     val viewModel =
         OneToOneChatViewModel(
             SavedStateHandle(mapOf(OneToOneChatViewModel.PAIR_ID_ARG to PAIR)),
@@ -460,8 +478,15 @@ class OneToOneChatScreenTest {
             Clock.fixed(NOW, ZoneId.of("Europe/Zurich")),
             outbox,
         )
+    val syncViewModel = ChatSyncViewModel(syncOutbox)
     compose.setContent {
-      PolySocialTheme { OneToOneChatRoute(onBack = onBack, viewModel = viewModel) }
+      PolySocialTheme {
+        OneToOneChatRoute(
+            onBack = onBack,
+            viewModel = viewModel,
+            syncViewModel = syncViewModel,
+        )
+      }
     }
     settle()
   }

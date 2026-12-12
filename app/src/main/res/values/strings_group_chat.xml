@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the offline banner and a queued message's
      states, from #640's Figma section 31, #642). -->
+<!-- Contributors: Claude (Opus 5.5, Anthropic) (the sync note, from #640's Figma section 31,
+     #643). -->
 <!-- Contributors: OpenAI Codex (deleted message author label, #241). -->
 <!-- Contributors: OpenAI Codex (group chat copy from the approved #236 design, #238). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (Unsend's shared copy, from #430's Figma section
@@ -30,6 +32,7 @@
     <string name="chat_not_sent_try_again">Try again</string>
     <string name="chat_not_sent_delete">Delete</string>
     <string name="chat_state_separator" translatable="false">·</string>
+    <string name="chat_sync_note">Changes waiting to sync</string>
     <string name="chat_deleted_author">Deleted account</string>
     <string name="chat_unsent">This message was deleted</string>
     <string name="chat_unsend">Unsend</string>

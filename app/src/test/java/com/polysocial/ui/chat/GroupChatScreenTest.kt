@@ -8,6 +8,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the chat marked read while it shows, #458).
 // Contributors: OpenAI Codex (group outbox handoff and online fallback tests, #641).
 // Contributors: Claude (Opus 5.5, Anthropic) (pending and Not sent messages on screen, #642).
+// Contributors: Claude (Opus 5.5, Anthropic) (the sync note, #643).
 package com.polysocial.ui.chat
 
 import android.content.Context
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
@@ -877,6 +879,26 @@ class GroupChatScreenTest {
   }
 
   @Test
+  fun offline_thePendingMessagesNoteShowsBelowTheBanner_untilTheyAreSent() {
+    val destination = ChatDestination.Group(EVENT, group.id)
+    val pending =
+        MutableStateFlow(
+            ChatOutboxSnapshot(listOf(OutboxMessage(destination, "queued", ME, "Meet at six", NOW)))
+        )
+    val syncOutbox = mockk<ChatOutbox> { every { observe(null) } returns pending }
+    network.online = false
+    show(syncOutbox = syncOutbox)
+
+    val banner = compose.onNodeWithTag(ChatTags.OFFLINE).getBoundsInRoot()
+    val note = compose.onNodeWithTag(ChatTags.SYNC_NOTE).assertIsDisplayed().getBoundsInRoot()
+    assertTrue(note.top >= banner.bottom)
+
+    pending.value = ChatOutboxSnapshot()
+    settle()
+    compose.onNodeWithTag(ChatTags.SYNC_NOTE).assertDoesNotExist()
+  }
+
+  @Test
   fun anUnreadableOutboxUsesTheExistingOnlineSend() {
     val destination = ChatDestination.Group(EVENT, group.id)
     val outbox = emptyChatOutbox()
@@ -898,6 +920,7 @@ class GroupChatScreenTest {
       clock: Clock = Clock.fixed(NOW, ZoneId.of("Europe/Zurich")),
       profileRepository: PublicProfileRepository = profiles,
       chatOutbox: ChatOutbox = emptyChatOutbox(),
+      syncOutbox: ChatOutbox = emptyChatOutbox(),
   ): GroupChatViewModel {
     val viewModel =
         GroupChatViewModel(
@@ -916,7 +939,16 @@ class GroupChatScreenTest {
             clock,
             chatOutbox,
         )
-    compose.setContent { PolySocialTheme { GroupChatRoute(onBack = {}, viewModel = viewModel) } }
+    val syncViewModel = ChatSyncViewModel(syncOutbox)
+    compose.setContent {
+      PolySocialTheme {
+        GroupChatRoute(
+            onBack = {},
+            viewModel = viewModel,
+            syncViewModel = syncViewModel,
+        )
+      }
+    }
     settle()
     return viewModel
   }

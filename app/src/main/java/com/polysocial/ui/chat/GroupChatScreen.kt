@@ -5,6 +5,7 @@
 // ChatComponents.kt, to share them with the one-to-one chat, #431; Unsend's menu, confirmation and
 // failure notice, #440).
 // Contributors: Claude (Opus 5.5, Anthropic) (pending and Not sent messages, #642).
+// Contributors: Claude (Opus 5.5, Anthropic) (the sync note, #643).
 package com.polysocial.ui.chat
 
 import androidx.compose.foundation.background
@@ -49,8 +50,13 @@ internal object GroupChatTags {
 }
 
 @Composable
-internal fun GroupChatRoute(onBack: () -> Unit, viewModel: GroupChatViewModel = hiltViewModel()) {
+internal fun GroupChatRoute(
+    onBack: () -> Unit,
+    viewModel: GroupChatViewModel = hiltViewModel(),
+    syncViewModel: ChatSyncViewModel = hiltViewModel(),
+) {
   val state by viewModel.state.collectAsStateWithLifecycle()
+  val waitingToSync by syncViewModel.waitingToSync.collectAsStateWithLifecycle()
   val today by viewModel.today.collectAsStateWithLifecycle()
   val ready = state.history as? ChatHistory.Ready
   Column(Modifier.fillMaxSize().background(Surface).imePadding().testTag(GroupChatTags.SCREEN)) {
@@ -79,6 +85,7 @@ internal fun GroupChatRoute(onBack: () -> Unit, viewModel: GroupChatViewModel = 
                 queued = state.queued,
                 onRetryQueued = viewModel::retryQueued,
                 onDeleteQueued = viewModel::deleteQueued,
+                waitingToSync = waitingToSync,
             )
       }
       val unsend = state.unsend
