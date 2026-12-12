@@ -9,6 +9,7 @@ import kotlinx.coroutines.CompletableDeferred
  * and checks in the order the real repository must: the photo's size, then the signed-in student,
  * then [setFailure], [removeFailure] or [readFailure] (like an offline device or a refused write).
  * Set [readGate] to keep [readPhoto] suspended until the test completes it, like a slow download.
+ * [readFailures] and [readGates] do the same for one student, for a screen that lists several.
  *
  * It doesn't change any profile: a screen test that shows a new photo time also sets
  * [UserProfile.photoUpdatedAt] in its [FakeUserProfileRepository], or
@@ -32,6 +33,12 @@ class FakeProfilePhotoRepository(var currentUid: String? = "test-student") :
 
   /** When set, [readPhoto] waits for it before answering. */
   var readGate: CompletableDeferred<Unit>? = null
+
+  /** Like [readFailure], for the student whose UID is the key only; it wins over [readFailure]. */
+  val readFailures: MutableMap<String, ProfilePhotoResult> = mutableMapOf()
+
+  /** Like [readGate], for the student whose UID is the key only. */
+  val readGates: MutableMap<String, CompletableDeferred<Unit>> = mutableMapOf()
 
   /** The photos passed to [setPhoto], in call order. */
   val setPhotos = mutableListOf<ByteArray>()
@@ -65,8 +72,9 @@ class FakeProfilePhotoRepository(var currentUid: String? = "test-student") :
   override suspend fun readPhoto(uid: String, updatedAt: Instant): ProfilePhotoResult {
     reads += uid to updatedAt
     readGate?.await()
+    readGates[uid]?.await()
     if (currentUid == null) return ProfilePhotoResult.UnexpectedError
-    readFailure?.let {
+    (readFailures[uid] ?: readFailure)?.let {
       return it
     }
     return photos[uid]?.let { ProfilePhotoResult.Photo(it) } ?: ProfilePhotoResult.NoPhoto
