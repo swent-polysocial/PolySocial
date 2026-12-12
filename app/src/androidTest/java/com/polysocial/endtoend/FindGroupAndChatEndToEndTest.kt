@@ -15,6 +15,7 @@
 // ViewModel, #468); Konstantinos Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (bound the album's fake, #426); Konstantinos
 // Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (the outbox bound over the chat fakes, #642).
 package com.polysocial.endtoend
 
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -50,12 +51,14 @@ import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.auth.FakeAuthSessionSource
 import com.polysocial.model.auth.VerificationClock
 import com.polysocial.model.auth.VerificationStore
+import com.polysocial.model.chat.ChatOutbox
 import com.polysocial.model.chat.FakeMessageRepository
 import com.polysocial.model.chat.FakeOneToOneChatRepository
 import com.polysocial.model.chat.MessageModule
 import com.polysocial.model.chat.MessageRepository
 import com.polysocial.model.chat.OneToOneChatModule
 import com.polysocial.model.chat.OneToOneChatRepository
+import com.polysocial.model.chat.fakeChatOutbox
 import com.polysocial.model.checkin.CheckInModule
 import com.polysocial.model.checkin.CheckInRepository
 import com.polysocial.model.checkin.FakeCheckInRepository
@@ -204,7 +207,8 @@ class FindGroupAndChatEndToEndTest {
       }
 
   @BindValue @JvmField val messages: MessageRepository = fakeMessages
-  @BindValue @JvmField val oneToOneChats: OneToOneChatRepository = FakeOneToOneChatRepository()
+  private val fakeOneToOneChats = FakeOneToOneChatRepository()
+  @BindValue @JvmField val oneToOneChats: OneToOneChatRepository = fakeOneToOneChats
   @BindValue
   @JvmField
   val auth: AuthRepository =
@@ -241,6 +245,11 @@ class FindGroupAndChatEndToEndTest {
   @BindValue @JvmField val sessionOwner: SessionOwnerStore = FakeSessionOwnerStore()
   @BindValue @JvmField val verificationStore: VerificationStore = MemoryVerificationStore()
   @BindValue @JvmField val network: NetworkMonitor = FakeNetworkMonitor()
+  // Every send goes through the outbox (#642): it writes into the fakes above.
+  @BindValue
+  @JvmField
+  val chatOutbox: ChatOutbox =
+      fakeChatOutbox(fakeMessages, fakeOneToOneChats, auth, sessionSource, network, clock)
   // Julia is the student's friend: her group says so, and comes first anyway (24 points; the
   // other groups' order and reasons don't change).
   @BindValue
