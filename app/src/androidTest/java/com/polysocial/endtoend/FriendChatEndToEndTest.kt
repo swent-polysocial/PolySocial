@@ -7,6 +7,7 @@
 // Perdikeas (directed, reviewed and owns it).
 // Contributors: Gemini 4 Neon (high) (Search chats end-to-end step, #646), under Lucas Pinto
 // Ricardo's supervision and approval.
+// Contributors: Claude (Opus 5.5, Anthropic) (the outbox bound over the chat fakes, #642).
 package com.polysocial.endtoend
 
 import androidx.compose.ui.test.assertIsDisplayed
@@ -40,12 +41,14 @@ import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.auth.FakeAuthSessionSource
 import com.polysocial.model.auth.VerificationClock
 import com.polysocial.model.auth.VerificationStore
+import com.polysocial.model.chat.ChatOutbox
 import com.polysocial.model.chat.FakeMessageRepository
 import com.polysocial.model.chat.FakeOneToOneChatRepository
 import com.polysocial.model.chat.MessageModule
 import com.polysocial.model.chat.MessageRepository
 import com.polysocial.model.chat.OneToOneChatModule
 import com.polysocial.model.chat.OneToOneChatRepository
+import com.polysocial.model.chat.fakeChatOutbox
 import com.polysocial.model.checkin.CheckInModule
 import com.polysocial.model.checkin.CheckInRepository
 import com.polysocial.model.checkin.FakeCheckInRepository
@@ -175,7 +178,8 @@ class FriendChatEndToEndTest {
   @JvmField
   val publicProfiles: PublicProfileRepository =
       FakePublicProfileRepository(mutableMapOf(PEER.uid to PEER))
-  @BindValue @JvmField val messages: MessageRepository = FakeMessageRepository(currentUid = UID)
+  private val fakeGroupChats = FakeMessageRepository(currentUid = UID)
+  @BindValue @JvmField val messages: MessageRepository = fakeGroupChats
   @BindValue
   @JvmField
   val events: EventRepository = FakeEventRepository(currentUid = UID, now = NOW)
@@ -194,6 +198,11 @@ class FriendChatEndToEndTest {
   @BindValue @JvmField val sessionOwner: SessionOwnerStore = FakeSessionOwnerStore()
   @BindValue @JvmField val verificationStore: VerificationStore = MemoryVerificationStore()
   @BindValue @JvmField val network: NetworkMonitor = FakeNetworkMonitor()
+  // Every send goes through the outbox (#642): it writes into the fakes above.
+  @BindValue
+  @JvmField
+  val chatOutbox: ChatOutbox =
+      fakeChatOutbox(fakeGroupChats, fakeChats, auth, sessionSource, network, clock)
   @BindValue @JvmField val usernames: UsernameRepository = FakeUsernameRepository()
   @BindValue @JvmField val checkIns: CheckInRepository = FakeCheckInRepository()
   @BindValue @JvmField val photos: PhotoRepository = FakePhotoRepository()
