@@ -1,5 +1,6 @@
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the pending message UI in 3.14, #642). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (Memories keeps the album's 30-day retention, #394); Konstantinos Perdikeas (directed, reviewed and owns it). -->
+<!-- Contributors: Claude (Opus 5.5, Anthropic) (the sync note in 3.14, #643). -->
 <!-- Contributors: OpenAI Codex (device chat outbox and reconciliation, #641). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the rate limit on counted cancels in the rules table, #414); Ayoub Fechtane (directed, reviewed and owns it). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the offline sync model decided in #546, section 3.14 and decision 27); Franciszek Najda (directed it). -->
@@ -1102,6 +1103,11 @@ Sending… online or Waiting for connection offline. It can't be unsent until it
 the history, the chat lists the outbox messages that the listener doesn't show yet: pending ones
 the same way, and refused ones outlined with Not sent, Try again and Delete. #643 renders their
 sync note.
+
+The sync note (#643) reads the outbox of all the student's chats through `ChatSyncViewModel`:
+"Changes waiting to sync" shows on the Chats tab and both chat screens while a message is
+Pending, below the offline banner or at the top when online. A Not sent message shows its own
+state instead, and the note survives a restart because the outbox is kept on the device.
 
 ## 4. Key flows
 
