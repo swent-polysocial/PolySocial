@@ -95,38 +95,7 @@ How the privacy notice, the one-off location read and the startup routing behave
 
 ![PolySocial architecture: one row per feature, from the screens to the services they reach](docs/images/architecture-overview.png)
 
-Every feature has the same layers (MVVM, as in Android's [app architecture guide](https://developer.android.com/topic/architecture)):
-
-**Compose screen → ViewModel → repository or service interface → Firebase, Mapbox, Nominatim or the device**
-
-- A **screen** shows its ViewModel's UI state and forwards the user's actions to it. It never reads data itself.
-- A **ViewModel** (a `@HiltViewModel`, except the small `DirectionsViewModel` its screen creates) holds the screen's state in one `StateFlow` (loading, empty, success or error) and calls repositories and pure logic.
-- **Pure logic** imports nothing from Android or Firebase, so it is unit-tested without a device: group matching, event filtering and validation, QR payload parsing, check-in windows, reminder times.
-- A **repository or service** is a Kotlin interface with one real implementation and fakes for the tests; Hilt injects it. `ChatsRepository` is the exception: a plain class that combines `GroupRepository` and `MessageRepository` for the Chats tab. Only the implementations use Firebase, HTTP or location APIs. The Mapbox renderer is the one exception on the UI side: it draws ViewModel state and never queries data.
-- Offline data comes from Firestore's own persisted cache; there is no local database.
-
-**Packages** under `app/src/main/java/com/polysocial/`:
-
-| Package | What it holds |
-|---|---|
-| `ui/navigation` | The app shell: app bar, bottom bar (Events, Map, Chats, Profile) and the `NavHost`, with one back stack per tab |
-| `ui/<feature>` | Screens and their ViewModels: `auth` and `login`, `start` (startup routing), `event` (`list`, `detail`, `create`, `checkin`, `entrance`), `map`, `group`, `chat`, `friend`, `profile`, `association` (with the association accounts' own shell) |
-| `ui/common`, `ui/theme` | Shared UI parts (loading and error states, form parts, chips, sheets) and the Material 3 theme |
-| `model/<feature>` | The feature's data classes, its repository interfaces and their Firebase implementations, its pure logic and its Hilt modules (`…Module.kt`) |
-| `model/firebase` | The Firebase instances and the session guard, which keeps one account from reading another's offline cache |
-| `resources/C.kt` | Test tags |
-
-`MainActivity` hosts the Compose app (the sign-in flow, then the app shell) and `PolySocialApp` starts Hilt. Tests live in `app/src/test` (JVM and Robolectric), `app/src/androidTest` (device tests; `emulator/` runs against the Firebase emulators, and `endtoend/` drives the whole app through its main flows: the student flow, managing an event, finding a group and chatting, a friend chat, offline registered events and the event album) and `app/src/sharedTest` (fakes both use).
-
-**Key components:**
-
-- **Repositories** (`model/<feature>/…Repository.kt`): `AuthRepository`, `UserProfileRepository` (the private `users/{uid}`), `PublicProfileRepository` and `UsernameRepository` (what other students see), `ProfileFriendsRepository`, `EventRepository`, `RegistrationRepository` ("I'm going", within the event's capacity), `GroupRepository`, `MessageRepository` (group chats), `OneToOneChatRepository`, `ChatsRepository` (the Chats tab), `FriendRepository`, `CheckInRepository`, `PhotoRepository` (the album, in Cloud Storage), `ProfilePhotoRepository` (the profile photo, in Cloud Storage), `AssociationRepository` with the cached `AssociationNames`, and `AccountDeletionRepository`, which calls the `deleteAccount` function.
-- **Group matching** (`model/group/GroupMatching.kt`): `rankGroups` ranks an event's groups for a student by shared interests, friends, section and year. It is a deterministic heuristic in plain Kotlin, unit-tested without Firebase.
-- **Device and external services**, each behind an interface: `LocationService` (one location read when asked, never tracking), `GeocodingService` (Nominatim), `ReminderScheduler` (WorkManager), `NetworkMonitor`, `DirectionsLauncher` (public-transport directions in the phone's maps app), `PhotoPreparer` (resizes and compresses photos before upload) and `QrScanner` (in `ui/friend`: CameraX and ML Kit, whose codes the pure `QrPayload` parser checks). `MapEventSource` feeds the map that `MapboxRenderer` draws.
-- **Cloud Functions** (`firebase/functions`): `deleteAccount`, triggers that delete what a cancelled event or an emptied group leaves behind, the album photo deletions (`deleteEventPhotos` when an event is deleted, `deletePhotoFiles` when a photo document is deleted), `syncFriendLists`, and the daily `deleteUnverifiedAccounts`. See [Cloud Functions](docs/Operations.md#cloud-functions).
-- **Security Rules:** `firebase/firestore/firestore.rules` and `firebase/storage/storage.rules` deny everything by default and decide who reads and writes what. Their tests run against the Firebase emulators (see [Running and testing](docs/Operations.md#running-and-testing)).
-
-Navigation, each feature slice, the data model, the Security Rules table and the design decisions are on the wiki's **[Architecture Diagram](https://github.com/swent-polysocial/PolySocial/wiki/Architecture-Diagram)** page (source: [`docs/Architecture-Diagram.md`](docs/Architecture-Diagram.md)). The decisions in force and the known traps are in [`CONTEXT.md`](CONTEXT.md).
+The layers, the packages and the key components are in section 1 of [`docs/Architecture-Diagram.md`](docs/Architecture-Diagram.md#1-architecture-overview). Navigation, each feature slice, the data model, the Security Rules table and the design decisions are on the wiki's **[Architecture Diagram](https://github.com/swent-polysocial/PolySocial/wiki/Architecture-Diagram)** page (source: [`docs/Architecture-Diagram.md`](docs/Architecture-Diagram.md)). The decisions in force and the known traps are in [`CONTEXT.md`](CONTEXT.md).
 
 ## Setup
 

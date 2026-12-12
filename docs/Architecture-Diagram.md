@@ -125,6 +125,37 @@ The image has its own legend, not the one above: green is built on `main` and ye
 - **Offline:** Firestore offline persistence is the only cache (no Room, no custom sync). Loaded events, registered events and their schedule stay readable offline. Writes the app waits for, such as creating an event, joining a group or sending a chat message, are refused offline with a way to try again, not queued (#45, #228). #546 decided two exceptions, queued with a visible sync status (3.14): the read markers (#458, built) and chat messages in existing chats (#641, not built yet). Reminders are scheduled on the device. The map shows cached events on tiles the Maps SDK already cached, with **no tile prefetching**. Sign-up and log-in need a network and show a clear error without one.
 - **Map provider:** Mapbox is approved (#50), replacing Google Maps. Its SDK is a UI component isolated in `MapboxRenderer`; `MapScreen` renders markers from `MapViewModel` state and never queries data itself. The public `pk.` token comes from each checkout's ignored `local.properties` through a generated string resource, with an empty-token setup state. One signup token is approved for initial development; a dedicated token with only `styles:read`/`fonts:read` is required before production. The token value never belongs in architecture documents or tracked resources. Firebase event data flows through a `MapEventSource`: `RepositoryMapEventSource` adapts #49's live public-event repository for students, and `OwnAssociationMapEventSource` #132's own-association query for a verified association (its upcoming events, private ones included, #133), without backend SDK imports in the ViewModel. Cached events remain usable, and cancellation releases the repository listener.
 
+**In the code.** Every feature has the same layers (MVVM, as in Android's [app architecture guide](https://developer.android.com/topic/architecture)):
+
+**Compose screen → ViewModel → repository or service interface → Firebase, Mapbox, Nominatim or the device**
+
+- A **screen** shows its ViewModel's UI state and forwards the user's actions to it. It never reads data itself.
+- A **ViewModel** (a `@HiltViewModel`, except the small `DirectionsViewModel` its screen creates) holds the screen's state in one `StateFlow` (loading, empty, success or error) and calls repositories and pure logic.
+- **Pure logic** imports nothing from Android or Firebase, so it is unit-tested without a device: group matching, event filtering and validation, QR payload parsing, check-in windows, reminder times.
+- A **repository or service** is a Kotlin interface with one real implementation and fakes for the tests; Hilt injects it. `ChatsRepository` is the exception: a plain class that combines `GroupRepository` and `MessageRepository` for the Chats tab. Only the implementations use Firebase, HTTP or location APIs. The Mapbox renderer is the one exception on the UI side: it draws ViewModel state and never queries data.
+- Offline data comes from Firestore's own persisted cache; there is no local database.
+
+**Packages** under `app/src/main/java/com/polysocial/`:
+
+| Package | What it holds |
+|---|---|
+| `ui/navigation` | The app shell: app bar, bottom bar (Events, Map, Chats, Profile) and the `NavHost`, with one back stack per tab |
+| `ui/<feature>` | Screens and their ViewModels: `auth` and `login`, `start` (startup routing), `event` (`list`, `detail`, `create`, `checkin`, `entrance`), `map`, `group`, `chat`, `friend`, `profile`, `association` (with the association accounts' own shell) |
+| `ui/common`, `ui/theme` | Shared UI parts (loading and error states, form parts, chips, sheets) and the Material 3 theme |
+| `model/<feature>` | The feature's data classes, its repository interfaces and their Firebase implementations, its pure logic and its Hilt modules (`…Module.kt`) |
+| `model/firebase` | The Firebase instances and the session guard, which keeps one account from reading another's offline cache |
+| `resources/C.kt` | Test tags |
+
+`MainActivity` hosts the Compose app (the sign-in flow, then the app shell) and `PolySocialApp` starts Hilt. Tests live in `app/src/test` (JVM and Robolectric), `app/src/androidTest` (device tests; `emulator/` runs against the Firebase emulators, and `endtoend/` drives the whole app through its main flows: the student flow, managing an event, finding a group and chatting, a friend chat, offline registered events and the event album) and `app/src/sharedTest` (fakes both use).
+
+**Key components:**
+
+- **Repositories** (`model/<feature>/…Repository.kt`): `AuthRepository`, `UserProfileRepository` (the private `users/{uid}`), `PublicProfileRepository` and `UsernameRepository` (what other students see), `ProfileFriendsRepository`, `EventRepository`, `RegistrationRepository` ("I'm going", within the event's capacity), `GroupRepository`, `MessageRepository` (group chats), `OneToOneChatRepository`, `ChatsRepository` (the Chats tab), `FriendRepository`, `CheckInRepository`, `PhotoRepository` (the album, in Cloud Storage), `ProfilePhotoRepository` (the profile photo, in Cloud Storage), `AssociationRepository` with the cached `AssociationNames`, and `AccountDeletionRepository`, which calls the `deleteAccount` function.
+- **Group matching** (`model/group/GroupMatching.kt`): `rankGroups` ranks an event's groups for a student by shared interests, friends, section and year. It is a deterministic heuristic in plain Kotlin, unit-tested without Firebase.
+- **Device and external services**, each behind an interface: `LocationService` (one location read when asked, never tracking), `GeocodingService` (Nominatim), `ReminderScheduler` (WorkManager), `NetworkMonitor`, `DirectionsLauncher` (public-transport directions in the phone's maps app), `PhotoPreparer` (resizes and compresses photos before upload) and `QrScanner` (in `ui/friend`: CameraX and ML Kit, whose codes the pure `QrPayload` parser checks). `MapEventSource` feeds the map that `MapboxRenderer` draws.
+- **Cloud Functions** (`firebase/functions`): `deleteAccount`, triggers that delete what a cancelled event or an emptied group leaves behind, the album photo deletions (`deleteEventPhotos` when an event is deleted, `deletePhotoFiles` when a photo document is deleted), `syncFriendLists`, and the daily `deleteUnverifiedAccounts`. See `docs/Operations.md`, "Cloud Functions".
+- **Security Rules:** `firebase/firestore/firestore.rules` and `firebase/storage/storage.rules` deny everything by default and decide who reads and writes what. Their tests run against the Firebase emulators (see `docs/Operations.md`, "Running and testing").
+
 ## 2. Navigation map
 
 App-start routing (#32) decides between the authentication flow and the main app. The main app is a four-tab shell (#41). Each tab has its own back stack (#42) and starts in the shared loading or placeholder state (#43).
