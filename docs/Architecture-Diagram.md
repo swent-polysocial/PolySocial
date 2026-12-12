@@ -1,3 +1,4 @@
+<!-- Contributors: Claude (Opus 5.5, Anthropic) (the pending message UI in 3.14, #642). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (Memories keeps the album's 30-day retention, #394); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 <!-- Contributors: OpenAI Codex (device chat outbox and reconciliation, #641). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the rate limit on counted cancels in the rules table, #414); Ayoub Fechtane (directed, reviewed and owns it). -->
