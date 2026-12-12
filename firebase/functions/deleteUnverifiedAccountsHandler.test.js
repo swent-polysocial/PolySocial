@@ -537,7 +537,7 @@ test("the function runs daily, on Zurich time, in deleteAccount's region", () =>
 });
 
 // From the same manifest. Without a retry setting, Cloud Scheduler doesn't call a failed run
-// again: the README and the handler count on the next day's run instead.
+// again: docs/Operations.md and the handler count on the next day's run instead.
 test("the function is a 2nd generation one whose failed run isn't retried", () => {
   const endpoint = require("./index").deleteUnverifiedAccounts.__endpoint;
 
@@ -546,17 +546,21 @@ test("the function is a 2nd generation one whose failed run isn't retried", () =
   assert.deepEqual(JSON.parse(JSON.stringify(endpoint.scheduleTrigger.retryConfig)), {});
 });
 
-// The period is a promise to users, stated in words in the privacy notice and in the README:
-// nothing else keeps those equal to the constant.
-test("the privacy notice and the README state the retention period", () => {
+// The period is a promise to users, stated in words in the privacy notice and in
+// docs/Operations.md: nothing else keeps those equal to the constant.
+test("the privacy notice and docs/Operations.md state the retention period", () => {
   const read = (file) => readFileSync(path.join(__dirname, "../..", file), "utf8");
   const notice = read("app/src/main/res/values/strings.xml").match(
     /<string name="privacy_notice_deletion_body">.*still unverified after (\d+) days.*<\/string>/,
   );
-  const readme = read("README.md").match(/still unverified more than \*\*(\d+) days\*\* after/);
+  const runbook = read("docs/Operations.md").match(
+    /still unverified more than \*\*(\d+) days\*\* after/,
+  );
   if (!notice) throw new Error("The privacy notice words the period differently: update this test");
-  if (!readme) throw new Error("The README words the period differently: update this test");
+  if (!runbook) {
+    throw new Error("docs/Operations.md words the period differently: update this test");
+  }
 
   assert.equal(Number(notice[1]), UNVERIFIED_ACCOUNT_RETENTION_DAYS, "the privacy notice");
-  assert.equal(Number(readme[1]), UNVERIFIED_ACCOUNT_RETENTION_DAYS, "the README");
+  assert.equal(Number(runbook[1]), UNVERIFIED_ACCOUNT_RETENTION_DAYS, "docs/Operations.md");
 });
