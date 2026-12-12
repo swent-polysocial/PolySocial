@@ -5,6 +5,7 @@
 // one-to-one chat fake shares them, #428).
 // Contributors: Claude (Opus 5.5, Anthropic) (unsending a stored message, #435; its checks
 // shared with the group chat fake, #439).
+// Contributors: Claude (Opus 5.5, Anthropic) (a stored ID replaced, as in Firestore, #642).
 package com.polysocial.model.chat
 
 import java.time.Instant
@@ -33,9 +34,12 @@ class FakeMessageStore<K> {
   /** The messages of [chat], oldest first, each time any chat's messages change. */
   fun observe(chat: K): Flow<List<Message>> = messages.map { it[chat].orEmpty() }
 
-  /** Stores [message] in [chat] directly, in its place by time. */
+  /**
+   * Stores [message] in [chat] directly, in its place by time. A message with the same ID is
+   * replaced, as Firestore replaces a document (#642: a queued message, then confirmed).
+   */
   fun store(chat: K, message: Message) {
-    val stored = messagesOf(chat) + message
+    val stored = messagesOf(chat).filterNot { it.id == message.id } + message
     messages.value +=
         chat to stored.sortedWith(compareBy<Message> { it.createdAt }.thenBy { it.id })
   }

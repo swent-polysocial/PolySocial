@@ -5,6 +5,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (stored messages moved to FakeMessageStore, #428).
 // Contributors: Claude (Opus 5.5, Anthropic) (unsending a message, #439).
 // Contributors: Claude (Opus 5.5, Anthropic) (group chats' read markers, #458).
+// Contributors: Claude (Opus 5.5, Anthropic) (a message still pending on the device, #642).
 package com.polysocial.model.chat
 
 import com.polysocial.model.event.isReadableEventId
@@ -92,7 +93,8 @@ class FakeMessageRepository(var currentUid: String? = "test-student") : MessageR
 
   /**
    * Stores a message directly, like one another member sent at [createdAt], and returns it. Its ID
-   * is [id], so a test can control the order of messages stored at the same time.
+   * is [id], so a test can control the order of messages stored at the same time. With
+   * [hasPendingWrites], it is one this device queued and the server hasn't confirmed yet.
    */
   fun seedMessage(
       eventId: String,
@@ -101,8 +103,9 @@ class FakeMessageRepository(var currentUid: String? = "test-student") : MessageR
       senderId: String,
       text: String,
       createdAt: Instant,
+      hasPendingWrites: Boolean = false,
   ): Message {
-    val message = Message(id, senderId, text, createdAt)
+    val message = Message(id, senderId, text, createdAt, hasPendingWrites)
     messages.store(GroupKey(eventId, groupId), message)
     return message
   }
