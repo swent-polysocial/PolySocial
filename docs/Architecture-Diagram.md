@@ -1093,8 +1093,14 @@ for new sends. An unfamiliar stored status is reconciled by message ID before re
 
 The outbox is account scoped and cleared with the session on sign-out, account switching and
 account deletion. It is excluded from device backups and device transfer. The Security Rules
-still decide whether a queued write is accepted when it reaches the server. #642 connects the
-composer and renders the pending and rejected messages. #643 renders their sync note.
+still decide whether a queued write is accepted when it reaches the server.
+
+Both chat composers send through the outbox, online or offline (#642). The chat shows the
+student's message that the server hasn't confirmed yet (`hasPendingWrites`) as faded, with
+Sending… online or Waiting for connection offline. It can't be unsent until it is stored. After
+the history, the chat lists the outbox messages that the listener doesn't show yet: pending ones
+the same way, and refused ones outlined with Not sent, Try again and Delete. #643 renders their
+sync note.
 
 ## 4. Key flows
 
