@@ -18,7 +18,7 @@
 
 // Calls the deployed-to-emulator deleteAccount over HTTP, as the Android client does, against the
 // Auth, Firestore, Functions and Storage emulators (Storage for the profile photo, #453). Run from
-// the repository root (see the README):
+// the repository root (see docs/Operations.md):
 // firebase emulators:exec --project demo-polysocial --only firestore,auth,functions,storage "node --test --test-concurrency=1 firebase/functions/*.emulator.test.js"
 const { after, before, beforeEach, test } = require("node:test");
 const assert = require("node:assert/strict");

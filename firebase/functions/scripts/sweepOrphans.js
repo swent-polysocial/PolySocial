@@ -6,9 +6,9 @@
 // #382's triggers were deployed), and chat messages under a group that no longer exists (groups
 // emptied before #382's) or was started again under the same ID after they were sent. Run once
 // by a person after #382's functions are deployed: first without --apply, which only counts, then
-// with it. Usage is in the README ("Deleting data left by earlier cancellations"). It never runs
-// in CI or from an agent, takes no key file (on a real project it uses the person's own Google
-// Cloud sign-in), and prints only counts, never an ID, a name or a message.
+// with it. Usage is in docs/Operations.md ("Deleting data left by earlier cancellations"). It
+// never runs in CI or from an agent, takes no key file (on a real project it uses the person's own
+// Google Cloud sign-in), and prints only counts, never an ID, a name or a message.
 const { Timestamp } = require("firebase-admin/firestore");
 const { MAX_BATCH_WRITES } = require("../registrations");
 const { parseProjectArgs } = require("./projectArgs");

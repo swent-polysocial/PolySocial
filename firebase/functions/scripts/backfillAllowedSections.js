@@ -5,9 +5,9 @@
 // Gives every event its `allowedSections`, [] for every section. Run once by a person, before
 // #369's Security Rules are deployed: those rules treat an event without the field as closed to
 // students, so events created before the field existed would disappear from the app until this has
-// run. Usage and the deploy order are in the README ("Backfilling allowedSections"). It never runs
-// in CI or from an agent, takes no key file (on a real project it uses the person's own Google
-// Cloud sign-in), and logs only counts, never an event or a student.
+// run. Usage and the deploy order are in docs/Operations.md ("Backfilling allowedSections"). It
+// never runs in CI or from an agent, takes no key file (on a real project it uses the person's own
+// Google Cloud sign-in), and logs only counts, never an event or a student.
 const { parseProjectArgs } = require("./projectArgs");
 
 /**

@@ -319,7 +319,8 @@ class FirebaseEmulator(private val withStorage: Boolean = false) : ExternalResou
               } catch (e: IOException) {
                 throw IllegalStateException(
                     "Can't reach the Firebase emulator at $HOST:${connection.url.port}. Run " +
-                        "these tests with the firebase emulators:exec command in the README.",
+                        "these tests with the firebase emulators:exec command in " +
+                        "docs/Operations.md.",
                     e,
                 )
               }
@@ -383,7 +384,7 @@ class FirebaseEmulator(private val withStorage: Boolean = false) : ExternalResou
   }
 
   companion object {
-    /** The emulators' project, the same one as the rules tests (see the README). */
+    /** The emulators' project, the same one as the rules tests (see docs/Operations.md). */
     const val PROJECT_ID = "demo-polysocial"
 
     /** The host machine, as seen from an Android emulator. */

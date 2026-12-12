@@ -5,7 +5,8 @@
 // (#453, at the end), against the Storage and Firestore emulators: the Storage rules read the
 // event, the photo document, the caller's users/{uid}, public profile, deletion marker and
 // check-in from Firestore, at most 2 documents per request. Run with
-// `firebase emulators:exec --project demo-polysocial --only firestore,storage` (see the README).
+// `firebase emulators:exec --project demo-polysocial --only firestore,storage` (see
+// docs/Operations.md).
 const { after, before, beforeEach, test } = require("node:test");
 const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
@@ -439,10 +440,10 @@ test("a profile recreated as an unverified association can't upload, though its 
   await assertFails(upload(storageAs("u1"), photoPath("u1")));
 });
 
-// Known gap (#453 review), written down in the README and CONTEXT.md instead of widening a rule:
-// a photo uploaded before the profile became an association's stays, readable by any student,
-// and neither its owner (no longer a student) nor deleteAccount (which refuses associations) can
-// remove it, so whoever deletes the association by hand deletes it too.
+// Known gap (#453 review), written down in docs/Operations.md and CONTEXT.md instead of widening
+// a rule: a photo uploaded before the profile became an association's stays, readable by any
+// student, and neither its owner (no longer a student) nor deleteAccount (which refuses
+// associations) can remove it, so whoever deletes the association by hand deletes it too.
 test("known gap: a student turned association can't replace or delete its old photo", async () => {
   await seedPublicProfile("u1");
   await assertSucceeds(upload(storageAs("u1"), photoPath("u1")));

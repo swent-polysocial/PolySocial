@@ -61,9 +61,10 @@ android {
     resValue("string", "mapbox_access_token", mapboxToken)
 
     testInstrumentationRunner = "com.polysocial.HiltTestRunner"
-    // Tests marked @EmulatorTest need the Firebase emulators (see the README). Without -Pemulator
-    // (or with -Pemulator=false) they are skipped; -Pemulator (or -Pemulator=true) runs only them;
-    // -Pemulator=all runs every instrumented test, as CI does inside `firebase emulators:exec`.
+    // Tests marked @EmulatorTest need the Firebase emulators (see docs/Operations.md). Without
+    // -Pemulator (or with -Pemulator=false) they are skipped; -Pemulator (or -Pemulator=true) runs
+    // only them; -Pemulator=all runs every instrumented test, as CI does inside
+    // `firebase emulators:exec`.
     val emulatorTest = "com.polysocial.emulator.EmulatorTest"
     when (providers.gradleProperty("emulator").orNull) {
       null,

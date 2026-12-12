@@ -8,7 +8,7 @@
 
 // Deletes events and groups in the Firestore emulator and waits for the deleteEventGroups and
 // deleteGroupMessages triggers, running in the Functions emulator. Run from the repository root
-// (see the README):
+// (see docs/Operations.md):
 // firebase emulators:exec --project demo-polysocial --only firestore,auth,functions,storage "node --test --test-concurrency=1 firebase/functions/*.emulator.test.js"
 const { test } = require("node:test");
 const assert = require("node:assert/strict");

@@ -4,7 +4,8 @@
 "use strict";
 
 // Runs registrations.js against the Firestore emulator, with the Admin SDK as the functions do. Run
-// from the repository root with the other emulator tests (see the README, "Cloud Functions"):
+// from the repository root with the other emulator tests (see docs/Operations.md, "Cloud
+// Functions"):
 // firebase emulators:exec --project demo-polysocial --only firestore,auth,functions,storage "node --test --test-concurrency=1 firebase/functions/*.emulator.test.js"
 const { test } = require("node:test");
 const assert = require("node:assert/strict");

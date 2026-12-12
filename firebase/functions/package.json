@@ -1,7 +1,7 @@
 {
   "name": "polysocial-functions",
   "private": true,
-  "description": "PolySocial Cloud Functions (see the README's Cloud Functions section).",
+  "description": "PolySocial Cloud Functions (see Cloud Functions in docs/Operations.md).",
   "main": "index.js",
   "engines": {
     "node": "22"

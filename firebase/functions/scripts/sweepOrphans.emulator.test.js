@@ -4,7 +4,8 @@
 // Runs the sweep against the Firestore emulator, with the Admin SDK as the script does: the
 // collection-group pages and their cursors, the transactions, the messages' and groups' stored
 // times, and the one-to-one chats left alone.
-// Run from the repository root (see the README, "Deleting data left by earlier cancellations"):
+// Run from the repository root (see docs/Operations.md, "Deleting data left by earlier
+// cancellations"):
 // firebase emulators:exec --project demo-polysocial --only firestore "node firebase/functions/scripts/sweepOrphans.emulator.test.js"
 const { execFile } = require("node:child_process");
 const { test } = require("node:test");
