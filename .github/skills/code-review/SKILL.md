@@ -46,10 +46,10 @@ if the workflow has changed, follow the workflow and say so.
 ```
 
 If the PR changes Firestore Security Rules, the rules tests must be run
-locally against the Firebase emulator with the command in the README. CI
-does not start the Firebase emulator. Report every command and its result.
-If a command could not run, say which one and why. Never claim a check
-passed if you did not see it pass.
+locally against the Firebase emulator with the command in
+`docs/Operations.md`. CI does not start the Firebase emulator. Report every
+command and its result. If a command could not run, say which one and why.
+Never claim a check passed if you did not see it pass.
 
 ## 3. Checklist
 
@@ -170,7 +170,7 @@ groups, chats or user data.
   for that teammate.
 - Every file that AI or an external source contributed to has a contributor
   comment at the top.
-- The README is updated if setup or run steps changed.
+- The README or `docs/Operations.md` is updated if setup or run steps changed.
 
 ## 4. Write the review
 

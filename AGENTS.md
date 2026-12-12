@@ -210,7 +210,9 @@ guessing. It also shows how the design evolved.
 
 - The repository is public. Anything committed is world-readable, forever.
 - Keep setup instructions in the README so every teammate can clone, configure,
-  and run the app. Update it whenever setup changes.
+  and run the app, and their details and the operational runbooks (emulator
+  tests, deploys, maintenance scripts) in `docs/Operations.md`. Update them
+  whenever setup changes.
 - `app/google-services.json` and `local.properties` are git-ignored and never
   committed: each teammate gets them as the README's Setup section describes,
   and CI creates them from GitHub Actions secrets. Client keys identify the app
@@ -269,21 +271,21 @@ guessing. It also shows how the design evolved.
      access for each rule added or changed;
   3. request a reviewer's explicit sign-off on the rules change.
 - Merging a rules change does not deploy it: Firebase keeps serving the old
-  rules until someone runs the deploy command in the README, so the app's new
-  reads and writes fail in production (#220 was missed this way). Right after
-  the merge, the human author deploys it, or asks a teammate to (any team
-  member can; see the README's "Deploying to Firebase" section), from an
-  up-to-date `main` (never from a feature branch, which could publish
+  rules until someone runs the deploy command in `docs/Operations.md`, so the
+  app's new reads and writes fail in production (#220 was missed this way).
+  Right after the merge, the human author deploys it, or asks a teammate to
+  (any team member can; see "Deploying to Firebase" in `docs/Operations.md`),
+  from an up-to-date `main` (never from a feature branch, which could publish
   unmerged rules). Remind the author in the PR. An agent never deploys.
 - Never loosen a rule (for example widen a match or remove a condition) to make
   a feature or test work. If a feature seems to need broader access, stop and
   ask.
 - Run rules tests locally against the Firestore emulator before marking the PR
-  ready, with the command documented in the README (for example
+  ready, with the command documented in `docs/Operations.md` (for example
   `firebase emulators:exec --only firestore,auth "<rules test command>"`), and
-  paste the result in the PR. If the README does not document a rules test
-  command yet, stop and ask; do not substitute fake-based tests, which cannot
-  verify rules.
+  paste the result in the PR. If `docs/Operations.md` does not document a
+  rules test command yet, stop and ask; do not substitute fake-based tests,
+  which cannot verify rules.
 - The team intends CI to also run Firestore/Auth/Storage tests against the
   emulator suite. If `.github/workflows/` does not yet start the emulators,
   treat that as a known setup gap: note it in the PR rather than silently
@@ -476,7 +478,8 @@ as the source of truth and flag any mismatch with this list in the PR:
 7. Contributor comments are added or updated at the top of every file that AI
    or an external source contributed to, except the fixed headers of
    `AGENTS.md` and `CONTEXT.md` (see "Acknowledging AI and other sources").
-8. The README is updated if setup, configuration, or run steps changed.
+8. The README or `docs/Operations.md` is updated if setup, configuration, or
+   run steps changed.
 9. `CONTEXT.md` is updated if the change makes or changes an important
    decision (see "Session context").
 10. Existing code was searched and reused or adapted as `MODULARITY.md`
