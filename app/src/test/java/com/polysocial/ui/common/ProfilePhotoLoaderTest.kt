@@ -1,5 +1,5 @@
 // Contributors: Claude
-package com.polysocial.ui.profile
+package com.polysocial.ui.common
 
 import com.polysocial.model.user.FakeProfilePhotoRepository
 import com.polysocial.model.user.ProfilePhotoResult
