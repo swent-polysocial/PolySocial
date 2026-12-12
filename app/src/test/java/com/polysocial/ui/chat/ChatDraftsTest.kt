@@ -1,12 +1,19 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, from Mohamed Khellaf's review of
 // #519, #431).
 // Contributors: OpenAI Codex (outbox result mapping tests, #641).
+// Contributors: Claude (Opus 5.5, Anthropic) (the outbox messages a chat shows, #642).
 package com.polysocial.ui.chat
 
+import com.polysocial.model.chat.ChatDestination
+import com.polysocial.model.chat.ChatOutboxSnapshot
 import com.polysocial.model.chat.MAX_MESSAGE_LENGTH
+import com.polysocial.model.chat.Message
 import com.polysocial.model.chat.MessageTextError
+import com.polysocial.model.chat.OutboxMessage
+import com.polysocial.model.chat.OutboxStatus
 import com.polysocial.model.chat.QueueMessageResult
 import com.polysocial.model.chat.SendMessageResult
+import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
@@ -153,4 +160,34 @@ class ChatDraftsTest {
 
         assertEquals(ChatDraft(), drafts.draft.value)
       }
+
+  // ---- The outbox messages a chat shows (#642) ----
+
+  private val destination = ChatDestination.Direct("a~b")
+  private val start = Instant.parse("2030-01-01T12:00:00Z")
+
+  private fun queued(id: String, seconds: Long, status: OutboxStatus = OutboxStatus.Pending) =
+      OutboxMessage(destination, id, "a", "text $id", start.plusSeconds(seconds), status)
+
+  @Test
+  fun aChatShowsTheOutboxMessagesItsHistoryDoesntHave_oldestFirst() {
+    val listed = queued("listed", 0)
+    val later = queued("later", 30, OutboxStatus.NotSent)
+    val earlier = queued("earlier", 10)
+    val history =
+        ChatHistory.Ready(listOf(Message(listed.id, "a", listed.text, start)), emptyList())
+
+    val shown = ChatOutboxSnapshot(listOf(listed, later, earlier)).notInHistory(history)
+
+    assertEquals(listOf(earlier, later), shown)
+  }
+
+  @Test
+  fun aChatThatDoesntShowItsMessages_showsNoOutboxMessage() {
+    val snapshot = ChatOutboxSnapshot(listOf(queued("q", 0, OutboxStatus.NotSent)))
+
+    for (history in listOf(ChatHistory.Loading, ChatHistory.Failed, ChatHistory.Left)) {
+      assertEquals(emptyList<OutboxMessage>(), snapshot.notInHistory(history))
+    }
+  }
 }

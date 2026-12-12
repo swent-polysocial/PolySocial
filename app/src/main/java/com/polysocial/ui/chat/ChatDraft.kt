@@ -1,10 +1,13 @@
 // Contributors: OpenAI Codex (chat outbox contract for the pending-message UI, #641).
+// Contributors: Claude (Opus 5.5, Anthropic) (the outbox messages a chat shows, #642).
 // Contributors: OpenAI Codex (the draft, its stages and its retry under one ID, #238); Claude
 // (Opus 5.5, Anthropic) (moved here from GroupChatViewModel to share them with the one-to-one
 // chat, #431).
 package com.polysocial.ui.chat
 
+import com.polysocial.model.chat.ChatOutboxSnapshot
 import com.polysocial.model.chat.MAX_MESSAGE_LENGTH
+import com.polysocial.model.chat.OutboxMessage
 import com.polysocial.model.chat.QueueMessageResult
 import com.polysocial.model.chat.SendMessageResult
 import com.polysocial.model.chat.validateMessageText
@@ -127,3 +130,15 @@ internal fun QueueMessageResult.asDraftResult(): SendMessageResult? =
       QueueMessageResult.UnexpectedError -> SendMessageResult.UnexpectedError
       is QueueMessageResult.Invalid -> SendMessageResult.Invalid(error)
     }
+
+/**
+ * The student's outbox messages that [history] doesn't show, oldest first, for the chat to show
+ * after its messages (#642): a refused one (Not sent), or a queued one that Firestore's listener
+ * hasn't shown yet. A queued message the listener shows stays in place, pending until the server
+ * confirms it. A chat that doesn't show its messages (loading, failed, left) shows none.
+ */
+internal fun ChatOutboxSnapshot.notInHistory(history: ChatHistory): List<OutboxMessage> {
+  val ready = history as? ChatHistory.Ready ?: return emptyList()
+  val shown = ready.messages.mapTo(HashSet()) { it.id }
+  return messages.filterNot { it.id in shown }.sortedBy { it.queuedAt }
+}

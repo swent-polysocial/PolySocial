@@ -4,6 +4,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the timeline, bubbles and composer moved to
 // ChatComponents.kt, to share them with the one-to-one chat, #431; Unsend's menu, confirmation and
 // failure notice, #440).
+// Contributors: Claude (Opus 5.5, Anthropic) (pending and Not sent messages, #642).
 package com.polysocial.ui.chat
 
 import androidx.compose.foundation.background
@@ -75,6 +76,9 @@ internal fun GroupChatRoute(onBack: () -> Unit, viewModel: GroupChatViewModel = 
                 viewModel.zone,
                 state.offline,
                 onUnsend = viewModel::askUnsend,
+                queued = state.queued,
+                onRetryQueued = viewModel::retryQueued,
+                onDeleteQueued = viewModel::deleteQueued,
             )
       }
       val unsend = state.unsend

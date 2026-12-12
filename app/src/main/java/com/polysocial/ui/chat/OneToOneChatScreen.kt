@@ -1,6 +1,7 @@
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared student UI primitives, #475).
 // Contributors: Claude (Opus 5.5, Anthropic) (the one-to-one chat screen, from #430's frames,
 // #431; Unsend's menu, confirmation and failure notice, #436).
+// Contributors: Claude (Opus 5.5, Anthropic) (pending and Not sent messages, #642).
 package com.polysocial.ui.chat
 
 import androidx.compose.foundation.background
@@ -86,6 +87,9 @@ internal fun OneToOneChatRoute(
                 showSenders = false,
                 empty = { EmptyChat(state.friend) },
                 onUnsend = if (state.canWrite) viewModel::askUnsend else null,
+                queued = state.queued,
+                onRetryQueued = viewModel::retryQueued,
+                onDeleteQueued = viewModel::deleteQueued,
             )
       }
       val unsend = state.unsend

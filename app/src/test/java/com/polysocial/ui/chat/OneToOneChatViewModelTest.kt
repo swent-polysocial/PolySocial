@@ -121,7 +121,7 @@ class OneToOneChatViewModelTest {
         runCurrent()
 
         viewModel.edit("On my way")
-        viewModel.send(queueInExistingChat = true)
+        viewModel.send()
         runCurrent()
 
         assertEquals("", viewModel.state.value.draft.text)
@@ -273,7 +273,7 @@ class OneToOneChatViewModelTest {
         val viewModel = started(outbox = outbox)
 
         viewModel.edit("Hello")
-        viewModel.send(queueInExistingChat = true)
+        viewModel.send()
         runCurrent()
 
         val message = chats.messagesOf(PAIR).single()
@@ -295,7 +295,7 @@ class OneToOneChatViewModelTest {
         val viewModel = started(outbox = outbox)
 
         viewModel.edit("Hello")
-        viewModel.send(queueInExistingChat = true)
+        viewModel.send()
         runCurrent()
 
         assertTrue(chats.messagesOf(PAIR).isEmpty())

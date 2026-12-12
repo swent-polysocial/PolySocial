@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Contributors: Claude (Opus 5.5, Anthropic) (the offline banner and a queued message's
+     states, from #640's Figma section 31, #642). -->
 <!-- Contributors: OpenAI Codex (deleted message author label, #241). -->
 <!-- Contributors: OpenAI Codex (group chat copy from the approved #236 design, #238). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (Unsend's shared copy, from #430's Figma section
@@ -17,12 +19,17 @@
     <string name="chat_read_failed_body">Check your connection and try again. Messages you already loaded stay on this device.</string>
     <string name="chat_membership_ended">You\'ve left this group</string>
     <string name="chat_membership_body">Go back to see your group options.</string>
-    <string name="chat_offline">You\'re offline. Messages can\'t be sent until you\'re back online.</string>
+    <string name="chat_offline">You\'re offline. Messages send when you\'re back online.</string>
     <string name="chat_send_offline">Not sent · Couldn\'t connect · Try again</string>
     <string name="chat_send_failed">Not sent · Try again</string>
     <string name="chat_message">Message</string>
     <string name="chat_send">Send</string>
     <string name="chat_sending">Sending…</string>
+    <string name="chat_waiting_for_connection">Waiting for connection</string>
+    <string name="chat_not_sent">Not sent</string>
+    <string name="chat_not_sent_try_again">Try again</string>
+    <string name="chat_not_sent_delete">Delete</string>
+    <string name="chat_state_separator" translatable="false">·</string>
     <string name="chat_deleted_author">Deleted account</string>
     <string name="chat_unsent">This message was deleted</string>
     <string name="chat_unsend">Unsend</string>

@@ -3,6 +3,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, #431; the missing fallback name,
 // from #520's review; Unsend's menu, confirmation, placeholder and failures, #436).
 // Contributors: OpenAI Codex (explicit outbox test dependency, #641).
+// Contributors: Claude (Opus 5.5, Anthropic) (queued and Not sent messages, #642).
 package com.polysocial.ui.chat
 
 import android.content.Context
@@ -26,8 +27,14 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.polysocial.R
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
+import com.polysocial.model.chat.ChatDestination
+import com.polysocial.model.chat.ChatOutbox
+import com.polysocial.model.chat.ChatOutboxSnapshot
 import com.polysocial.model.chat.FakeMessageRepository
 import com.polysocial.model.chat.FakeOneToOneChatRepository
+import com.polysocial.model.chat.OutboxMessage
+import com.polysocial.model.chat.OutboxStatus
+import com.polysocial.model.chat.QueueMessageResult
 import com.polysocial.model.chat.UnsendMessageResult
 import com.polysocial.model.chat.isUnsent
 import com.polysocial.model.friend.FakeFriendRepository
@@ -38,10 +45,15 @@ import com.polysocial.model.user.PublicProfile
 import com.polysocial.ui.theme.PolySocialTheme
 import com.polysocial.utils.MainDispatcherRule
 import com.polysocial.utils.settleCompose
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -322,7 +334,73 @@ class OneToOneChatScreenTest {
     assertEquals(1, backs)
   }
 
-  private fun show(onBack: () -> Unit = {}) {
+  // ---- Queued messages (#642) ----
+
+  @Test
+  fun offline_aMessageInTheExistingChatIsQueued_andWaitsForTheConnection() {
+    friends.seedAcceptedFriendship(FRIEND, ME)
+    chats.seedChat(PAIR)
+    network.online = false
+    val destination = ChatDestination.Direct(PAIR)
+    val snapshot = MutableStateFlow(ChatOutboxSnapshot())
+    val outbox = mockk<ChatOutbox>()
+    every { outbox.observe(destination) } returns snapshot
+    coEvery { outbox.send(destination, any(), "On my way") } coAnswers
+        {
+          snapshot.value =
+              ChatOutboxSnapshot(
+                  listOf(OutboxMessage(destination, secondArg(), ME, "On my way", NOW))
+              )
+          QueueMessageResult.Queued
+        }
+    show(outbox = outbox)
+
+    compose.onNodeWithTag(ChatTags.INPUT).performTextInput("On my way")
+    settle()
+    compose.onNodeWithTag(ChatTags.SEND).performClick()
+    settle()
+
+    val queued = snapshot.value.messages.single()
+    compose.onNodeWithText("On my way").assertIsDisplayed()
+    compose
+        .onNodeWithTag(ChatTags.state(queued.id))
+        .assertTextEquals(context.getString(R.string.chat_waiting_for_connection))
+    compose.onNodeWithTag(ChatTags.RETRY_SEND).assertDoesNotExist()
+    assertEquals(emptyList<String>(), chats.messagesOf(PAIR).map { it.text })
+  }
+
+  @Test
+  fun aMessageRefusedAfterUnfriending_staysNotSentWithItsText_andCanBeDeleted() {
+    friends.seedAcceptedFriendship(FRIEND, ME)
+    chats.seedChat(PAIR)
+    chats.seedMessage(PAIR, THEIRS, FRIEND, "Meet at 20:00?", NOW)
+    friends.deleteFriendship(PAIR)
+    val destination = ChatDestination.Direct(PAIR)
+    val refused = OutboxMessage(destination, "queued", ME, "On my way", NOW, OutboxStatus.NotSent)
+    val snapshot = MutableStateFlow(ChatOutboxSnapshot(listOf(refused)))
+    val outbox = mockk<ChatOutbox>()
+    every { outbox.observe(destination) } returns snapshot
+    coEvery { outbox.delete(destination, refused.id) } coAnswers
+        {
+          snapshot.value = ChatOutboxSnapshot()
+          true
+        }
+    show(outbox = outbox)
+
+    compose.onNodeWithTag(OneToOneChatTags.READ_ONLY).assertIsDisplayed()
+    compose.onNodeWithText("On my way").assertIsDisplayed()
+    compose.onNodeWithTag(ChatTags.state(refused.id)).assertIsDisplayed()
+    compose.onNodeWithText(context.getString(R.string.chat_not_sent)).assertIsDisplayed()
+
+    compose.onNodeWithTag(ChatTags.deleteNotSent(refused.id)).performClick()
+    settle()
+
+    coVerify(exactly = 1) { outbox.delete(destination, refused.id) }
+    compose.onNodeWithText("On my way").assertDoesNotExist()
+    compose.onNodeWithText("Meet at 20:00?").assertIsDisplayed()
+  }
+
+  private fun show(onBack: () -> Unit = {}, outbox: ChatOutbox = emptyChatOutbox()) {
     val viewModel =
         OneToOneChatViewModel(
             SavedStateHandle(mapOf(OneToOneChatViewModel.PAIR_ID_ARG to PAIR)),
@@ -332,7 +410,7 @@ class OneToOneChatScreenTest {
             FakeAuthRepository(AuthUser(ME, "me@epfl.ch", true)),
             network,
             Clock.fixed(NOW, ZoneId.of("Europe/Zurich")),
-            emptyChatOutbox(),
+            outbox,
         )
     compose.setContent {
       PolySocialTheme { OneToOneChatRoute(onBack = onBack, viewModel = viewModel) }
