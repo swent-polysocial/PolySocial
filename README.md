@@ -43,78 +43,109 @@
 [![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=swent-polysocial_PolySocial&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=swent-polysocial_PolySocial)
 [![Coverage](https://sonarcloud.io/api/project_badges/measure?project=swent-polysocial_PolySocial&metric=coverage)](https://sonarcloud.io/summary/new_code?id=swent-polysocial_PolySocial)
 
-> Never go alone. Find a group to attend EPFL campus events with.
+> Never go to an EPFL event alone.
 
-An Android app built for the EPFL Software Enterprise (SwEnt) course.
+PolySocial is an Android app for EPFL students. It shows the events on campus and helps you find a small group of students to go with.
 
-## About
+**[Download the APK](https://github.com/swent-polysocial/PolySocial/releases/latest)** · [What it does](#what-it-does) · [How it's built](#how-its-built) · [For developers](#for-developers)
 
-Many EPFL students, in particular first-years and exchange students, skip campus events. It's not that they don't hear about them (Telegram, Instagram and posters already cover that). It's that they have nobody to go with and don't want to show up alone.
+## The idea
 
-PolySocial turns event discovery into group discovery. A student browses upcoming events on an interactive Lausanne map, taps **"Find a group"** on one, and is matched with a small group of other students going to the same event, based on shared interests, common friends, section and year. The group gets a chat to plan the outing, checks in together at the venue, and shares its photos in the event album.
+Many EPFL students skip campus events, first-years and exchange students most of all. They have heard of the events: Telegram, Instagram and posters cover that. They skip them because they have nobody to go with and don't want to show up alone. The barrier to campus life is social, not informational.
 
-The barrier to campus life is social rather than informational: PolySocial answers *"who do I go with?"*.
+PolySocial answers "who do I go with?". You browse upcoming events on a map of Lausanne and tap **Find a group** on one. The app shows you small groups of students going to the same event, best match first, by shared interests, friends, section and year. Your group plans the outing in a chat, checks in together at the venue, and shares its photos in the event album.
 
-## Features
+Six students built it for EPFL's Software Enterprise course (SwEnt).
 
-| Feature | Status |
-|---|---|
-| Sign up, log in and password recovery with a verified EPFL email; sign in with Google (EPFL accounts only) | Done |
-| Profile with section, year, interests, a username, a bio and an optional photo; public or private profile | Done |
-| Events list with search and filters (category, date, distance), grouped by day | Done |
-| Event detail with a small map and public-transport directions; organizers edit or cancel their events and add student co-organizers | Done |
-| Interactive map of upcoming public events, with the same filters and distance when location is allowed | Done |
-| Create public or private events, with a map location picker, place search, a capacity and the sections it's open to | Done |
-| "I'm going" and **My events**, available offline, with a reminder 1 h before | Done |
-| **Find a group:** join or start a small group for an event, ranked by shared interests, friends, section and year | Done |
-| Group chat and one-to-one chats with friends; unsend a message, delete a chat for me | Done |
-| Friends: add by QR code, by username or from a profile | Done |
-| Check-in at the venue (one-off GPS read or entrance QR code) | Done |
-| Association accounts: sign up with any email, set up the association, verified by hand by a PolySocial admin; verified associations manage their own events | Done |
-| Account deletion from Profile → Privacy & data | Done |
-| Unread chats: bold rows on the Chats tab and a dot on its icon | Done |
-| Shared event album, unlocked by check-in: browse, open full screen, add up to 10 photos | Done |
-| Association members and roles | Planned |
-| Report and block, in-app notifications | Planned |
+## Install
 
-**Privacy:** location is never tracked continuously. It is read once for a feature, and only when you allow it. Profiles, photos, chats and locations are personal data under the Swiss nLPD; students can delete their account and its data in the app (Profile → **Privacy & data**), where the full privacy notice is also available offline; associations ask the project team. Data export isn't available yet.
+Download the APK from the **[latest release](https://github.com/swent-polysocial/PolySocial/releases/latest)** and open it on a phone running Android 9 (API 28) or newer. Allow the installation when Android asks.
 
-**Offline:** events you've loaded, your registered events and their schedule, and reminders stay available offline. The map shows cached events on whatever map tiles are already cached.
+The APK is the build our CI made for that release, signed with the team's key. If you have a build signed with another key, uninstall it first. Uninstalling removes the app's data from the phone.
 
-How the privacy notice, the one-off location read and the startup routing behave in detail is in [docs/App-behavior.md](docs/App-behavior.md).
+Who can sign in:
 
-## Tech stack
+- **Students**, with a verified EPFL email (`@epfl.ch`) or their EPFL Google account.
+- **Associations**, with their own email address. A PolySocial admin verifies each association before it can publish events.
 
-- **Kotlin** and **Jetpack Compose** (Material 3), **MVVM** with `StateFlow` UI state; dependency injection with **Hilt**
-- **Firebase:** Authentication, Cloud Firestore (with offline persistence), Cloud Storage for photos, Cloud Functions (see [Cloud Functions](docs/Operations.md#cloud-functions)), Local Emulator Suite for tests
-- **Maps:** Mapbox Maps SDK and its Compose extension; **Nominatim / OpenStreetMap** for geocoding
-- **Device:** GPS (one-off location), CameraX + ML Kit to scan QR codes and ZXing to draw them, WorkManager for reminders
-- **Quality:** JUnit, Robolectric, Kaspresso, MockK, JaCoCo coverage, SonarCloud, ktfmt, GitHub Actions CI
+## What it does
 
-## Architecture
+- **Events**
+  - Browse upcoming events in a list grouped by day, or on an interactive map of Lausanne.
+  - Search events and filter them by category, date and distance.
+  - Open an event to see its details, a small map and public-transport directions.
+  - Tap **I'm going** to keep the event in **My events**, and turn on a reminder one hour before.
+- **Groups and chat**
+  - Tap **Find a group** on an event you're going to, then join an open group or start one. A group has up to four students. Groups are ranked by shared interests, friends, section and year.
+  - Plan the outing in the group chat, and chat one to one with your friends.
+  - Unsend a message, delete a chat for yourself, search your chats, and see which chats have unread messages.
+- **At the venue**
+  - Check in when you arrive, with one location check or by scanning the QR code the organizers show at the entrance.
+  - See who in your group has checked in.
+- **Event album**
+  - Checking in opens the event's shared album. Browse the photos, open them full screen, add up to 10 of your own and delete the ones you added.
+  - Photos are deleted 30 days after the event.
+- **Friends**
+  - Add a friend by scanning their QR code, by username, or from their profile.
+  - See your friends on your profile.
+- **Profile**
+  - Show your name, section, year and interests, with an optional username, bio and photo.
+  - Choose who sees your friends list: every student, or only your friends.
+- **Account and privacy**
+  - Sign up, log in and reset your password with your EPFL email, or sign in with your EPFL Google account.
+  - Read what the app stores and who sees it under Profile → **Privacy & data**, and delete your account there.
+- **Organizers and associations**
+  - Create a public or private event. Pick the place on the map or search for it, and set a capacity if you want one. A private event stays off the map and the public list.
+  - Edit or cancel your event, and show its entrance QR code at the door.
+  - On a student's event, add students who are going as co-organizers, and open a public event to every EPFL section or only to some.
+  - An association sets up its profile. Once verified, it publishes and manages its own events, marked with a verified badge.
+
+**Not built yet:** reporting and blocking, notifications, association members and roles, data export, and sending messages while offline.
+
+## Offline and privacy
+
+**Offline.** Events you have already loaded, your registered events and their schedule, your reminders, and the chats and album photos already on the phone stay available without a connection. The map shows the saved events on whatever map tiles the phone already has. Sending or changing anything needs a connection: the app says so and lets you try again.
+
+**Privacy.** Profiles, photos, chat messages and locations are personal data under the Swiss data protection law (nLPD). Location is read once, only when you allow it, and is never tracked. A student can delete their account in the app, under Profile → **Privacy & data**: this deletes their data, except that the messages they sent stay in their chats without their name. The same screen has the full privacy notice. More detail is in [docs/App-behavior.md](docs/App-behavior.md).
+
+## How it's built
+
+- **App:** Kotlin and Jetpack Compose (Material 3), with the MVVM pattern and Hilt for dependency injection.
+- **Backend:** Firebase Authentication, Cloud Firestore, Cloud Storage for photos, and Cloud Functions for account deletion and cleanup.
+- **Map and places:** the Mapbox Maps SDK draws the map. Nominatim / OpenStreetMap finds places and addresses.
+- **Phone:** GPS for one-off location reads, CameraX and ML Kit to scan QR codes, ZXing to draw them, WorkManager for reminders.
+- **Quality:** JUnit, Robolectric, Kaspresso and MockK tests, JaCoCo coverage, SonarCloud, ktfmt, and GitHub Actions for CI.
+
+### Architecture
 
 ![PolySocial architecture: one row per feature, from the screens to the services they reach](docs/images/architecture-overview.png)
 
-The layers, the packages and the key components are in section 1 of [`docs/Architecture-Diagram.md`](docs/Architecture-Diagram.md#1-architecture-overview). Navigation, each feature slice, the data model, the Security Rules table and the design decisions are on the wiki's **[Architecture Diagram](https://github.com/swent-polysocial/PolySocial/wiki/Architecture-Diagram)** page (source: [`docs/Architecture-Diagram.md`](docs/Architecture-Diagram.md)). The decisions in force and the known traps are in [`CONTEXT.md`](CONTEXT.md).
+Every feature is built the same way. A **screen** shows the state its **ViewModel** holds and passes the user's actions to it. The ViewModel calls **repositories and services**, the only code that talks to Firebase, Mapbox, Nominatim or the phone. Each is an interface, with a fake for the tests. There is no local database: offline data comes from Firestore's own cache.
 
-## Setup
-
-The app needs two private files that are **not in the repository**. Both are git-ignored and must never be committed, because the repository is public.
-
-| File | What it holds | How to get it |
+| Key component | Where | What it does |
 |---|---|---|
-| `local.properties` (repository root) | The Android SDK path: `sdk.dir=/path/to/Android/Sdk`. Also `MAPBOX_ACCESS_TOKEN`, the team’s dedicated public Mapbox token. | Android Studio creates it when you open the project. Otherwise, write that one line yourself. |
-| `app/google-services.json` | The Firebase configuration for `com.polysocial` | Firebase console → Project settings → *Your apps* → Android app `com.polysocial` → download `google-services.json`. Or ask a teammate. |
+| Screens and ViewModels | `app/src/main/java/com/polysocial/ui` | One folder per feature: sign-in, events, map, groups, chat, friends, profile, associations |
+| Repositories and services | `app/src/main/java/com/polysocial/model` | Read and write accounts, profiles, events, registrations, groups, chats, friends, check-ins and photos; reach location, geocoding and reminders |
+| Pure logic | `model`, next to its data | Group matching, event filters, QR code parsing and check-in times, in plain Kotlin tested without a phone |
+| Security Rules | `firebase/firestore`, `firebase/storage` | Deny everything by default, then say who may read and write what |
+| Cloud Functions | `firebase/functions` | Delete an account's data, clean up after a cancelled event or an emptied group, keep friends lists in sync, remove sign-ups that were never verified |
 
-**Prerequisites:** Android Studio with the Android SDK (compile SDK 37), and JDK 21 or newer, as CI uses: the rules emulator needs it, and the organizer initials' unit tests need a JDK whose `BreakIterator` keeps a flag emoji whole (JDK 20 or newer).
+The full design is in [`docs/Architecture-Diagram.md`](docs/Architecture-Diagram.md), mirrored on the wiki's [Architecture Diagram](https://github.com/swent-polysocial/PolySocial/wiki/Architecture-Diagram) page: the layers and packages, navigation, each feature, the data model, the Security Rules and the design decisions.
 
-Then build with `./gradlew assembleDebug` (on Windows, `./gradlew.bat assembleDebug`). CI creates both private files from GitHub secrets.
+## For developers
 
-Before every commit, check that `git status` never lists these files. If it does, fix `.gitignore` first and don't commit them.
+### Setup
 
-The Mapbox token's rules, Google sign-in and the CI signing key are in [`docs/Operations.md`](docs/Operations.md#setup).
+You need Android Studio with the Android SDK (compile SDK 37) and JDK 21 or newer.
 
-## Running and testing
+The app needs two private files that are not in the repository. Both are git-ignored and must never be committed, because the repository is public. Before every commit, check that `git status` doesn't list them.
+
+- **`local.properties`**, at the repository root. Android Studio creates it with the SDK path (`sdk.dir=/path/to/Android/Sdk`) when you open the project. Add `MAPBOX_ACCESS_TOKEN=<token>` with the team's public Mapbox token. Without it the app still builds, and the map shows a setup message.
+- **`app/google-services.json`**, the Firebase configuration for `com.polysocial`. Download it from the Firebase console (Project settings → Your apps → `com.polysocial`), or ask a teammate.
+
+Then build with `./gradlew assembleDebug` (on Windows, `./gradlew.bat assembleDebug`). CI creates both files from GitHub secrets. The Mapbox token's rules, Google sign-in and the CI signing key are in [docs/Operations.md](docs/Operations.md#setup).
+
+### Build and test
 
 Run from the repository root:
 
@@ -125,36 +156,27 @@ Run from the repository root:
 ./gradlew ktfmtCheck lint      # formatting and lint checks, as in CI
 ./gradlew check                # unit tests (JVM and Robolectric)
 ./gradlew connectedCheck       # instrumented tests (needs an emulator or device)
-./gradlew jacocoTestReport     # coverage report, as uploaded to SonarCloud
 ```
 
-The Security Rules tests, the tests against the Firebase emulators, the Cloud Functions tests, the deploys and the maintenance scripts are in [`docs/Operations.md`](docs/Operations.md#running-and-testing).
+The Security Rules tests, the tests against the Firebase emulators and the Cloud Functions tests have their own commands in [Running and testing](docs/Operations.md#running-and-testing). To install the build CI makes for each commit on `main`, see [Downloading the CI APK](docs/Operations.md#downloading-the-ci-apk).
 
-## Project links
-
-- **Figma mockups** are maintained on [M3](https://www.figma.com/design/7Gt7tmy1ikpNyNBh1P6QdY/App-Mockup?node-id=1930-1634). The [M2 page](https://www.figma.com/design/7Gt7tmy1ikpNyNBh1P6QdY/App-Mockup?node-id=123-467) shows the [M2 delivery version](https://www.figma.com/design/7Gt7tmy1ikpNyNBh1P6QdY/App-Mockup?version-id=2420714461856722284&node-id=130-657). The [M1 delivery snapshot](https://www.figma.com/design/7Gt7tmy1ikpNyNBh1P6QdY/App-Mockup?version-id=2410718999360391777&node-id=123-467) is in Figma version history.
-- **Scrum Board:** [GitHub Project](https://github.com/orgs/swent-polysocial/projects/1) (private: sign in to GitHub with access to it). The Product Backlog is draft items, and Sprint tasks are issues.
-- **Wiki:** [Home](https://github.com/swent-polysocial/PolySocial/wiki), with the [Team Agreement](https://github.com/swent-polysocial/PolySocial/wiki/Team-Agreement) and [Architecture Diagram](https://github.com/swent-polysocial/PolySocial/wiki/Architecture-Diagram)
-- **Course:** [SwEnt project guidelines](https://github.com/swent-epfl/public/tree/main/project)
-
-## Contributing
+### Contributing
 
 Teammates and AI coding agents follow the same documents:
 
-- The wiki's [Team Agreement](https://github.com/swent-polysocial/PolySocial/wiki/Team-Agreement): how we work (Scrum, branches, commits, reviews, Definition of Done). It wins on any process question.
-- [`AGENTS.md`](AGENTS.md): the same rules for AI coding agents, with the project's fixed decisions, the architecture rules, the build and test commands and the Definition of Done.
-- [`CONTEXT.md`](CONTEXT.md): the current state, the design decisions in force, the known traps and the open questions. Read it before starting; a PR that changes a decision updates it.
-- [`MODULARITY.md`](MODULARITY.md): how to find existing code and reuse it only where it truly fits, before writing new code.
-- [`.github/skills/code-review/SKILL.md`](.github/skills/code-review/SKILL.md): the code-review skill, which reviews a PR or a local diff against the team's checklist.
-- The wiki's [Agentic Workflow](https://github.com/swent-polysocial/PolySocial/wiki/Agentic-Workflow): how the team develops PolySocial with AI coding agents, using these documents.
+- The wiki's [Team Agreement](https://github.com/swent-polysocial/PolySocial/wiki/Team-Agreement) says how we work and wins on any process question. [Git Conventions](https://github.com/swent-polysocial/PolySocial/wiki/Git-Conventions) covers branches, commits and pull requests.
+- [`AGENTS.md`](AGENTS.md) holds the same rules for coding agents, with the architecture rules, the checks to run and the Definition of Done. The wiki's [Agentic Workflow](https://github.com/swent-polysocial/PolySocial/wiki/Agentic-Workflow) shows how the team works with agents, and the [code-review skill](.github/skills/code-review/SKILL.md) checks a change against the team's checklist.
+- [`CONTEXT.md`](CONTEXT.md) records the decisions in force and the known traps. [`MODULARITY.md`](MODULARITY.md) explains how to reuse existing code.
+- [`docs/Operations.md`](docs/Operations.md) has the deploys and the maintenance scripts. Nothing deploys by itself: after a merge that changes the Security Rules, the indexes or the Cloud Functions, its author deploys by hand or asks a teammate to.
 
-In short:
+In short: one issue, one branch, one pull request, described with [the template](.github/pull_request_template.md). Conventional Commit messages, for example `feat: add event map`. `./gradlew ktfmtFormat` before every commit. At least one teammate approves before a rebase merge. AI contributions are named in a comment at the top of each file.
 
-- One issue, one branch, one PR: `feature/<issue>-<slug>`, `fix/…`, `chore/…`. PR descriptions follow [the template](.github/pull_request_template.md).
-- Conventional Commit messages, for example `feat: add event map`.
-- `./gradlew ktfmtFormat` before every commit, and the checks in [Running and testing](docs/Operations.md#running-and-testing) before a PR is ready for review.
-- At least one teammate approves before a PR is rebase-merged; a Security Rules change also needs the reviewer's sign-off and a deploy after the merge (see [Deploying to Firebase](docs/Operations.md#deploying-to-firebase)).
-- AI contributions are acknowledged in a comment at the top of each file.
+### Links
+
+- **Design:** [Figma mockups, page M3](https://www.figma.com/design/7Gt7tmy1ikpNyNBh1P6QdY/App-Mockup?node-id=1930-1634)
+- **Wiki:** [Home](https://github.com/swent-polysocial/PolySocial/wiki), with the team's process, the milestone deliverables and the [Architecture Diagram](https://github.com/swent-polysocial/PolySocial/wiki/Architecture-Diagram)
+- **Scrum Board:** [GitHub Project](https://github.com/orgs/swent-polysocial/projects/1) (private: sign in to GitHub with access to it)
+- **Course:** [SwEnt project guidelines](https://github.com/swent-epfl/public/tree/main/project)
 
 ## Team
 
