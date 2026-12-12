@@ -6,6 +6,7 @@
 // unsent placeholder and Unsend's menu on the student's own messages, #436).
 // Contributors: Claude (Opus 5.5, Anthropic) (pending and Not sent messages, from #640's Figma
 // section 31, #642).
+// Contributors: Claude (Opus 5.5, Anthropic) (the sync note below the offline banner, #643).
 package com.polysocial.ui.chat
 
 import androidx.compose.foundation.background
@@ -91,6 +92,7 @@ internal object ChatTags {
   const val RETRY_SEND = "chat_retry_send"
   const val OFFLINE = "chat_offline"
   const val TIMELINE = "chat_timeline"
+  const val SYNC_NOTE = "chat_sync_note"
 
   /** The state under the student's own message [id] while it isn't stored (#642). */
   fun state(id: String) = "chat_message_state_$id"
@@ -100,6 +102,20 @@ internal object ChatTags {
 
   /** Delete on the Not sent message [id]. */
   fun deleteNotSent(id: String) = "chat_not_sent_delete_$id"
+}
+
+/**
+ * "Changes waiting to sync" (#643, Figma section 31): shown below the offline banner, or where it
+ * would be when online, while [ChatSyncViewModel.waitingToSync].
+ */
+@Composable
+internal fun SyncNote(modifier: Modifier = Modifier) {
+  Text(
+      stringResource(R.string.chat_sync_note),
+      modifier.testTag(ChatTags.SYNC_NOTE),
+      color = Ink3,
+      style = MaterialTheme.typography.labelMedium,
+  )
 }
 
 /** How one of the student's own messages looks while it isn't stored on the server (#642). */
@@ -126,6 +142,9 @@ private enum class Delivery {
  * ([onRetryQueued]) and Delete ([onDeleteQueued]). Without [onRetryQueued] (a chat the student can
  * no longer write in), a Not sent message offers Delete only. The offline banner says
  * [offlineText].
+ *
+ * With [waitingToSync], the sync note shows below the offline banner, or at the top when online
+ * (#643).
  */
 @Composable
 internal fun ChatTimeline(
@@ -145,6 +164,7 @@ internal fun ChatTimeline(
     onRetryQueued: ((String) -> Unit)? = null,
     onDeleteQueued: (String) -> Unit = {},
     offlineText: Int = R.string.chat_offline,
+    waitingToSync: Boolean = false,
 ) {
   val pending = draft.takeIf { it.stage == ChatDraft.Stage.SENDING }
   val shown = messages.filterNot { pending?.id == it.id }
@@ -158,6 +178,9 @@ internal fun ChatTimeline(
           ChatTags.OFFLINE,
           Modifier.padding(12.dp),
       )
+    }
+    if (waitingToSync) {
+      SyncNote(Modifier.padding(start = 12.dp, end = 12.dp, top = if (offline) 0.dp else 12.dp))
     }
     if (shown.isEmpty() && outbox.isEmpty() && pending == null) {
       empty()

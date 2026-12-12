@@ -1,5 +1,6 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, #364).
 // Contributors: Claude (Opus 5.5, Anthropic) (the one-to-one chats' fake, #432).
+// Contributors: Claude (Opus 5.5, Anthropic) (the sync note ViewModel passed in, #643).
 package com.polysocial.ui.chat
 
 import android.app.Application
@@ -76,9 +77,14 @@ class ChatsRouteTest {
             FakeNetworkMonitor(),
             Clock.fixed(Instant.parse("2030-01-02T11:00:00Z"), ZoneId.of("Europe/Zurich")),
         )
+    val syncViewModel = ChatSyncViewModel(emptyChatOutbox())
     composeTestRule.setContent {
       PolySocialTheme {
-        ChatsRoute(onOpenChat = { e, g -> opened += e to g }, viewModel = viewModel)
+        ChatsRoute(
+            onOpenChat = { e, g -> opened += e to g },
+            viewModel = viewModel,
+            syncViewModel = syncViewModel,
+        )
       }
     }
     composeTestRule.waitForIdle()

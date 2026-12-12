@@ -2,6 +2,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the one-to-one chat screen, from #430's frames,
 // #431; Unsend's menu, confirmation and failure notice, #436).
 // Contributors: Claude (Opus 5.5, Anthropic) (pending and Not sent messages, #642).
+// Contributors: Claude (Opus 5.5, Anthropic) (the sync note, #643).
 package com.polysocial.ui.chat
 
 import androidx.compose.foundation.background
@@ -59,8 +60,10 @@ internal object OneToOneChatTags {
 internal fun OneToOneChatRoute(
     onBack: () -> Unit,
     viewModel: OneToOneChatViewModel = hiltViewModel(),
+    syncViewModel: ChatSyncViewModel = hiltViewModel(),
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
+  val waitingToSync by syncViewModel.waitingToSync.collectAsStateWithLifecycle()
   val today by viewModel.today.collectAsStateWithLifecycle()
   Column(Modifier.fillMaxSize().background(Surface).imePadding().testTag(OneToOneChatTags.SCREEN)) {
     OneToOneChatHeader(state.friend, onBack)
@@ -96,6 +99,7 @@ internal fun OneToOneChatRoute(
                     if (history.messages.isEmpty() && state.queued.isEmpty())
                         R.string.one_to_one_chat_offline_first
                     else R.string.chat_offline,
+                waitingToSync = waitingToSync,
             )
       }
       val unsend = state.unsend

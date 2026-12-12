@@ -1,6 +1,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, #364; one-to-one rows and the
 // partly failed note, #432; an unsent latest message, #436; in a group chat, #440).
 // Contributors: Claude (Opus 5.5, Anthropic) (unread rows, #458).
+// Contributors: Claude (Opus 5.5, Anthropic) (the sync note, #643).
 package com.polysocial.ui.chat
 
 import android.app.Application
@@ -15,6 +16,8 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -64,6 +67,7 @@ class ChatsScreenTest {
       state: ChatsUiState,
       withDeleteForMe: Boolean = true,
       withGroupDeleteForMe: Boolean = false,
+      waitingToSync: Boolean = false,
   ) {
     composeTestRule.setContent {
       PolySocialTheme {
@@ -75,6 +79,7 @@ class ChatsScreenTest {
             onDeleteForMe = if (withDeleteForMe) ({ deletedForMe += it }) else null,
             onDeleteGroupChatForMe =
                 if (withGroupDeleteForMe) ({ e, g -> deletedGroupsForMe += e to g }) else null,
+            waitingToSync = waitingToSync,
         )
       }
     }
@@ -244,6 +249,27 @@ class ChatsScreenTest {
 
     composeTestRule.onNodeWithTag(ChatsTags.OFFLINE_BANNER).assertIsDisplayed()
     composeTestRule.onNodeWithTag(ChatsTags.row("party", "g1")).assertIsDisplayed()
+  }
+
+  @Test
+  fun waitingToSync_showsTheNoteBelowTheOfflineBanner() {
+    show(ChatsUiState.Chats(listOf(row("g1")), isOffline = true), waitingToSync = true)
+
+    val banner = composeTestRule.onNodeWithTag(ChatsTags.OFFLINE_BANNER).getBoundsInRoot()
+    val note =
+        composeTestRule
+            .onNodeWithTag(ChatTags.SYNC_NOTE)
+            .assertTextEquals("Changes waiting to sync")
+            .getBoundsInRoot()
+    assertTrue(note.top >= banner.bottom)
+    composeTestRule.onNodeWithTag(ChatsTags.row("party", "g1")).assertIsDisplayed()
+  }
+
+  @Test
+  fun nothingWaitingToSync_showsNoNote() {
+    show(ChatsUiState.Chats(listOf(row("g1")), isOffline = true))
+
+    composeTestRule.onNodeWithTag(ChatTags.SYNC_NOTE).assertDoesNotExist()
   }
 
   @Test
