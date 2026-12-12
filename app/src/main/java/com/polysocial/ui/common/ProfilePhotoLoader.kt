@@ -1,10 +1,9 @@
 // Contributors: Claude
-package com.polysocial.ui.profile
+package com.polysocial.ui.common
 
 import com.polysocial.model.user.ProfilePhotoRepository
 import com.polysocial.model.user.ProfilePhotoResult
 import com.polysocial.model.user.PublicProfile
-import com.polysocial.ui.common.ShownPhoto
 import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job

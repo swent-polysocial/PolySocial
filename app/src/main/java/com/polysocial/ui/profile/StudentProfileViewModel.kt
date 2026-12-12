@@ -23,6 +23,7 @@ import com.polysocial.model.user.PublicProfile
 import com.polysocial.model.user.PublicProfileRepository
 import com.polysocial.model.user.PublicProfileResult
 import com.polysocial.model.user.getPublicProfileWithCache
+import com.polysocial.ui.common.ProfilePhotoLoader
 import com.polysocial.ui.common.ShownPhoto
 import com.polysocial.ui.friend.FriendButton
 import com.polysocial.ui.friend.FriendCard

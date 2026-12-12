@@ -7,6 +7,7 @@ import com.polysocial.model.auth.AuthRepository
 import com.polysocial.model.user.ProfilePhotoRepository
 import com.polysocial.model.user.PublicProfileRepository
 import com.polysocial.model.user.getPublicProfileWithCache
+import com.polysocial.ui.common.ProfilePhotoLoader
 import com.polysocial.ui.common.ShownPhoto
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
