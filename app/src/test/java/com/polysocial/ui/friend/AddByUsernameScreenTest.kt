@@ -24,6 +24,7 @@ import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.friend.FakeFriendRepository
 import com.polysocial.model.network.FakeNetworkMonitor
+import com.polysocial.model.user.FakeProfilePhotoRepository
 import com.polysocial.model.user.FakePublicProfileRepository
 import com.polysocial.model.user.FakeUsernameRepository
 import com.polysocial.model.user.PublicProfile
@@ -148,7 +149,8 @@ class AddByUsernameScreenTest {
 
   private fun renderFriends() {
     // Built once, outside composition, as hiltViewModel() would.
-    val friendsList = FriendsViewModel(auth, friends, profiles, network)
+    val friendsList =
+        FriendsViewModel(auth, friends, profiles, network, FakeProfilePhotoRepository("alice"))
     val lookup = AddByUsernameViewModel(auth, usernames, profiles, friends)
     compose.setContent {
       PolySocialTheme {

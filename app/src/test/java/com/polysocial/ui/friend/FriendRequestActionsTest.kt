@@ -1,5 +1,6 @@
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared Kotlin test fixtures, #502).
-// Contributors: OpenAI Codex (6.2 Sol, high; friend request action and race tests, #361).
+// Contributors: OpenAI Codex (6.2 Sol, high; friend request action and race tests, #361);
+// Claude.
 package com.polysocial.ui.friend
 
 import com.polysocial.model.auth.AuthUser
@@ -11,6 +12,7 @@ import com.polysocial.model.friend.FriendshipActionResult
 import com.polysocial.model.friend.FriendshipStatus
 import com.polysocial.model.friend.testFriendship
 import com.polysocial.model.network.FakeNetworkMonitor
+import com.polysocial.model.user.FakeProfilePhotoRepository
 import com.polysocial.model.user.FakePublicProfileRepository
 import com.polysocial.utils.MainDispatcherRule
 import java.time.Instant
@@ -39,7 +41,13 @@ class FriendRequestActionsTest {
   private fun create(repository: FriendRepository = friends): FriendsViewModel {
     friends.seedFriendship(incoming)
     friends.seedFriendship(sent)
-    return FriendsViewModel(auth, repository, FakePublicProfileRepository(), network)
+    return FriendsViewModel(
+        auth,
+        repository,
+        FakePublicProfileRepository(),
+        network,
+        FakeProfilePhotoRepository("me"),
+    )
   }
 
   private fun FriendsViewModel.rows() = (uiState.value.content as FriendsContent.ListContent).rows
