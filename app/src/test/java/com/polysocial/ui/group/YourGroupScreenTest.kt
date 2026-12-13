@@ -9,6 +9,8 @@
 package com.polysocial.ui.group
 
 import android.content.Context
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
@@ -41,6 +43,8 @@ import com.polysocial.model.user.FakeProfilePhotoRepository
 import com.polysocial.model.user.FakePublicProfileRepository
 import com.polysocial.model.user.ProfilePhotoResult
 import com.polysocial.model.user.PublicProfile
+import com.polysocial.model.user.PublicProfileRepository
+import com.polysocial.model.user.PublicProfileResult
 import com.polysocial.ui.event.detail.EventDetailViewModel
 import com.polysocial.ui.theme.PolySocialTheme
 import com.polysocial.utils.MainDispatcherRule
@@ -52,6 +56,7 @@ import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
@@ -459,6 +464,52 @@ class YourGroupScreenTest {
     assertArrayEquals(byteArrayOf(1), viewModel.state.value.photos.getValue("peer").jpeg)
   }
 
+  @Test
+  fun aMemberWhoseProfileNeverAnswers_forgetsNothing_andTheOthersShowTheirPhotos() {
+    withPhoto("peer", byteArrayOf(1))
+    groups.seedGroup(EVENT, listOf(ME, "peer", "slow"))
+    val viewModel =
+        show(
+            publicProfiles =
+                object : PublicProfileRepository by profiles {
+                  override suspend fun getPublicProfile(uid: String): PublicProfileResult =
+                      if (uid == "slow") awaitCancellation() else profiles.getPublicProfile(uid)
+                }
+        )
+
+    main.dispatcher.scheduler.advanceTimeBy(10_001)
+    settle()
+
+    assertArrayEquals(byteArrayOf(1), viewModel.state.value.photos.getValue("peer").jpeg)
+    text(R.string.group_unknown_member).assertIsDisplayed()
+    // Only your own photo is forgotten, since your profile shows none; never the slow member's.
+    assertEquals(listOf(ME), photos.forgotten)
+    // The photos add no profile read: each member's is read once, for the roster.
+    assertEquals(listOf(ME, "peer"), profiles.requestedUids.flatten().sorted())
+  }
+
+  @Test
+  fun aFailedPhotoRead_isReadAgainWhenTheScreenComesBack() {
+    withPhoto("peer", byteArrayOf(1))
+    photos.readFailures["peer"] = ProfilePhotoResult.NetworkError
+    groups.seedGroup(EVENT, listOf(ME, "peer"))
+    val visible = mutableStateOf(true)
+    val viewModel = show(visible = visible)
+    assertEquals(emptyMap<String, Any>(), viewModel.state.value.photos)
+
+    photos.readFailures.clear()
+    visible.value = false
+    settle()
+    visible.value = true
+    settle()
+
+    assertArrayEquals(byteArrayOf(1), viewModel.state.value.photos.getValue("peer").jpeg)
+    assertEquals(
+        listOf("peer" to FIRST, "peer" to FIRST),
+        photos.reads.filter { it.first == "peer" },
+    )
+  }
+
   /** Gives [uid]'s public profile a photo of [jpeg], changed at [at]. */
   private fun withPhoto(uid: String, jpeg: ByteArray, at: Instant = FIRST) {
     profiles.profiles[uid] = profiles.profiles.getValue(uid).copy(photoUpdatedAt = at)
@@ -478,13 +529,18 @@ class YourGroupScreenTest {
     clock = Clock.fixed(Instant.parse("2026-03-02T19:10:00Z"), ZoneId.of("Europe/Zurich"))
   }
 
-  private fun show(repository: GroupRepository = groups): YourGroupViewModel {
+  /** Shows Your group, while [visible] is true, as a screen the student can leave and reopen. */
+  private fun show(
+      repository: GroupRepository = groups,
+      publicProfiles: PublicProfileRepository = profiles,
+      visible: State<Boolean> = mutableStateOf(true),
+  ): YourGroupViewModel {
     val viewModel =
         YourGroupViewModel(
             SavedStateHandle(mapOf(EventDetailViewModel.EVENT_ID_ARG to EVENT)),
             events,
             repository,
-            profiles,
+            publicProfiles,
             photos,
             checkIns,
             FakeAuthRepository(AuthUser(ME, "test@epfl.ch", true)),
@@ -493,12 +549,14 @@ class YourGroupScreenTest {
         )
     compose.setContent {
       PolySocialTheme {
-        YourGroupRoute(
-            { backs++ },
-            { left++ },
-            onOpenMember = { opened += it },
-            viewModel = viewModel,
-        )
+        if (visible.value) {
+          YourGroupRoute(
+              { backs++ },
+              { left++ },
+              onOpenMember = { opened += it },
+              viewModel = viewModel,
+          )
+        }
       }
     }
     settle()
