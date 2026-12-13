@@ -34,7 +34,9 @@ import com.polysocial.model.group.GroupRepository
 import com.polysocial.model.group.GroupWriteResult
 import com.polysocial.model.group.MyGroupsResult
 import com.polysocial.model.network.FakeNetworkMonitor
+import com.polysocial.model.user.FakeProfilePhotoRepository
 import com.polysocial.model.user.FakePublicProfileRepository
+import com.polysocial.model.user.ProfilePhotoResult
 import com.polysocial.model.user.PublicProfile
 import com.polysocial.utils.MainDispatcherRule
 import com.polysocial.utils.MutableTestClock
@@ -53,9 +55,11 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -79,6 +83,7 @@ class ChatsViewModelTest {
               .toMutableMap()
       )
   private val network = FakeNetworkMonitor()
+  private val photos = FakeProfilePhotoRepository(ME)
   private val friends = FakeFriendRepository(currentUid = ME)
   private val oneToOne =
       FakeOneToOneChatRepository(currentUid = ME).apply { friendshipOf = friends::friendship }
@@ -110,6 +115,7 @@ class ChatsViewModelTest {
           friendRepository,
           events,
           profiles,
+          photos,
           authRepository,
           network,
           clock,
@@ -1954,6 +1960,193 @@ class ChatsViewModelTest {
 
     assertEquals(listOf("group-2"), viewModel.listedGroups())
     assertEquals(1, listeners)
+  }
+
+  // ---- Profile photos (#666) ----
+
+  private val firstPhoto: Instant = Instant.parse("2029-12-01T10:00:00Z")
+  private val secondPhoto: Instant = Instant.parse("2029-12-05T10:00:00Z")
+
+  /** Gives [uid]'s public profile a photo, [jpeg], changed at [at]. */
+  private fun withPhoto(uid: String, jpeg: ByteArray, at: Instant = firstPhoto) {
+    profiles.profiles[uid] = profiles.profiles.getValue(uid).copy(photoUpdatedAt = at)
+    photos.photos[uid] = jpeg
+  }
+
+  /** The chat with [uid], holding their message at noon; returns its pair ID. */
+  private fun chatWith(uid: String): String {
+    val pairId = checkNotNull(friendshipId(ME, uid))
+    oneToOne.seedChat(pairId)
+    oneToOne.seedMessage(pairId, "p-$uid", uid, "Hi", NOON)
+    return pairId
+  }
+
+  /** The photo the one-to-one row [pairId] shows, as its JPEG, or null for the initials. */
+  private fun ChatsViewModel.photoOf(pairId: String): ByteArray? =
+      oneToOneRows().single { it.pairId == pairId }.photo?.jpeg
+
+  @Test
+  fun aFriendsPhoto_showsInTheirRow_fromTheProfileTheListAlreadyRead() {
+    withPhoto("lea", byteArrayOf(1))
+    // Tom has a photo too, but he is only in a group, whose row keeps its event's tile.
+    withPhoto("tom", byteArrayOf(2))
+    groups.seedGroup("party", listOf(ME, "lea", "tom"))
+    chatWith("lea")
+
+    val viewModel = viewModel()
+    runPending()
+
+    assertArrayEquals(byteArrayOf(1), viewModel.photoOf(leaChat))
+    assertEquals(listOf("lea" to firstPhoto), photos.reads)
+    assertEquals(listOf("lea", "tom"), profiles.requestedUids.flatten().sorted())
+  }
+
+  @Test
+  fun twoFriendsPhotos_eachShowInTheirOwnRow() {
+    withPhoto("lea", byteArrayOf(1))
+    withPhoto("tom", byteArrayOf(2))
+    val tomChat = chatWith("tom")
+    chatWith("lea")
+
+    val viewModel = viewModel()
+    runPending()
+
+    assertArrayEquals(byteArrayOf(1), viewModel.photoOf(leaChat))
+    assertArrayEquals(byteArrayOf(2), viewModel.photoOf(tomChat))
+  }
+
+  @Test
+  fun noPhoto_noProfile_orADeletedAccount_showTheInitials_andForgetTheCachedPhotoOnce() {
+    val tomChat = chatWith("tom")
+    val ghostChat = chatWith("ghost")
+    oneToOne.seedChat(leaChat, uids = listOf(ME))
+    oneToOne.seedMessage(leaChat, "p1", "", "Bye", NOON)
+    val viewModel = viewModel()
+    runPending()
+
+    oneToOne.seedMessage(tomChat, "p2", ME, "Still there?", NOON.plusSeconds(60))
+    runPending()
+
+    assertEquals(
+        listOf(null, null, null),
+        listOf(tomChat, ghostChat, leaChat).map { viewModel.photoOf(it) },
+    )
+    assertEquals(emptyList<Pair<String, Instant>>(), photos.reads)
+    assertEquals(listOf("ghost", "tom"), photos.forgotten.sorted())
+  }
+
+  @Test
+  fun aProfileGoneOnRetry_forgetsTheCachedPhoto_andItsReturnShowsItAgain() {
+    withPhoto("lea", byteArrayOf(1))
+    val lea = profiles.profiles.getValue("lea")
+    chatWith("lea")
+    // The groups fail, so the list shows the error and Retry reads the profiles again.
+    groups.readFailure = FakeGroupRepository.ReadFailure.NETWORK
+    val viewModel = viewModel()
+    runPending()
+    assertEquals(listOf("lea" to firstPhoto), photos.reads)
+
+    profiles.profiles.remove("lea")
+    viewModel.retry()
+    runPending()
+    assertEquals(listOf("lea"), photos.forgotten)
+
+    profiles.profiles["lea"] = lea
+    groups.readFailure = null
+    viewModel.retry()
+    runPending()
+
+    assertArrayEquals(byteArrayOf(1), viewModel.photoOf(leaChat))
+    assertEquals(listOf("lea"), photos.forgotten)
+  }
+
+  @Test
+  fun aProfileThatCantBeRead_forgetsNothing_andTheNextListShowsThePhoto() {
+    withPhoto("lea", byteArrayOf(1))
+    chatWith("lea")
+    profiles.failure = FakePublicProfileRepository.Failure.Offline
+    val viewModel = viewModel()
+    runPending()
+    assertNull(viewModel.photoOf(leaChat))
+
+    profiles.failure = null
+    oneToOne.seedMessage(leaChat, "p2", ME, "Still there?", NOON.plusSeconds(60))
+    runPending()
+
+    assertArrayEquals(byteArrayOf(1), viewModel.photoOf(leaChat))
+    assertEquals(emptyList<String>(), photos.forgotten)
+  }
+
+  @Test
+  fun aFailedPhotoRead_showsTheInitials_andIsReadAgainWhenTheChatsAnswerFromTheServer() {
+    withPhoto("lea", byteArrayOf(1))
+    chatWith("lea")
+    val party = groups.seedGroup("party", listOf(ME))
+    photos.readFailures["lea"] = ProfilePhotoResult.NetworkError
+    val viewModel = viewModel()
+    runPending()
+    assertNull(viewModel.photoOf(leaChat))
+
+    photos.readFailures.clear()
+    // Offline, the chats from the cache and a group's new message don't read it again.
+    oneToOne.readFromCache = true
+    runPending()
+    messages.seedMessage("party", party.id, "m1", ME, "Hello", NOON)
+    runPending()
+    assertNull(viewModel.photoOf(leaChat))
+    assertEquals(1, photos.reads.size)
+
+    oneToOne.readFromCache = false
+    runPending()
+
+    assertArrayEquals(byteArrayOf(1), viewModel.photoOf(leaChat))
+    assertEquals(listOf("lea" to firstPhoto, "lea" to firstPhoto), photos.reads)
+  }
+
+  @Test
+  fun aFailedPhotoRead_isReadAgainOnRetry_evenWithTheChatsFromTheCache() {
+    withPhoto("lea", byteArrayOf(1))
+    chatWith("lea")
+    oneToOne.readFromCache = true
+    groups.readFailure = FakeGroupRepository.ReadFailure.NETWORK
+    photos.readFailures["lea"] = ProfilePhotoResult.UnexpectedError
+    val viewModel = viewModel()
+    runPending()
+    assertTrue((viewModel.state.value as ChatsUiState.Chats).partlyFailed)
+    assertNull(viewModel.photoOf(leaChat))
+
+    groups.readFailure = null
+    photos.readFailures.clear()
+    viewModel.retry()
+    runPending()
+
+    assertArrayEquals(byteArrayOf(1), viewModel.photoOf(leaChat))
+    assertEquals(2, photos.reads.size)
+  }
+
+  @Test
+  fun aNewPhotoVersion_keepsThePreviousPhoto_untilItIsRead() {
+    withPhoto("lea", byteArrayOf(1))
+    chatWith("lea")
+    groups.readFailure = FakeGroupRepository.ReadFailure.NETWORK
+    val viewModel = viewModel()
+    runPending()
+    val previous = viewModel.oneToOneRows().single().photo
+
+    // Retry reads Léa's profile again, which now names a new version.
+    withPhoto("lea", byteArrayOf(2), at = secondPhoto)
+    val download = CompletableDeferred<Unit>()
+    photos.readGates["lea"] = download
+    groups.readFailure = null
+    viewModel.retry()
+    runPending()
+    assertSame(previous, viewModel.oneToOneRows().single().photo)
+
+    download.complete(Unit)
+    runPending()
+
+    assertArrayEquals(byteArrayOf(2), viewModel.photoOf(leaChat))
+    assertEquals(listOf("lea" to firstPhoto, "lea" to secondPhoto), photos.reads)
   }
 
   private companion object {

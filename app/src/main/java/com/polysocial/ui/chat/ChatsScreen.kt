@@ -283,8 +283,9 @@ internal fun rowKey(row: ChatListRow): String =
     }
 
 /**
- * A one-to-one row (Figma section 25): the friend's avatar and name, the time, the latest text.
- * With [onDeleteForMe], a long press opens the Delete for me menu (#438).
+ * A one-to-one row (Figma section 25): the friend's avatar (their profile photo when the row has
+ * one, #666) and name, the time, the latest text. With [onDeleteForMe], a long press opens the
+ * Delete for me menu (#438).
  */
 @Composable
 internal fun OneToOneRowItem(
@@ -353,11 +354,12 @@ private fun OneToOneRowContent(row: OneToOneChatRow, name: String?, modifier: Mo
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-      // "?" for a deleted account, as in Figma.
+      // "?" for a deleted account, as in Figma; the friend's photo once read (#666).
       MemberAvatar(
           if (row.friend is ChatListFriend.Named && name != null) studentInitials(name) else "?",
           0,
           size = 48.dp,
+          photo = row.photo,
       )
       Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(

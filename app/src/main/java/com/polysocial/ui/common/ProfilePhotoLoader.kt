@@ -110,12 +110,13 @@ internal class ProfilePhotoLoader(
 }
 
 /**
- * The profile photos of the students a list shows (#666): the Friends list and the group roster.
- * Each student is loaded as [ProfilePhotoLoader] loads one, from the [PublicProfile] the screen
- * already read, so no profile is read again: each version is read once through [repository] (the
- * device's cache first, then Storage) in [scope], at most one read per student at a time, and
- * [photos] holds what each row's avatar draws. Use it from the main thread, as a ViewModel does;
- * the reads stop with [scope], so with the screen's ViewModel.
+ * The profile photos of the students a list shows (#666): the Friends list, the group roster and
+ * the Chats tab's one-to-one rows, which Search chats shares. Each student is loaded as
+ * [ProfilePhotoLoader] loads one, from the [PublicProfile] the screen already read, so no profile
+ * is read again: each version is read once through [repository] (the device's cache first, then
+ * Storage) in [scope], at most one read per student at a time, and [photos] holds what each row's
+ * avatar draws. Use it from the main thread, as a ViewModel does; the reads stop with [scope], so
+ * with the screen's ViewModel.
  */
 internal class ProfilePhotoListLoader(
     private val repository: ProfilePhotoRepository,

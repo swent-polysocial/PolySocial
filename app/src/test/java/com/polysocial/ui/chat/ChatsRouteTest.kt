@@ -25,6 +25,7 @@ import com.polysocial.model.friend.FakeFriendRepository
 import com.polysocial.model.friend.friendshipId
 import com.polysocial.model.group.FakeGroupRepository
 import com.polysocial.model.network.FakeNetworkMonitor
+import com.polysocial.model.user.FakeProfilePhotoRepository
 import com.polysocial.model.user.FakePublicProfileRepository
 import com.polysocial.model.user.PublicProfile
 import com.polysocial.resources.C
@@ -70,6 +71,7 @@ class ChatsRouteTest {
             FakePublicProfileRepository(
                 mutableMapOf("lea" to PublicProfile("lea", "Léa Martin", "IN", "BA3"))
             ),
+            FakeProfilePhotoRepository("me"),
             FakeAuthRepository(AuthUser("me", "me@epfl.ch", true)),
             FakeNetworkMonitor(),
             Clock.fixed(Instant.parse("2030-01-02T11:00:00Z"), ZoneId.of("Europe/Zurich")),
