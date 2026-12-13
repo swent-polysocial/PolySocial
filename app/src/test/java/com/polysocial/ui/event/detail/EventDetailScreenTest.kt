@@ -631,7 +631,7 @@ class EventDetailScreenTest {
 
     composeTestRule
         .onNodeWithTag(EventDetailTags.CANCEL_FAILURE)
-        .assertTextEquals(string(R.string.cancel_event_offline))
+        .assertTextEquals("Couldn't connect, so the event wasn't cancelled. Try again.")
     composeTestRule
         .onNodeWithTag(EventDetailTags.CONFIRM_CANCEL)
         .assertTextEquals(string(R.string.create_event_try_again))

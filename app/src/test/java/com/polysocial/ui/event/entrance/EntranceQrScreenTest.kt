@@ -73,7 +73,9 @@ class EntranceQrScreenTest {
 
     rule
         .onNodeWithTag(EntranceQrTags.MESSAGE)
-        .assertTextEquals(string(R.string.entrance_qr_offline))
+        .assertTextEquals(
+            "Couldn’t connect. Try again to show a code that works: a code older than 2 minutes can’t be used."
+        )
     absent(EntranceQrTags.CODE)
     rule.onNodeWithTag(EntranceQrTags.EMPTY_CARD).assertIsDisplayed()
     rule

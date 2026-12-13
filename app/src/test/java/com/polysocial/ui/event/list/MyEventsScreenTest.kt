@@ -404,16 +404,12 @@ class MyEventsScreenTest {
       }
     }
 
-    composeTestRule
-        .onAllNodesWithText(string(R.string.my_events_remove_offline))
-        .assertCountEquals(1)
+    composeTestRule.onAllNodesWithText("Couldn't connect. Try again.").assertCountEquals(1)
     composeTestRule.mainClock.advanceTimeBy(10_000)
     composeTestRule.waitForIdle()
 
     assertEquals(1, messagesShown)
-    composeTestRule
-        .onAllNodesWithText(string(R.string.my_events_remove_offline))
-        .assertCountEquals(0)
+    composeTestRule.onAllNodesWithText("Couldn't connect. Try again.").assertCountEquals(0)
   }
 
   @Test

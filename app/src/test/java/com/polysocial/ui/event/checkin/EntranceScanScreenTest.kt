@@ -130,13 +130,16 @@ class EntranceScanScreenTest {
             EntranceScanProblem.INVALID_CODE to ("Can’t use this code" to "Scan again"),
             EntranceScanProblem.WRONG_EVENT to ("Wrong event" to "Scan again"),
             EntranceScanProblem.EXPIRED to ("This code has expired" to "Scan again"),
-            EntranceScanProblem.OFFLINE to ("You’re offline" to "Try again"),
+            EntranceScanProblem.OFFLINE to ("Couldn’t connect" to "Try again"),
             EntranceScanProblem.FAILED to ("Couldn’t confirm your check-in" to "Scan again"),
             EntranceScanProblem.CAMERA_FAILED to ("Camera couldn’t start" to "Try again"),
         )
     for ((problem, texts) in sheets) {
       compose.runOnIdle { state.value = EntranceScanState.Problem(problem) }
       compose.onNodeWithTag(tags.sheetTitle).assertTextEquals(texts.first)
+      if (problem == EntranceScanProblem.OFFLINE) {
+        compose.onNodeWithText("Try again to check in with this code.").assertIsDisplayed()
+      }
       compose.onNodeWithText(texts.second).assertIsDisplayed()
       compose.onNodeWithTag(tags.sheetAction).performClick()
       compose.onNodeWithTag(tags.back).performClick()

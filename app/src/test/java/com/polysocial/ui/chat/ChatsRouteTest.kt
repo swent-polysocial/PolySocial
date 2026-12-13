@@ -162,7 +162,7 @@ class ChatsRouteTest {
     deleteLeasChatFromItsRow()
 
     composeTestRule.onNodeWithTag(ChatsTags.DELETE_FOR_ME_NOTICE).assertExists()
-    composeTestRule.onNodeWithText("You’re offline. Couldn’t delete the chat.").assertExists()
+    composeTestRule.onNodeWithText("Couldn’t connect. Couldn’t delete the chat.").assertExists()
     composeTestRule.onNodeWithTag(ChatsTags.oneToOneRow(leaChat)).assert(hasText("Léa Martin"))
 
     oneToOne.online = true
@@ -211,7 +211,7 @@ class ChatsRouteTest {
 
     deleteFromItsRow(row)
 
-    composeTestRule.onNodeWithText("You’re offline. Couldn’t delete the chat.").assertExists()
+    composeTestRule.onNodeWithText("Couldn’t connect. Couldn’t delete the chat.").assertExists()
     composeTestRule.onNodeWithTag(row).assert(hasText("Balélec warm-up"))
 
     messages.online = true

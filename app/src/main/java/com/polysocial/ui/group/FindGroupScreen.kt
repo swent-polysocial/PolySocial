@@ -5,6 +5,9 @@
 // Contributors: OpenAI Codex (shared the group header, event summary and member presentation,
 // #234).
 // Contributors: OpenAI Codex (shared group navigation header and category tile with chat, #238).
+// Contributors: Gemini 4 Neon (high; use find_group_network_error for write NetworkError snackbar
+// while keeping find_group_offline for the offline banner, #659, under Lucas Pinto Ricardo's
+// supervision and approval).
 package com.polysocial.ui.group
 
 import androidx.compose.foundation.background
@@ -567,7 +570,7 @@ private val FindGroupMessage.text: Int
         FindGroupMessage.ALREADY_IN_GROUP -> R.string.find_group_already_in_group
         FindGroupMessage.GROUP_GONE -> R.string.find_group_gone
         FindGroupMessage.EVENT_GONE -> R.string.find_group_event_gone
-        FindGroupMessage.OFFLINE -> R.string.find_group_offline
+        FindGroupMessage.OFFLINE -> R.string.find_group_network_error
         FindGroupMessage.UNEXPECTED -> R.string.find_group_unexpected
       }
 

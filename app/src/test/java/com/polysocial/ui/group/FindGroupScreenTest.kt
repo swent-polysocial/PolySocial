@@ -211,7 +211,7 @@ class FindGroupScreenTest {
     groups.writeFailure = GroupWriteResult.NetworkError
     rule.onNodeWithTag(FindGroupTags.join(group.id)).performClick()
     settle()
-    rule.onNodeWithText(string(R.string.find_group_offline)).assertIsDisplayed()
+    rule.onNodeWithText("Couldn't connect. Try again to join or start a group.").assertIsDisplayed()
 
     groups.writeFailure = GroupWriteResult.UnexpectedError
     rule.onNodeWithTag(FindGroupTags.join(group.id)).performClick()
@@ -227,6 +227,9 @@ class FindGroupScreenTest {
     showRoute()
 
     rule.onNodeWithTag(FindGroupTags.OFFLINE_BANNER).assertIsDisplayed()
+    rule
+        .onNodeWithText("You're offline. Joining or starting a group needs a connection.")
+        .assertIsDisplayed()
     rule.onNodeWithTag(FindGroupTags.join(group.id)).assertIsNotEnabled()
     rule.onNodeWithTag(FindGroupTags.START).assertIsNotEnabled()
     assertEquals(listOf("lea"), groups.groupsOf(EVENT).single().memberUids)

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the event album's screen and the row that opens it, from Figma section 26, #426; frame 23, from the #618 review; the full-screen photo, #426 part 3; adding photos, #388; plurals and a locale's percentage, after Lucas's #637 review); Konstantinos Perdikeas (directed, reviewed and owns it). -->
+<!-- Contributors: Gemini 4 Neon (high; reworded album photo delete NetworkError to "Couldn't connect", #659, under Lucas Pinto Ricardo's supervision and approval). -->
 <resources>
     <string name="album_title">Event album</string>
     <plurals name="album_entry_count">
@@ -39,7 +40,7 @@
     <string name="album_photo_delete_body">It’s removed from the album for everyone who was there. This can’t be undone.</string>
     <string name="album_photo_delete_confirm">Delete</string>
     <string name="album_photo_delete_cancel">Cancel</string>
-    <string name="album_photo_delete_offline">You’re offline. Nothing changed.</string>
+    <string name="album_photo_delete_offline">Couldn’t connect. Nothing changed.</string>
     <string name="album_photo_delete_failed">Couldn’t delete the photo.</string>
     <string name="album_photo_try_again">Try again</string>
     <!-- Adding photos (#388, Figma section 26, frames 02, 04, 07 to 10, 21, 24 and 25). -->

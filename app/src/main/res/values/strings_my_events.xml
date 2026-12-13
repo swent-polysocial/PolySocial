@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Contributors: Claude Opus 5.5 (medium) (My events texts from the Figma section 12 frames, #204). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) wrote the "couldn't be loaded" row's texts, #320 (no Figma frame). -->
+<!-- Contributors: Gemini 4 Neon (high; reworded remove-registration NetworkError to "Couldn't connect", #659, under Lucas Pinto Ricardo's supervision and approval). -->
 <resources>
     <string name="events_segment_upcoming">Upcoming</string>
     <string name="events_segment_my_events">My events</string>
@@ -20,7 +21,7 @@
     <string name="my_events_unavailable_title">Event no longer available</string>
     <string name="my_events_unavailable_body">Cancelled, or you can no longer see it</string>
     <string name="my_events_remove">Remove</string>
-    <string name="my_events_remove_offline">You\'re offline. Try again once you\'re back online.</string>
+    <string name="my_events_remove_offline">Couldn\'t connect. Try again.</string>
     <string name="my_events_remove_failed">Couldn\'t remove it. Try again.</string>
     <plurals name="my_events_not_saved">
         <item quantity="one">%d event isn\'t saved on this device</item>
