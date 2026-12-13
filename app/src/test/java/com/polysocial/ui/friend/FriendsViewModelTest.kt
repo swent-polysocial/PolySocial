@@ -558,6 +558,67 @@ class FriendsViewModelTest {
     assertEquals(emptyList<String>(), photos.forgotten)
   }
 
+  @Test
+  fun aFailedPhotoRead_isReadAgainOnRetry_withoutReadingTheProfileAgain() = runTest {
+    profiles.profiles["lea"] = lea.copy(photoUpdatedAt = photoTime)
+    photos.photos["lea"] = byteArrayOf(1, 2)
+    photos.readFailures["lea"] = ProfilePhotoResult.UnexpectedError
+    friends.seedFriendship(accepted)
+    val vm = create()
+    runCurrent()
+    friends.failListeners()
+    runCurrent()
+    assertEquals(FriendsContent.Error, vm.uiState.value.content)
+
+    photos.readFailures.clear()
+    vm.retryLoad()
+    runCurrent()
+
+    assertArrayEquals(byteArrayOf(1, 2), vm.photos.value.getValue("lea").jpeg)
+    assertEquals(listOf("lea" to photoTime, "lea" to photoTime), photos.reads)
+    assertEquals(1, profiles.requestedUids.size)
+  }
+
+  @Test
+  fun aMissingPeerListedAgain_whoseProfileCantBeRead_forgetsNothingMore() = runTest {
+    friends.seedFriendship(outgoing)
+    val vm = create()
+    runCurrent()
+    // The server finds no profile for Tom.
+    assertEquals(listOf("tom"), photos.forgotten)
+
+    friends.deleteFriendship(outgoing.id)
+    runCurrent()
+    profiles.failure = FakePublicProfileRepository.Failure.Offline
+    friends.seedFriendship(outgoing)
+    runCurrent()
+
+    assertNull(vm.list().rows.single().profile)
+    assertEquals(listOf("tom"), photos.forgotten)
+  }
+
+  @Test
+  fun aFailedPhotoRead_isReadAgainWhenTheDeviceReconnects_notWhenItGoesOffline() = runTest {
+    profiles.profiles["lea"] = lea.copy(photoUpdatedAt = photoTime)
+    photos.photos["lea"] = byteArrayOf(1, 2)
+    photos.readFailures["lea"] = ProfilePhotoResult.NetworkError
+    friends.seedFriendship(accepted)
+    val vm = create()
+    runCurrent()
+
+    photos.readFailures.clear()
+    network.online = false
+    runCurrent()
+    assertEquals(1, photos.reads.size)
+    assertEquals(emptyMap<String, Any>(), vm.photos.value)
+
+    network.online = true
+    runCurrent()
+
+    assertArrayEquals(byteArrayOf(1, 2), vm.photos.value.getValue("lea").jpeg)
+    assertEquals(2, photos.reads.size)
+  }
+
   private fun friendship(peer: String, sender: String, status: FriendshipStatus) =
       testFriendship(
           "me",
