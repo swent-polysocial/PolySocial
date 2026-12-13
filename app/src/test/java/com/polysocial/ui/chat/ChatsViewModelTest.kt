@@ -2149,6 +2149,46 @@ class ChatsViewModelTest {
     assertEquals(listOf("lea" to firstPhoto, "lea" to secondPhoto), photos.reads)
   }
 
+  @Test
+  fun aPhotoBeingRead_showsTheInitials_andAServerAnswerMeanwhileDoesntReadItTwice() {
+    withPhoto("lea", byteArrayOf(1))
+    chatWith("lea")
+    val download = CompletableDeferred<Unit>()
+    photos.readGates["lea"] = download
+    val viewModel = viewModel()
+    runPending()
+    assertNull(viewModel.photoOf(leaChat))
+
+    // Léa's next message, from the server, while her photo is still being read.
+    oneToOne.seedMessage(leaChat, "p2", "lea", "Here?", NOON.plusSeconds(60))
+    runPending()
+    assertNull(viewModel.photoOf(leaChat))
+
+    download.complete(Unit)
+    runPending()
+
+    assertArrayEquals(byteArrayOf(1), viewModel.photoOf(leaChat))
+    assertEquals(listOf("lea" to firstPhoto), photos.reads)
+  }
+
+  @Test
+  fun aFailedPhotoRead_isReadAgain_whenAOneToOneMessageArrivesFromTheServer() {
+    withPhoto("lea", byteArrayOf(1))
+    chatWith("lea")
+    photos.readFailures["lea"] = ProfilePhotoResult.NetworkError
+    val viewModel = viewModel()
+    runPending()
+    assertNull(viewModel.photoOf(leaChat))
+
+    // Online all along: a new message, not a reconnection, answers from the server.
+    photos.readFailures.clear()
+    oneToOne.seedMessage(leaChat, "p2", "lea", "Here?", NOON.plusSeconds(60))
+    runPending()
+
+    assertArrayEquals(byteArrayOf(1), viewModel.photoOf(leaChat))
+    assertEquals(listOf("lea" to firstPhoto, "lea" to firstPhoto), photos.reads)
+  }
+
   private companion object {
     const val ME = "me"
 
