@@ -2189,6 +2189,57 @@ class ChatsViewModelTest {
     assertEquals(listOf("lea" to firstPhoto, "lea" to firstPhoto), photos.reads)
   }
 
+  @Test
+  fun aPhotoArriving_changesOnlyItsRow_andKeepsTheRestOfTheList() {
+    profiles.profiles["sam"] = PublicProfile("sam", "Sam Keller", "MA", "BA1")
+    withPhoto("lea", byteArrayOf(1))
+    withPhoto("sam", byteArrayOf(3))
+    chatWith("lea")
+    chatWith("tom")
+    // Sam's chat is deleted for the student: not listed, so his photo isn't read.
+    oneToOne.seedHiddenChat(chatWith("sam"), NOON)
+    groups.readFailure = FakeGroupRepository.ReadFailure.NETWORK
+    oneToOne.readFromCache = true
+    network.online = false
+    val download = CompletableDeferred<Unit>()
+    photos.readGates["lea"] = download
+    val viewModel = viewModel()
+    runPending()
+    viewModel.askDeleteForMe(leaChat)
+    val before = viewModel.state.value as ChatsUiState.Chats
+    val asked = viewModel.deleteForMeState.value
+    val profileReads = profiles.requestedUids.toList()
+    // Offline, partly failed, both chats unread (no marker) and Delete for me asked.
+    assertTrue(before.isOffline && before.partlyFailed)
+    assertEquals(listOf(true, true), viewModel.oneToOneRows().map { it.unread })
+    assertEquals(ChatDeleteForMe.Stage.CONFIRMING, asked?.stage)
+
+    download.complete(Unit)
+    runPending()
+
+    val photo = viewModel.oneToOneRows().single { it.pairId == leaChat }.photo
+    assertArrayEquals(byteArrayOf(1), photo?.jpeg)
+    assertEquals(
+        before.copy(
+            rows =
+                before.rows.map {
+                  if (it is OneToOneChatRow && it.pairId == leaChat) it.copy(photo = photo) else it
+                }
+        ),
+        viewModel.state.value,
+    )
+    assertEquals(asked, viewModel.deleteForMeState.value)
+    assertEquals(profileReads, profiles.requestedUids)
+    assertEquals(listOf("lea" to firstPhoto), photos.reads)
+
+    viewModel.deleteForMe()
+    runPending()
+
+    assertEquals(listOf(tomChat), viewModel.listedPairs())
+    // Only Tom, who has no photo, is forgotten: not Léa, whose chat was deleted, nor hidden Sam.
+    assertEquals(listOf("tom"), photos.forgotten)
+  }
+
   private companion object {
     const val ME = "me"
 
