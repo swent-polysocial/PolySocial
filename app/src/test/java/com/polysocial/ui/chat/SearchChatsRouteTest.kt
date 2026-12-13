@@ -3,11 +3,13 @@
 package com.polysocial.ui.chat
 
 import android.app.Application
+import android.graphics.Color
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.SavedStateHandle
@@ -24,19 +26,24 @@ import com.polysocial.model.friend.FakeFriendRepository
 import com.polysocial.model.friend.friendshipId
 import com.polysocial.model.group.FakeGroupRepository
 import com.polysocial.model.network.FakeNetworkMonitor
+import com.polysocial.model.photo.oneColorJpeg
 import com.polysocial.model.user.FakeProfilePhotoRepository
 import com.polysocial.model.user.FakePublicProfileRepository
 import com.polysocial.model.user.PublicProfile
 import com.polysocial.resources.C
 import com.polysocial.ui.theme.PolySocialTheme
+import com.polysocial.utils.assertProfilePhotoColorIn
+import com.polysocial.utils.showsProfilePhotoIn
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** [SearchChatsRoute] with real [ChatsViewModel] and [SearchChatsViewModel] on the fakes (#646). */
 @RunWith(AndroidJUnit4::class)
@@ -62,6 +69,13 @@ class SearchChatsRouteTest {
   private val oneToOne =
       FakeOneToOneChatRepository(currentUid = "me").apply { friendshipOf = friends::friendship }
   private val network = FakeNetworkMonitor()
+  private val profiles =
+      FakePublicProfileRepository(
+          mutableMapOf(
+              "lea" to PublicProfile("lea", "Léa Martin", "IN", "BA3"),
+              "tom" to PublicProfile("tom", "Tom Blanc", "SC", "BA5"),
+          )
+      )
   private val photos = FakeProfilePhotoRepository("me")
   private val openedGroups = mutableListOf<Pair<String, String>>()
   private val openedPairs = mutableListOf<String>()
@@ -75,12 +89,7 @@ class SearchChatsRouteTest {
             messages,
             friends,
             events,
-            FakePublicProfileRepository(
-                mutableMapOf(
-                    "lea" to PublicProfile("lea", "Léa Martin", "IN", "BA3"),
-                    "tom" to PublicProfile("tom", "Tom Blanc", "SC", "BA5"),
-                )
-            ),
+            profiles,
             photos,
             FakeAuthRepository(AuthUser("me", "me@epfl.ch", true)),
             network,
@@ -155,6 +164,32 @@ class SearchChatsRouteTest {
 
     composeTestRule.onNodeWithTag(SearchChatsTags.BACK).performClick()
     assertEquals(1, backClicks)
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun aResultsFriend_showsTheirPhoto_andAFriendWithoutOneTheirInitials() {
+    profiles.profiles["lea"] =
+        profiles.profiles
+            .getValue("lea")
+            .copy(photoUpdatedAt = Instant.parse("2029-12-01T10:00:00Z"))
+    photos.photos["lea"] = oneColorJpeg(Color.GREEN)
+    val rows = listOf("lea", "tom").associateWith { checkNotNull(friendshipId("me", it)) }
+    for ((friend, chat) in rows) {
+      friends.seedAcceptedFriendship("me", friend)
+      oneToOne.seedChat(chat)
+      oneToOne.seedMessage(chat, "p-$friend", friend, "See you there", NOON)
+    }
+    val leaRow = ChatsTags.oneToOneRow(rows.getValue("lea"))
+    show()
+
+    composeTestRule.onNodeWithTag(SearchChatsTags.INPUT).performTextInput("see you")
+    composeTestRule.waitUntil(5_000) { composeTestRule.showsProfilePhotoIn(leaRow) }
+
+    composeTestRule.assertProfilePhotoColorIn(leaRow, Color.GREEN)
+    composeTestRule.onNodeWithText("LM", useUnmergedTree = true).assertDoesNotExist()
+    composeTestRule.onNodeWithText("TB", useUnmergedTree = true).assertIsDisplayed()
+    assertFalse(composeTestRule.showsProfilePhotoIn(ChatsTags.oneToOneRow(rows.getValue("tom"))))
   }
 
   private companion object {

@@ -5,6 +5,10 @@ package com.polysocial.ui.chat
 
 import android.app.Application
 import android.content.Context
+import android.graphics.Color
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -23,17 +27,24 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.polysocial.R
 import com.polysocial.model.event.EventCategory
+import com.polysocial.model.photo.oneColorJpeg
 import com.polysocial.resources.C
+import com.polysocial.ui.common.ShownPhoto
 import com.polysocial.ui.theme.PolySocialTheme
+import com.polysocial.utils.assertProfilePhotoColorIn
+import com.polysocial.utils.profilePhotoIn
+import com.polysocial.utils.showsProfilePhotoIn
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** UI tests for the Chats list (#364), drawn from [ChatsUiState] alone. */
 @RunWith(AndroidJUnit4::class)
@@ -521,5 +532,89 @@ class ChatsScreenTest {
 
     assertEquals(listOf("party" to "g1"), deletedGroupsForMe)
     assertEquals(listOf("lea~me"), deletedForMe)
+  }
+
+  // ---- Profile photos (#666) ----
+
+  private fun showsPhotoIn(pairId: String) =
+      composeTestRule.showsProfilePhotoIn(ChatsTags.oneToOneRow(pairId))
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun eachFriendsPhoto_fillsTheirAvatar_inTheirOwnRowOnly() {
+    show(
+        ChatsUiState.Chats(
+            listOf(
+                pairRow("lea~me", ChatListFriend.Named("Léa Martin"), Sender.You, "Hi")
+                    .copy(photo = ShownPhoto(oneColorJpeg(Color.GREEN))),
+                pairRow("me~tom", ChatListFriend.Named("Tom Rossi"), Sender.You, "Hi")
+                    .copy(photo = ShownPhoto(oneColorJpeg(Color.BLUE))),
+                pairRow("me~sam", ChatListFriend.Named("Sam Keller"), Sender.You, "Hi"),
+                pairRow("gone~me", ChatListFriend.Deleted, Sender.Unknown, "Bye"),
+                row("g1"),
+            ),
+            isOffline = false,
+        )
+    )
+
+    composeTestRule.waitUntil(5_000) { showsPhotoIn("lea~me") && showsPhotoIn("me~tom") }
+    composeTestRule.assertProfilePhotoColorIn(ChatsTags.oneToOneRow("lea~me"), Color.GREEN)
+    composeTestRule.assertProfilePhotoColorIn(ChatsTags.oneToOneRow("me~tom"), Color.BLUE)
+    // The photo takes the initials' place, in the same 48 dp circle.
+    val photo =
+        composeTestRule
+            .onAllNodes(profilePhotoIn(ChatsTags.oneToOneRow("lea~me")), useUnmergedTree = true)
+            .fetchSemanticsNodes()
+            .single()
+    with(photo.layoutInfo.density) { assertEquals(48.dp.roundToPx(), photo.size.width) }
+    composeTestRule.onNodeWithText("LM", useUnmergedTree = true).assertDoesNotExist()
+    composeTestRule.onNodeWithText("TR", useUnmergedTree = true).assertDoesNotExist()
+    composeTestRule.onNodeWithText("SK", useUnmergedTree = true).assertIsDisplayed()
+    composeTestRule.onNodeWithText("?", useUnmergedTree = true).assertIsDisplayed()
+    assertEquals(listOf(false, false), listOf("me~sam", "gone~me").map(::showsPhotoIn))
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun aPhotoThatIsntAnImage_keepsTheInitials() {
+    show(
+        ChatsUiState.Chats(
+            listOf(
+                pairRow("lea~me", ChatListFriend.Named("Léa Martin"), Sender.You, "Hi")
+                    .copy(photo = ShownPhoto(byteArrayOf(1, 2, 3))),
+                pairRow("me~tom", ChatListFriend.Named("Tom Rossi"), Sender.You, "Hi")
+                    .copy(photo = ShownPhoto(oneColorJpeg(Color.BLUE))),
+            ),
+            isOffline = false,
+        )
+    )
+
+    composeTestRule.waitUntil(5_000) { showsPhotoIn("me~tom") }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithText("LM", useUnmergedTree = true).assertIsDisplayed()
+    assertFalse(showsPhotoIn("lea~me"))
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun aRowWhosePhotoGoes_showsTheInitialsAgain() {
+    val lea = pairRow("lea~me", ChatListFriend.Named("Léa Martin"), Sender.You, "Hi")
+    var state by
+        mutableStateOf(
+            ChatsUiState.Chats(
+                listOf(lea.copy(photo = ShownPhoto(oneColorJpeg(Color.GREEN)))),
+                isOffline = false,
+            )
+        )
+    composeTestRule.setContent {
+      PolySocialTheme { ChatsScreen(state, onOpenChat = { _, _ -> }, onRetry = {}) }
+    }
+    composeTestRule.waitUntil(5_000) { showsPhotoIn("lea~me") }
+
+    state = ChatsUiState.Chats(listOf(lea), isOffline = false)
+    composeTestRule.waitUntil(5_000) { !showsPhotoIn("lea~me") }
+
+    composeTestRule.onNodeWithText("LM", useUnmergedTree = true).assertIsDisplayed()
   }
 }
