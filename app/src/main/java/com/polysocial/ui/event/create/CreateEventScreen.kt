@@ -9,6 +9,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the banner for refused organizer changes, from
 // #483's frames, #443).
 // Contributors: Claude (Sonnet 5.5, Anthropic) (the sections picker, #369).
+// Contributors: Gemini 4 Neon (high; discard-changes confirmation sheet on Close and Back, #647,
+// under Lucas Pinto Ricardo's supervision and approval).
 package com.polysocial.ui.event.create
 
 import androidx.activity.compose.BackHandler
@@ -96,6 +98,7 @@ import com.polysocial.model.event.MAX_DESCRIPTION_LENGTH
 import com.polysocial.model.event.MAX_TITLE_LENGTH
 import com.polysocial.model.event.MIN_CAPACITY
 import com.polysocial.resources.C
+import com.polysocial.ui.common.CenteredConfirmationSheet
 import com.polysocial.ui.common.ErrorBanner
 import com.polysocial.ui.common.FieldLabel
 import com.polysocial.ui.common.LoadingState
@@ -278,27 +281,37 @@ fun CreateEventFormContent(
 ) {
   val form = state.form
   val editable = state.status != CreateEventStatus.Saving
-  // Saveable, so an open picker stays open when the screen rotates.
+  // Saveable, so an open picker or discard confirmation stays open when the screen rotates.
   var dialog by rememberSaveable { mutableStateOf<PickerDialog?>(null) }
+  var confirmingDiscard by rememberSaveable { mutableStateOf(false) }
   val scroll = rememberScrollState()
   val failed =
       state.status is CreateEventStatus.Failed ||
           state.status is CreateEventStatus.OrganizersRefused
 
+  LaunchedEffect(editable, state.hasUnsavedChanges) {
+    if (!editable || !state.hasUnsavedChanges) confirmingDiscard = false
+  }
+
   // Figma puts the failure banner at the end of the form, which is off screen after tapping
   // Create: scroll down so the organizer sees why nothing happened.
   LaunchedEffect(failed) { if (failed) scroll.animateScrollTo(scroll.maxValue) }
 
-  // Leaving while saving would hide the result: the write can still succeed after the screen is
-  // gone, and the organizer would never see the confirmation.
-  BackHandler(enabled = !editable) {}
+  val requestClose = {
+    if (state.hasUnsavedChanges) confirmingDiscard = true else actions.onClose()
+  }
+
+  // Leaving while saving would hide the result; with unsaved edits, confirm before discarding.
+  BackHandler(enabled = !editable || state.hasUnsavedChanges) {
+    if (editable) confirmingDiscard = true
+  }
 
   Box(modifier.fillMaxSize().background(Bg).testTag(C.Tag.create_event_screen)) {
     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
       Column(Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 20.dp)) {
         TopBar(
             if (state.isEditing) R.string.edit_event_title else R.string.create_event_title,
-            actions.onClose,
+            requestClose,
             closeEnabled = editable,
         )
         // While saving, Figma fades the whole form (not the top bar) to 45%.
@@ -525,6 +538,31 @@ fun CreateEventFormContent(
           dialog = null
         }
     null -> Unit
+  }
+
+  if (confirmingDiscard) {
+    CenteredConfirmationSheet(
+        icon = R.drawable.ic_delete_account_alert,
+        title =
+            stringResource(
+                if (state.isEditing) R.string.edit_event_discard_title
+                else R.string.create_event_discard_title
+            ),
+        body =
+            stringResource(
+                if (state.isEditing) R.string.edit_event_discard_body
+                else R.string.create_event_discard_body
+            ),
+        confirm = stringResource(R.string.create_event_discard_confirm),
+        keep = R.string.create_event_discard_keep,
+        confirmTag = C.Tag.create_event_discard_confirm,
+        keepTag = C.Tag.create_event_discard_keep,
+        onConfirm = {
+          confirmingDiscard = false
+          actions.onClose()
+        },
+        onKeep = { confirmingDiscard = false },
+    )
   }
 }
 

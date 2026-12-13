@@ -106,7 +106,7 @@ class PendingAssociationScreensTest {
     compose.onNodeWithTag(AssociationTags.LOADING).assertDoesNotExist()
     compose.onNodeWithTag(AssociationTags.LOAD_ERROR).assertIsDisplayed()
     compose.onNodeWithTag(AssociationTags.LOG_OUT).assertIsDisplayed().performClick()
-    compose.onNode(hasText("Retry")).performClick()
+    compose.onNode(hasText("Try again")).performClick()
 
     assertEquals(1, logOuts)
     assertEquals(1, retries)

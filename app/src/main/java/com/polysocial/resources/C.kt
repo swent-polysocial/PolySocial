@@ -18,8 +18,8 @@
 // Contributors: Claude Opus 5.5 (student profile tags, #368); Konstantinos Perdikeas (directed,
 // reviewed and owns them).
 // Contributors: OpenAI Codex (profile username test tag, #451).
-// Contributors: Gemini 4 Neon (high) (Search chats test tags, #646), under Lucas Pinto Ricardo's
-// supervision and approval.
+// Contributors: Gemini 4 Neon (high) (Search chats test tags, #646; Create event discard
+// confirmation tags, #647), under Lucas Pinto Ricardo's supervision and approval.
 // Contributors: Claude (Opus 5.5, Anthropic) (the Chats icon's dot tag, #458).
 package com.polysocial.resources
 
@@ -152,6 +152,8 @@ object C {
     const val create_event_dialog_confirm = "create_event_dialog_confirm"
     const val create_event_dialog_dismiss = "create_event_dialog_dismiss"
     const val create_event_dialog_clear = "create_event_dialog_clear"
+    const val create_event_discard_confirm = "create_event_discard_confirm"
+    const val create_event_discard_keep = "create_event_discard_keep"
     const val event_created_screen = "event_created_screen"
     const val event_created_view_event = "event_created_view_event"
     const val event_created_back_to_map = "event_created_back_to_map"

@@ -44,12 +44,14 @@
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (unsending a one-to-one message in the privacy notice, #436). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (unsending a group chat message in the privacy notice, #440). -->
 <!-- Contributors: OpenAI Codex (GPT-6.2 Sol, high, removed obsolete verification copy). -->
+<!-- Contributors: Gemini 4 Neon (high; shared Try again label and Create/Edit event discard confirmation copy, #647, under Lucas Pinto Ricardo's supervision and approval). -->
 <resources>
     <string name="app_start_loading">Loading your profile…</string>
     <string name="app_start_error_title">Couldn\'t load your profile</string>
     <string name="app_start_error_message">Check your connection and try again.</string>
     <string name="app_start_log_out">Log out</string>
     <string name="retry">Retry</string>
+    <string name="try_again">Try again</string>
     <string name="app_name">PolySocial</string>
 
     <string name="tab_events">Events</string>
@@ -154,6 +156,13 @@
     <string name="create_event_try_again">Try again</string>
     <string name="create_event_ok">OK</string>
     <string name="create_event_cancel">Cancel</string>
+    <!-- Discard confirmation (Figma section 04 "Create event · discard changes", #647) -->
+    <string name="create_event_discard_title">Discard this event?</string>
+    <string name="create_event_discard_body">Your event details won\'t be saved.</string>
+    <string name="edit_event_discard_title">Discard your changes?</string>
+    <string name="edit_event_discard_body">Your edits won\'t be saved.</string>
+    <string name="create_event_discard_confirm">Discard</string>
+    <string name="create_event_discard_keep">Keep editing</string>
 
     <string name="create_event_error_missing_title">Add a title</string>
     <string name="create_event_error_missing_category">Pick a category</string>

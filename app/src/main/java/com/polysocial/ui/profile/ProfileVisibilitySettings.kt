@@ -168,6 +168,6 @@ private fun VisibilityError(@StringRes message: Int, onRetry: () -> Unit) {
       color = MaterialTheme.colorScheme.error,
   )
   TextButton(onClick = onRetry, modifier = Modifier.testTag(ProfileVisibilityTags.RETRY)) {
-    Text(stringResource(R.string.retry))
+    Text(stringResource(R.string.try_again))
   }
 }

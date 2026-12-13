@@ -315,4 +315,22 @@ class EditEventViewModelTest {
     assertTrue(viewModel.state().visibleErrors.isEmpty())
     assertTrue(viewModel.state().canSubmit)
   }
+
+  @Test
+  fun hasUnsavedChanges_isFalseAfterLoad_tracksFieldAndOrganizerEdits_andClearsWhenReverted() {
+    repository.seed(stored.copy(organizerIds = listOf("organizer", "co-org")))
+    val viewModel = editing()
+    runPending()
+
+    assertFalse(viewModel.state().hasUnsavedChanges)
+
+    viewModel.onTitleChange("Updated title")
+    assertTrue(viewModel.state().hasUnsavedChanges)
+
+    viewModel.onTitleChange(stored.title)
+    assertFalse(viewModel.state().hasUnsavedChanges)
+
+    viewModel.onRemoveOrganizer("co-org")
+    assertTrue(viewModel.state().hasUnsavedChanges)
+  }
 }

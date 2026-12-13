@@ -364,7 +364,11 @@ class VerifyEmailLayoutTest {
     compose
         .onNodeWithTag(VerifyEmailTags.Banner)
         .assertTextContains(text(R.string.verification_delete_network))
-    compose.onNodeWithTag(VerifyEmailTags.Retry).assertIsEnabled().performClick()
+    compose
+        .onNodeWithTag(VerifyEmailTags.Retry)
+        .assertTextEquals("Try again")
+        .assertIsEnabled()
+        .performClick()
     assertEquals(1, retries)
     compose
         .onNodeWithTag(VerifyEmailTags.LogOutAnyway)

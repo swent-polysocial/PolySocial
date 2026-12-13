@@ -29,6 +29,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.polysocial.model.association.FakeAssociationRepository
@@ -504,6 +505,55 @@ class CreateEventScreenTest {
   fun close_callsItsCallback() {
     node(C.Tag.create_event_close).performClick()
 
+    assertTrue(closed)
+  }
+
+  @Test
+  fun closeAfterEditing_confirmsDiscard_keepEditingRetainsInput_andDiscardCloses() {
+    node(C.Tag.create_event_title).performTextInput("Analysis III review")
+
+    node(C.Tag.create_event_close).performClick()
+
+    assertFalse(closed)
+    composeTestRule.onNodeWithText("Discard this event?").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Your event details won't be saved.").assertIsDisplayed()
+    node(C.Tag.create_event_discard_keep).assertTextEquals("Keep editing").performClick()
+
+    composeTestRule.onNodeWithText("Discard this event?").assertDoesNotExist()
+    assertFalse(closed)
+    node(C.Tag.create_event_title).assertTextContains("Analysis III review")
+
+    node(C.Tag.create_event_close).performClick()
+    node(C.Tag.create_event_discard_confirm).assertTextEquals("Discard").performClick()
+    node(C.Tag.create_event_discard_confirm).assertDoesNotExist()
+
+    assertTrue(closed)
+  }
+
+  @Test
+  fun backAfterEditing_confirmsDiscard_andDiscardCloses() {
+    node(C.Tag.create_event_title).performTextInput("Analysis III review")
+
+    composeTestRule.runOnIdle { backDispatcher.onBackPressed() }
+
+    assertFalse(leftWithBack)
+    assertFalse(closed)
+    composeTestRule.onNodeWithText("Discard this event?").assertIsDisplayed()
+
+    node(C.Tag.create_event_discard_confirm).performClick()
+    node(C.Tag.create_event_discard_confirm).assertDoesNotExist()
+
+    assertTrue(closed)
+  }
+
+  @Test
+  fun closeAfterRevertingEdit_closesImmediatelyWithoutConfirmation() {
+    node(C.Tag.create_event_title).performTextInput("Temp")
+    node(C.Tag.create_event_title).performTextReplacement("")
+
+    node(C.Tag.create_event_close).performClick()
+
+    composeTestRule.onNodeWithText("Discard this event?").assertDoesNotExist()
     assertTrue(closed)
   }
 
