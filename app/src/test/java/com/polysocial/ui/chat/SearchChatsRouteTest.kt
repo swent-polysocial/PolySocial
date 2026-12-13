@@ -1,5 +1,5 @@
 // Contributors: Gemini 4 Neon (high) (route tests for SearchChatsRoute on fakes, #646), under
-// Lucas Pinto Ricardo's supervision and approval.
+// Lucas Pinto Ricardo's supervision and approval; Claude.
 package com.polysocial.ui.chat
 
 import android.app.Application
@@ -24,6 +24,7 @@ import com.polysocial.model.friend.FakeFriendRepository
 import com.polysocial.model.friend.friendshipId
 import com.polysocial.model.group.FakeGroupRepository
 import com.polysocial.model.network.FakeNetworkMonitor
+import com.polysocial.model.user.FakeProfilePhotoRepository
 import com.polysocial.model.user.FakePublicProfileRepository
 import com.polysocial.model.user.PublicProfile
 import com.polysocial.resources.C
@@ -61,6 +62,7 @@ class SearchChatsRouteTest {
   private val oneToOne =
       FakeOneToOneChatRepository(currentUid = "me").apply { friendshipOf = friends::friendship }
   private val network = FakeNetworkMonitor()
+  private val photos = FakeProfilePhotoRepository("me")
   private val openedGroups = mutableListOf<Pair<String, String>>()
   private val openedPairs = mutableListOf<String>()
   private var backClicks = 0
@@ -79,6 +81,7 @@ class SearchChatsRouteTest {
                     "tom" to PublicProfile("tom", "Tom Blanc", "SC", "BA5"),
                 )
             ),
+            photos,
             FakeAuthRepository(AuthUser("me", "me@epfl.ch", true)),
             network,
             Clock.fixed(Instant.parse("2030-01-02T11:00:00Z"), ZoneId.of("Europe/Zurich")),

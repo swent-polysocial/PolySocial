@@ -33,10 +33,13 @@ import com.polysocial.model.friend.FriendRepository
 import com.polysocial.model.friend.Friendship
 import com.polysocial.model.friend.FriendshipsResult
 import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.user.ProfilePhotoRepository
 import com.polysocial.model.user.PublicProfile
 import com.polysocial.model.user.PublicProfileRepository
 import com.polysocial.model.user.PublicProfilesResult
 import com.polysocial.model.user.firstName
+import com.polysocial.ui.common.ProfilePhotoListLoader
+import com.polysocial.ui.common.ShownPhoto
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.Clock
 import java.time.Duration as JavaDuration
@@ -117,12 +120,15 @@ data class ChatRow(
  * @property latest the latest message: "You: …" for the student's own, the text alone for the
  *   friend's, since the row names them.
  * @property unread whether the chat shows as unread (#458, [isChatUnread]): its row is in bold.
+ * @property photo the friend's profile photo for their avatar (#666), or null for their initials:
+ *   no photo, not read yet, a failed read, or a deleted account.
  */
 data class OneToOneChatRow(
     val pairId: String,
     val friend: ChatListFriend,
     val latest: LatestMessage,
     val unread: Boolean = false,
+    val photo: ShownPhoto? = null,
 ) : ChatListRow
 
 /** Who a one-to-one row is with, as it names them. */
@@ -211,6 +217,14 @@ sealed interface Sender {
  * [MessageRepository.observeReadGroupChats]). They don't hold the list back: until a kind's markers
  * have answered, or if they can't be read, its rows show as read rather than all unread, and a
  * failure is tried again with [retry] or the next reading.
+ *
+ * Profile photos (#666): each listed one-to-one row shows its friend's photo
+ * ([OneToOneChatRow.photo]), the version their public profile names, so no profile is read again
+ * ([ProfilePhotoListLoader]: the device's cache first, one read per friend and version); group rows
+ * keep their event's tile. A photo that couldn't be read shows the initials and is read again when
+ * the one-to-one chats answer from the server again (a new message, a reconnection) or after
+ * [retry]. A friend whose profile shows no photo, or whose profile the read doesn't return, has any
+ * cached copy of their photo forgotten; a profile read that fails forgets nothing.
  */
 @HiltViewModel
 class ChatsViewModel
@@ -222,6 +236,7 @@ constructor(
     private val friends: FriendRepository,
     private val events: EventRepository,
     private val profiles: PublicProfileRepository,
+    profilePhotos: ProfilePhotoRepository,
     private val auth: AuthRepository,
     private val network: NetworkMonitor,
     private val clock: Clock,
@@ -266,6 +281,17 @@ constructor(
   /** The events listened to and the profiles read or being read, so each is read once. */
   private val listened = mutableSetOf<String>()
   private val requested = mutableSetOf<String>()
+
+  /** The profiles the last read of each didn't return: a friend's photo is forgotten (#666). */
+  private var notFound: Set<String> = emptySet()
+
+  /** The friends' photos of the one-to-one rows (#666), by UID. */
+  private val photoLoader = ProfilePhotoListLoader(profilePhotos, viewModelScope)
+
+  /**
+   * Whether the next list reads again the photos that couldn't be read: the chats answered again.
+   */
+  private var retryPhotos = false
 
   init {
     observe()
@@ -390,8 +416,11 @@ constructor(
     readGroupChats = null
     listened.clear()
     requested.clear()
+    retryPhotos = true
     session = viewModelScope.launch {
       val reads = this
+      // A friend's photo, once read, shows in their row.
+      launch { photoLoader.photos.collect { show() } }
       launch {
         delay(LOAD_TIMEOUT)
         if (groups == Read.Waiting) groups = Read.Failed
@@ -448,6 +477,7 @@ constructor(
             OneToOneChatPreviewsResult.Loading -> Unit
             is OneToOneChatPreviewsResult.Success -> {
               oneToOne = Read.Done(result)
+              if (!result.fromCache) retryPhotos = true
               reads.readProfiles(result.previews.mapNotNull { it.chat.otherUid })
               show()
             }
@@ -513,7 +543,9 @@ constructor(
       when (val result = profiles.getPublicProfiles(wanted)) {
         is PublicProfilesResult.Found -> {
           profilesById = profilesById + result.profiles
-          unreadable = unreadable - wanted.toSet() + wanted.filterNot(result.profiles::containsKey)
+          val missing = wanted.filterNot(result.profiles::containsKey)
+          unreadable = unreadable - wanted.toSet() + missing
+          notFound = notFound - wanted.toSet() + missing
           show()
         }
         PublicProfilesResult.NetworkError,
@@ -605,6 +637,7 @@ constructor(
     }
     val groupChats = (groups as? Read.Done)?.value
     val friendChats = (oneToOne as? Read.Done)?.value
+    showPhotos(friendChats?.previews.orEmpty())
     listedChats = friendChats?.previews.orEmpty().associateBy { it.chat.id }
     listedGroupChats = groupChats?.chats.orEmpty().associateBy { it.group.eventId to it.group.id }
     val now = clock.instant()
@@ -680,7 +713,24 @@ constructor(
                 time = chatTime(message.createdAt, now, clock.zone),
             ),
         unread = unread(readChats, preview.chat.id, message),
+        photo = friend?.let(photoLoader.photos.value::get),
     )
+  }
+
+  /**
+   * Shows the photos of the friends of the one-to-one chats [previews] lists (#666), from the
+   * profiles already read: the initials for a friend whose profile the read didn't return, with
+   * their photo forgotten. Friends no longer listed lose their photo.
+   */
+  private fun showPhotos(previews: List<OneToOneChatPreview>) {
+    val friends = previews.mapNotNull { it.chat.otherUid }
+    photoLoader.show(
+        // A profile the last read didn't return is gone, though its name stays from an earlier one.
+        friends.filterNot(notFound::contains).mapNotNull(profilesById::get),
+        gone = friends.filter(notFound::contains),
+        retryFailed = retryPhotos,
+    )
+    retryPhotos = false
   }
 
   /** Where one kind of chats stands. */
