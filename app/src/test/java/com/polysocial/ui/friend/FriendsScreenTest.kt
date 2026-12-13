@@ -3,6 +3,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the Message action, #431).
 package com.polysocial.ui.friend
 
+import android.graphics.Color
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
@@ -23,6 +24,7 @@ import com.polysocial.model.friend.FakeFriendRepository
 import com.polysocial.model.friend.Friendship
 import com.polysocial.model.friend.FriendshipStatus
 import com.polysocial.model.network.FakeNetworkMonitor
+import com.polysocial.model.photo.oneColorJpeg
 import com.polysocial.model.photo.twoColorJpeg
 import com.polysocial.model.user.FakeProfilePhotoRepository
 import com.polysocial.model.user.FakePublicProfileRepository
@@ -31,6 +33,7 @@ import com.polysocial.model.user.PublicProfile
 import com.polysocial.resources.C
 import com.polysocial.ui.common.ShownPhoto
 import com.polysocial.ui.theme.PolySocialTheme
+import com.polysocial.utils.assertProfilePhotoColorIn
 import com.polysocial.utils.showsProfilePhotoIn
 import java.time.Instant
 import org.junit.Assert.assertEquals
@@ -280,6 +283,25 @@ class FriendsScreenTest {
     compose.onAllNodesWithTag(C.Tag.profile_photo, useUnmergedTree = true).assertCountEquals(1)
     compose.onNodeWithText("LS", useUnmergedTree = true).assertDoesNotExist()
     compose.onNodeWithText("ES", useUnmergedTree = true).assertIsDisplayed()
+    compose.onNodeWithText("?", useUnmergedTree = true).assertIsDisplayed()
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun twoStudentsPhotos_eachDrawInTheirOwnRow() {
+    photos.value =
+        mapOf(
+            "lea" to ShownPhoto(oneColorJpeg(Color.GREEN)),
+            "emma" to ShownPhoto(oneColorJpeg(Color.BLUE)),
+        )
+    render(FriendsUiState(FriendsContent.ListContent(listOf(friend, incoming, sent), false)))
+
+    compose.waitUntil(5_000) {
+      compose.showsProfilePhotoIn(FriendsTags.row("lea")) &&
+          compose.showsProfilePhotoIn(FriendsTags.row("emma"))
+    }
+    compose.assertProfilePhotoColorIn(FriendsTags.row("lea"), Color.GREEN)
+    compose.assertProfilePhotoColorIn(FriendsTags.row("emma"), Color.BLUE)
     compose.onNodeWithText("?", useUnmergedTree = true).assertIsDisplayed()
   }
 

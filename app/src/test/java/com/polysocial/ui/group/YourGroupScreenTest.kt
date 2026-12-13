@@ -9,6 +9,7 @@
 package com.polysocial.ui.group
 
 import android.content.Context
+import android.graphics.Color
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertCountEquals
@@ -38,6 +39,7 @@ import com.polysocial.model.group.GroupRepository
 import com.polysocial.model.group.GroupWriteResult
 import com.polysocial.model.group.MyGroupResult
 import com.polysocial.model.network.FakeNetworkMonitor
+import com.polysocial.model.photo.oneColorJpeg
 import com.polysocial.model.photo.twoColorJpeg
 import com.polysocial.model.user.FakeProfilePhotoRepository
 import com.polysocial.model.user.FakePublicProfileRepository
@@ -48,6 +50,7 @@ import com.polysocial.model.user.PublicProfileResult
 import com.polysocial.ui.event.detail.EventDetailViewModel
 import com.polysocial.ui.theme.PolySocialTheme
 import com.polysocial.utils.MainDispatcherRule
+import com.polysocial.utils.assertProfilePhotoColorIn
 import com.polysocial.utils.settleCompose
 import com.polysocial.utils.showsProfilePhotoIn
 import java.time.Clock
@@ -508,6 +511,22 @@ class YourGroupScreenTest {
         listOf("peer" to FIRST, "peer" to FIRST),
         photos.reads.filter { it.first == "peer" },
     )
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun eachRow_drawsItsOwnMembersPhoto_neverAnothers() {
+    withPhoto(ME, oneColorJpeg(Color.GREEN))
+    withPhoto("peer", oneColorJpeg(Color.BLUE))
+    groups.seedGroup(EVENT, listOf(ME, "peer"))
+    show()
+
+    compose.waitUntil(5_000) {
+      compose.showsProfilePhotoIn(YourGroupTags.member("peer")) &&
+          compose.showsProfilePhotoIn(YourGroupTags.member(ME))
+    }
+    compose.assertProfilePhotoColorIn(YourGroupTags.member(ME), Color.GREEN)
+    compose.assertProfilePhotoColorIn(YourGroupTags.member("peer"), Color.BLUE)
   }
 
   /** Gives [uid]'s public profile a photo of [jpeg], changed at [at]. */
