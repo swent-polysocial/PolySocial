@@ -16,8 +16,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -43,11 +41,11 @@ import com.polysocial.model.user.FakeProfilePhotoRepository
 import com.polysocial.model.user.FakePublicProfileRepository
 import com.polysocial.model.user.ProfilePhotoResult
 import com.polysocial.model.user.PublicProfile
-import com.polysocial.resources.C
 import com.polysocial.ui.event.detail.EventDetailViewModel
 import com.polysocial.ui.theme.PolySocialTheme
 import com.polysocial.utils.MainDispatcherRule
 import com.polysocial.utils.settleCompose
+import com.polysocial.utils.showsProfilePhotoIn
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
@@ -58,6 +56,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -387,7 +386,10 @@ class YourGroupScreenTest {
     groups.seedGroup(EVENT, listOf(ME, "peer"))
     show()
 
-    compose.waitUntil(5_000) { photoIn("peer").isNotEmpty() && photoIn(ME).isNotEmpty() }
+    compose.waitUntil(5_000) {
+      compose.showsProfilePhotoIn(YourGroupTags.member("peer")) &&
+          compose.showsProfilePhotoIn(YourGroupTags.member(ME))
+    }
     compose.onNodeWithText("TP", useUnmergedTree = true).assertDoesNotExist()
     compose.onNodeWithText("Test Peer").assertIsDisplayed()
     assertEquals(setOf(ME to FIRST, "peer" to FIRST), photos.reads.toSet())
@@ -400,17 +402,17 @@ class YourGroupScreenTest {
     withPhoto("peer", twoColorJpeg(8, 8))
     val group = groups.seedGroup(EVENT, listOf(ME, "peer"))
     val viewModel = show()
-    compose.waitUntil(5_000) { photoIn("peer").isNotEmpty() }
+    compose.waitUntil(5_000) { compose.showsProfilePhotoIn(YourGroupTags.member("peer")) }
     // Your own profile shows no photo.
     assertEquals(listOf(ME), photos.forgotten)
 
     asStudent("missing") { groups.joinGroup(EVENT, group.id) }
     assertEquals(listOf(ME, "missing"), photos.forgotten)
-    assertTrue(photoIn("missing").isEmpty())
+    assertFalse(compose.showsProfilePhotoIn(YourGroupTags.member("missing")))
 
     profiles.failure = FakePublicProfileRepository.Failure.Offline
     asStudent("another") { groups.joinGroup(EVENT, group.id) }
-    compose.waitUntil(5_000) { photoIn("peer").isEmpty() }
+    compose.waitUntil(5_000) { !compose.showsProfilePhotoIn(YourGroupTags.member("peer")) }
 
     assertEquals(emptyMap<String, Any>(), viewModel.state.value.photos)
     assertEquals(listOf(ME, "missing"), photos.forgotten)
@@ -462,15 +464,6 @@ class YourGroupScreenTest {
     profiles.profiles[uid] = profiles.profiles.getValue(uid).copy(photoUpdatedAt = at)
     photos.photos[uid] = jpeg
   }
-
-  private fun photoIn(uid: String) =
-      compose
-          .onAllNodes(
-              hasTestTag(C.Tag.profile_photo)
-                  .and(hasAnyAncestor(hasTestTag(YourGroupTags.member(uid)))),
-              useUnmergedTree = true,
-          )
-          .fetchSemanticsNodes()
 
   /** An event at 20:00 in Zurich whose check-in window has opened at the [clock]'s time. */
   private fun openWindow() {

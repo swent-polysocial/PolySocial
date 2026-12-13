@@ -10,8 +10,6 @@ import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -33,6 +31,7 @@ import com.polysocial.model.user.PublicProfile
 import com.polysocial.resources.C
 import com.polysocial.ui.common.ShownPhoto
 import com.polysocial.ui.theme.PolySocialTheme
+import com.polysocial.utils.showsProfilePhotoIn
 import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -277,7 +276,7 @@ class FriendsScreenTest {
     photos.value = mapOf("lea" to ShownPhoto(twoColorJpeg(8, 8)))
     render(FriendsUiState(FriendsContent.ListContent(listOf(friend, incoming, sent), false)))
 
-    compose.waitUntil(5_000) { photoIn("lea").fetchSemanticsNodes().isNotEmpty() }
+    compose.waitUntil(5_000) { compose.showsProfilePhotoIn(FriendsTags.row("lea")) }
     compose.onAllNodesWithTag(C.Tag.profile_photo, useUnmergedTree = true).assertCountEquals(1)
     compose.onNodeWithText("LS", useUnmergedTree = true).assertDoesNotExist()
     compose.onNodeWithText("ES", useUnmergedTree = true).assertIsDisplayed()
@@ -289,10 +288,10 @@ class FriendsScreenTest {
   fun aPhotoNoLongerListed_bringsBackTheInitials() {
     photos.value = mapOf("lea" to ShownPhoto(twoColorJpeg(8, 8)))
     render(FriendsUiState(FriendsContent.ListContent(listOf(friend), false)))
-    compose.waitUntil(5_000) { photoIn("lea").fetchSemanticsNodes().isNotEmpty() }
+    compose.waitUntil(5_000) { compose.showsProfilePhotoIn(FriendsTags.row("lea")) }
 
     photos.value = emptyMap()
-    compose.waitUntil(5_000) { photoIn("lea").fetchSemanticsNodes().isEmpty() }
+    compose.waitUntil(5_000) { !compose.showsProfilePhotoIn(FriendsTags.row("lea")) }
 
     compose.onNodeWithText("LS", useUnmergedTree = true).assertIsDisplayed()
   }
@@ -321,15 +320,9 @@ class FriendsScreenTest {
       }
     }
 
-    compose.waitUntil(5_000) { photoIn("lea").fetchSemanticsNodes().isNotEmpty() }
+    compose.waitUntil(5_000) { compose.showsProfilePhotoIn(FriendsTags.row("lea")) }
     compose.onNodeWithText("Léa Sample").assertIsDisplayed()
   }
-
-  private fun photoIn(uid: String) =
-      compose.onAllNodes(
-          hasTestTag(C.Tag.profile_photo).and(hasAnyAncestor(hasTestTag(FriendsTags.row(uid)))),
-          useUnmergedTree = true,
-      )
 
   private fun tag(tag: String) = compose.onNodeWithTag(tag)
 
