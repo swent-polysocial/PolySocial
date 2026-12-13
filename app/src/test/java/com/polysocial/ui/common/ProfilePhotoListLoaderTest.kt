@@ -158,6 +158,44 @@ class ProfilePhotoListLoaderTest {
   }
 
   @Test
+  fun aNewVersionAfterAFailedRead_isReadOnceWhileItLoads() = runTest {
+    val loader = loader()
+    photos.readFailures["lea"] = ProfilePhotoResult.NetworkError
+    loader.show(listOf(lea))
+    runCurrent()
+
+    photos.readFailures.clear()
+    photos.photos["lea"] = byteArrayOf(4, 5)
+    val slow = CompletableDeferred<Unit>()
+    photos.readGates["lea"] = slow
+    loader.show(listOf(lea.copy(photoUpdatedAt = second)))
+    runCurrent()
+    loader.show(listOf(lea.copy(photoUpdatedAt = second)), retryFailed = true)
+    runCurrent()
+    slow.complete(Unit)
+    runCurrent()
+
+    assertArrayEquals(byteArrayOf(4, 5), loader.photoOf("lea"))
+    assertEquals(listOf("lea" to first, "lea" to second), photos.reads)
+  }
+
+  @Test
+  fun aFailedReadThenNoPhoto_isForgottenOnce_evenWhenTheListLoadsAgain() = runTest {
+    val loader = loader()
+    photos.readFailures["lea"] = ProfilePhotoResult.NetworkError
+    loader.show(listOf(lea))
+    runCurrent()
+
+    loader.show(listOf(lea.copy(photoUpdatedAt = null)))
+    loader.show(listOf(lea.copy(photoUpdatedAt = null)), retryFailed = true)
+    runCurrent()
+
+    assertNull(loader.photoOf("lea"))
+    assertEquals(listOf("lea"), photos.forgotten)
+    assertEquals(listOf("lea" to first), photos.reads)
+  }
+
+  @Test
   fun aNewVersion_keepsThePreviousPhotoUntilItArrives_thenReplacesIt() = runTest {
     val loader = loader()
     loader.show(listOf(lea, tom))
