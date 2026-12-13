@@ -63,6 +63,8 @@ import com.polysocial.model.user.firstName
 import com.polysocial.ui.common.ErrorState
 import com.polysocial.ui.common.LoadingState
 import com.polysocial.ui.common.OfflineBanner
+import com.polysocial.ui.common.ShownPhoto
+import com.polysocial.ui.common.StudentAvatar
 import com.polysocial.ui.common.SubpageHeader
 import com.polysocial.ui.common.studentInitials
 import com.polysocial.ui.event.detail.EventDetails
@@ -360,13 +362,16 @@ private fun GroupCard(
 private fun Avatar(member: GroupMember, index: Int) =
     MemberAvatar(member.profile?.displayName?.let(::studentInitials) ?: "?", index)
 
-/** A round avatar showing [text], in the [index]-th of Figma's avatar colors. */
+/**
+ * A round avatar showing [text], in the [index]-th of Figma's avatar colors, or the student's
+ * [photo] (#666) in the same circle once it decodes ([StudentAvatar]).
+ */
 @Composable
-internal fun MemberAvatar(text: String, index: Int, size: Dp = 34.dp) {
+internal fun MemberAvatar(text: String, index: Int, size: Dp = 34.dp, photo: ShownPhoto? = null) {
   val (fg, bg) = AVATAR_COLORS[index % AVATAR_COLORS.size]
-  Box(
+  StudentAvatar(
+      photo,
       Modifier.size(size).border(2.dp, Bg, CircleShape).background(bg, CircleShape),
-      contentAlignment = Alignment.Center,
   ) {
     Text(
         text,

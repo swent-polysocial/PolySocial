@@ -35,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,6 +58,7 @@ import com.polysocial.ui.common.PrimaryButton
 import com.polysocial.ui.common.SheetIcon
 import com.polysocial.ui.common.SheetSecondaryButton
 import com.polysocial.ui.common.SheetTitle
+import com.polysocial.ui.common.ShownPhoto
 import com.polysocial.ui.common.SubpageHeader
 import com.polysocial.ui.common.interestLabel
 import com.polysocial.ui.common.studentInitials
@@ -112,7 +114,7 @@ internal fun YourGroupRoute(
       when (val roster = state.roster) {
         GroupRoster.Loading -> LoadingRoster()
         is GroupRoster.Members ->
-            MemberRoster(roster, state.checkIns, state.offline, onOpenMember) {
+            MemberRoster(roster, state.checkIns, state.photos, state.offline, onOpenMember) {
               onOpenChat(roster.groupId)
             }
         is GroupRoster.Unavailable -> UnavailableRoster(roster)
@@ -150,6 +152,7 @@ internal fun YourGroupRoute(
 private fun MemberRoster(
     roster: GroupRoster.Members,
     checkIns: GroupCheckIns?,
+    photos: Map<String, ShownPhoto>,
     offline: Boolean,
     onOpenMember: (String) -> Unit,
     onOpenChat: () -> Unit,
@@ -177,13 +180,17 @@ private fun MemberRoster(
       modifier = Modifier.semantics { heading() },
   )
   roster.people.forEachIndexed { index, member ->
-    MemberRow(
-        member,
-        member.uid == roster.myUid,
-        OTHERS_COLORS[index % OTHERS_COLORS.size],
-        checkIns?.members?.get(member.uid),
-        onOpenMember,
-    )
+    // Keyed by UID, so a row that now shows another member never keeps the previous one's photo.
+    key(member.uid) {
+      MemberRow(
+          member,
+          member.uid == roster.myUid,
+          OTHERS_COLORS[index % OTHERS_COLORS.size],
+          checkIns?.members?.get(member.uid),
+          photos[member.uid],
+          onOpenMember,
+      )
+    }
   }
   val freePlaces = roster.capacity - roster.people.size
   if (freePlaces > 0) {
@@ -229,6 +236,7 @@ private fun MemberRow(
     isMe: Boolean,
     colorIndex: Int,
     checkIn: MemberCheckIn?,
+    photo: ShownPhoto?,
     onOpenMember: (String) -> Unit,
 ) {
   val profile = member.profile
@@ -279,6 +287,7 @@ private fun MemberRow(
           if (isMe) name else studentInitials(name),
           if (isMe) 0 else colorIndex,
           size = 40.dp,
+          photo = photo,
       )
     }
     Column {
