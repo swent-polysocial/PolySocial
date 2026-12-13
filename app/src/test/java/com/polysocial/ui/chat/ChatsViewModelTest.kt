@@ -2240,6 +2240,65 @@ class ChatsViewModelTest {
     assertEquals(listOf("tom"), photos.forgotten)
   }
 
+  @Test
+  fun aChatDeletedForMe_dropsThePhotoWithoutForgettingIt_andItsReturnShowsItAgain() {
+    withPhoto("lea", byteArrayOf(1))
+    leaChatAtNoon()
+    val viewModel = viewModel()
+    runPending()
+    assertArrayEquals(byteArrayOf(1), viewModel.photoOf(leaChat))
+
+    viewModel.deleteForMe(leaChat)
+    assertEquals(emptyList<String>(), viewModel.listedPairs())
+
+    oneToOne.seedMessage(leaChat, "p2", "lea", "Are you coming?", NOON.plusSeconds(60))
+    runPending()
+
+    assertArrayEquals(byteArrayOf(1), viewModel.photoOf(leaChat))
+    // Dropped while hidden, so its return reads it again (the device's cache first).
+    assertEquals(listOf("lea" to firstPhoto, "lea" to firstPhoto), photos.reads)
+    assertEquals(emptyList<String>(), photos.forgotten)
+  }
+
+  @Test
+  fun oneToOneChatsFailingLater_dropThePhotoWithoutForgettingIt_andRetryShowsItAgain() {
+    withPhoto("lea", byteArrayOf(1))
+    leaChatAtNoon()
+    groups.seedGroup("party", listOf(ME))
+    val failed = MutableStateFlow(false)
+    val viewModel = viewModel(oneToOneRepository = markersFailingWhen(failed))
+    runPending()
+    assertArrayEquals(byteArrayOf(1), viewModel.photoOf(leaChat))
+
+    failed.value = true
+    runPending()
+    assertEquals(emptyList<String>(), viewModel.listedPairs())
+
+    failed.value = false
+    viewModel.retry()
+    runPending()
+
+    assertArrayEquals(byteArrayOf(1), viewModel.photoOf(leaChat))
+    assertEquals(emptyList<String>(), photos.forgotten)
+  }
+
+  @Test
+  fun aFriendsAccountDeleted_takesThePhotoOffTheirRow_withoutForgettingIt() {
+    withPhoto("lea", byteArrayOf(1))
+    chatWith("lea")
+    val viewModel = viewModel()
+    runPending()
+    assertArrayEquals(byteArrayOf(1), viewModel.photoOf(leaChat))
+
+    // The account deletion leaves the chat to the student alone: the row says "?".
+    oneToOne.seedChat(leaChat, uids = listOf(ME))
+    runPending()
+
+    assertEquals(ChatListFriend.Deleted, viewModel.oneToOneRows().single().friend)
+    assertNull(viewModel.photoOf(leaChat))
+    assertEquals(emptyList<String>(), photos.forgotten)
+  }
+
   private companion object {
     const val ME = "me"
 
