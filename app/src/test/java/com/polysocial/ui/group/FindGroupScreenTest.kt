@@ -3,6 +3,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) wrote these tests of the Find a group screen, #233,
 // and the refusal, place, starting and initials cases after review; the friend reason, #497.
 // Contributors: OpenAI Codex (checked the M3 recovery button label and action, #381).
+// Contributors: Claude (Opus 5.5, Anthropic) (the "offline, groups not saved" cases, #668).
 package com.polysocial.ui.group
 
 import android.content.Context
@@ -233,6 +234,36 @@ class FindGroupScreenTest {
     rule.onNodeWithTag(FindGroupTags.join(group.id)).assertIsNotEnabled()
     rule.onNodeWithTag(FindGroupTags.START).assertIsNotEnabled()
     assertEquals(listOf("lea"), groups.groupsOf(EVENT).single().memberUids)
+  }
+
+  @Test
+  fun offline_withNoGroupSaved_saysItCantCheck_insteadOfNoGroupYet() {
+    groups.readFromCache = true
+    online = false
+    showRoute()
+
+    rule.onNodeWithTag(FindGroupTags.OFFLINE_BANNER).assertIsDisplayed()
+    rule.onNodeWithTag(FindGroupTags.NOT_SAVED).assertIsDisplayed()
+    rule.onNodeWithText(string(R.string.find_group_not_saved_title)).assertIsDisplayed()
+    rule.onNodeWithText(string(R.string.find_group_empty_title)).assertDoesNotExist()
+    rule.onNodeWithTag(FindGroupTags.START).assertDoesNotExist()
+  }
+
+  @Test
+  fun offline_withNoGroupSaved_tryAgainOnceOnline_showsTheGroups() {
+    groups.readFromCache = true
+    online = false
+    showRoute()
+    val group = groups.seedGroup(EVENT, listOf("lea"))
+    groups.readFromCache = false
+    online = true
+
+    rule.onNodeWithTag(FindGroupTags.RETRY).assertIsDisplayed().performClick()
+    settle()
+
+    rule.onNodeWithTag(FindGroupTags.card(group.id)).assertIsDisplayed()
+    rule.onNodeWithTag(FindGroupTags.OFFLINE_BANNER).assertDoesNotExist()
+    rule.onNodeWithTag(FindGroupTags.START).assertIsEnabled()
   }
 
   @Test

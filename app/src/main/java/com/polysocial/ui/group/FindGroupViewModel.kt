@@ -80,12 +80,17 @@ sealed interface FindGroupUiState {
    * The event's open groups, best match first ([suggestions], empty for Figma "no group yet").
    * [event] is null until the event is read. While [isOffline], Join and Start a new group are
    * disabled, since a write is refused offline. [pending] is the write that runs, if any.
+   *
+   * [groupsNotSaved] is Figma "Find a group · offline, groups not saved" (#668): offline, and no
+   * group of this event is saved on the phone, so the phone can't tell whether any exists. The
+   * screen then says it can't check, instead of "No open group yet".
    */
   data class Loaded(
       val event: EventDetails?,
       val suggestions: List<GroupSuggestion>,
       val isOffline: Boolean,
       val pending: PendingGroupWrite? = null,
+      val groupsNotSaved: Boolean = false,
   ) : FindGroupUiState
 }
 
@@ -175,7 +180,10 @@ constructor(
               FindGroupUiState.Loading,
           )
 
-  /** Reads the groups again after [FindGroupUiState.CouldNotLoad]. */
+  /**
+   * Reads the groups again after [FindGroupUiState.CouldNotLoad], or when they weren't saved on the
+   * phone ([FindGroupUiState.Loaded.groupsNotSaved]).
+   */
   fun retry() {
     reads.value++
   }
@@ -237,8 +245,13 @@ constructor(
         groups
             .observeGroups(eventId)
             // Only the groups matter here: when only fromCache changes, the profiles aren't read
-            // again, unless the last read failed (for example offline, then back online).
-            .map { if (it is GroupsResult.Success) it.copy(fromCache = false) else it }
+            // again, unless the last read failed (for example offline, then back online). With no
+            // group, fromCache is kept: the server's answer once back online must replace "groups
+            // not saved" (#668).
+            .map {
+              if (it is GroupsResult.Success && it.groups.isNotEmpty()) it.copy(fromCache = false)
+              else it
+            }
             .distinctUntilChanged { old, new -> profilesRead && old == new }
             .mapLatest { result ->
               when (result) {
@@ -246,7 +259,7 @@ constructor(
                 is GroupsResult.Success -> {
                   val found = readProfiles(result.groups)
                   profilesRead = found != null
-                  GroupsRead.Done(result.groups, found.orEmpty())
+                  GroupsRead.Done(result.groups, found.orEmpty(), result.fromCache)
                 }
                 GroupsResult.NetworkError,
                 GroupsResult.UnexpectedError -> GroupsRead.Failed
@@ -256,12 +269,16 @@ constructor(
       when (read) {
         GroupsRead.Loading -> FindGroupUiState.Loading
         GroupsRead.Failed -> FindGroupUiState.CouldNotLoad
-        is GroupsRead.Done ->
-            FindGroupUiState.Loaded(
-                details,
-                rank(read.groups, read.profiles, friendUids),
-                isOffline = !network.isOnline(),
-            )
+        is GroupsRead.Done -> {
+          val offline = !network.isOnline()
+          FindGroupUiState.Loaded(
+              details,
+              rank(read.groups, read.profiles, friendUids),
+              isOffline = offline,
+              // Only the cache answered, with nothing: no group is saved on the phone.
+              groupsNotSaved = offline && read.fromCache && read.groups.isEmpty(),
+          )
+        }
       }
     }
   }
@@ -349,8 +366,15 @@ constructor(
 
     data object Failed : GroupsRead
 
-    /** The [groups] as stored, with the [profiles] that could be read, by UID. */
-    data class Done(val groups: List<Group>, val profiles: Map<String, PublicProfile>) : GroupsRead
+    /**
+     * The [groups] as stored, with the [profiles] that could be read, by UID. [fromCache] is only
+     * kept when there is no group (see [observe]).
+     */
+    data class Done(
+        val groups: List<Group>,
+        val profiles: Map<String, PublicProfile>,
+        val fromCache: Boolean,
+    ) : GroupsRead
   }
 
   private companion object {

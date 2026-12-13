@@ -1,5 +1,6 @@
 // Contributors: Claude (Opus 5.5, Anthropic) wrote these tests of Find a group's ViewModel, #233,
 // and the friends cases, #497.
+// Contributors: Claude (Opus 5.5, Anthropic) (the "offline, groups not saved" cases, #668).
 package com.polysocial.ui.group
 
 import androidx.lifecycle.SavedStateHandle
@@ -33,6 +34,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -563,6 +565,73 @@ class FindGroupViewModelTest {
 
         assertTrue(loaded.isOffline)
         assertEquals("group-2", loaded.suggestions.first().groupId)
+      }
+
+  @Test
+  fun offline_withNoGroupSaved_theGroupsAreNotSaved() =
+      runTest(main.dispatcher) {
+        groups.readFromCache = true
+        network.online = false
+        open()
+
+        assertTrue(loaded.groupsNotSaved)
+        assertTrue(loaded.isOffline)
+        assertEquals(emptyList<GroupSuggestion>(), loaded.suggestions)
+      }
+
+  @Test
+  fun offline_withGroupsSaved_showsThem_asToday() =
+      runTest(main.dispatcher) {
+        groups.seedGroup(EVENT, listOf("lea"))
+        groups.readFromCache = true
+        network.online = false
+        open()
+
+        assertFalse(loaded.groupsNotSaved)
+        assertEquals(listOf("group-1"), loaded.suggestions.map { it.groupId })
+      }
+
+  @Test
+  fun online_noGroupFromTheCache_isStillNoGroupYet() =
+      runTest(main.dispatcher) {
+        groups.readFromCache = true
+        open()
+
+        assertFalse(loaded.groupsNotSaved)
+        assertEquals(emptyList<GroupSuggestion>(), loaded.suggestions)
+      }
+
+  @Test
+  fun backOnline_theServersAnswer_replacesGroupsNotSaved() =
+      runTest(main.dispatcher) {
+        val answers = MutableStateFlow<GroupsResult>(GroupsResult.Success(emptyList(), true))
+        network.online = false
+        open(
+            object : GroupRepository by groups {
+              override fun observeGroups(eventId: String) = answers
+            }
+        )
+        assertTrue(loaded.groupsNotSaved)
+
+        network.online = true
+        answers.value = GroupsResult.Success(emptyList(), fromCache = false)
+        advanceUntilIdle()
+
+        assertFalse(loaded.groupsNotSaved)
+        assertFalse(loaded.isOffline)
+      }
+
+  @Test
+  fun retry_whileStillOffline_staysNotSaved() =
+      runTest(main.dispatcher) {
+        groups.readFromCache = true
+        network.online = false
+        open()
+
+        vm.retry()
+        advanceUntilIdle()
+
+        assertTrue(loaded.groupsNotSaved)
       }
 
   private companion object {

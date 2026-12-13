@@ -8,8 +8,12 @@
 // Contributors: Gemini 4 Neon (high; use find_group_network_error for write NetworkError snackbar
 // while keeping find_group_offline for the offline banner, #659, under Lucas Pinto Ricardo's
 // supervision and approval).
+// Contributors: Claude (Opus 5.5, Anthropic) (the "offline, groups not saved" state from section
+// 32's frames, #668).
 package com.polysocial.ui.group
 
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,6 +23,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -96,6 +101,8 @@ object FindGroupTags {
   const val LOADING = "find_group_loading"
   const val ERROR = "find_group_error"
   const val EMPTY = "find_group_empty"
+  const val NOT_SAVED = "find_group_not_saved"
+  const val RETRY = "find_group_retry"
   const val OFFLINE_BANNER = "find_group_offline_banner"
   const val START = "find_group_start"
 
@@ -193,7 +200,10 @@ fun FindGroupScreen(
       }
       SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter))
     }
-    if (state is FindGroupUiState.Loaded) StartBar(state, actions.onStart)
+    if (state is FindGroupUiState.Loaded) {
+      // Offline with no group saved, starting one is refused anyway: Try again is the way out.
+      if (state.groupsNotSaved) RetryBar(actions.onRetry) else StartBar(state, actions.onStart)
+    }
   }
 }
 
@@ -213,8 +223,20 @@ private fun Groups(state: FindGroupUiState.Loaded, actions: FindGroupActions) {
           verticalAlignment = Alignment.Top,
       )
     }
-    if (state.suggestions.isEmpty()) {
-      Empty()
+    if (state.groupsNotSaved) {
+      Empty(
+          R.drawable.ic_wifi_off,
+          R.string.find_group_not_saved_title,
+          R.string.find_group_not_saved_body,
+          FindGroupTags.NOT_SAVED,
+      )
+    } else if (state.suggestions.isEmpty()) {
+      Empty(
+          R.drawable.ic_people,
+          R.string.find_group_empty_title,
+          R.string.find_group_empty_body,
+          FindGroupTags.EMPTY,
+      )
     } else {
       Text(
           stringResource(R.string.find_group_list_heading),
@@ -479,11 +501,19 @@ internal fun GroupPrivacyNote() {
   }
 }
 
-/** Figma "Find a group · no group yet". */
+/**
+ * Figma "Find a group · no group yet", and "offline, groups not saved" (#668) with the offline icon
+ * and its own texts.
+ */
 @Composable
-private fun Empty() {
+private fun Empty(
+    @DrawableRes icon: Int,
+    @StringRes title: Int,
+    @StringRes body: Int,
+    tag: String,
+) {
   Column(
-      Modifier.fillMaxWidth().padding(top = 72.dp).testTag(FindGroupTags.EMPTY),
+      Modifier.fillMaxWidth().padding(top = 72.dp).testTag(tag),
       verticalArrangement = Arrangement.spacedBy(12.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
   ) {
@@ -492,21 +522,21 @@ private fun Empty() {
         contentAlignment = Alignment.Center,
     ) {
       Icon(
-          painterResource(R.drawable.ic_people),
+          painterResource(icon),
           contentDescription = null,
           tint = Ink2,
           modifier = Modifier.size(28.dp),
       )
     }
     Text(
-        stringResource(R.string.find_group_empty_title),
+        stringResource(title),
         style = MaterialTheme.typography.titleLarge,
         fontWeight = FontWeight.ExtraBold,
         color = Ink,
         modifier = Modifier.semantics { heading() },
     )
     Text(
-        stringResource(R.string.find_group_empty_body),
+        stringResource(body),
         style = MaterialTheme.typography.bodyMedium,
         color = Ink2,
         textAlign = TextAlign.Center,
@@ -530,6 +560,58 @@ private fun StartBar(state: FindGroupUiState.Loaded, onStart: () -> Unit) {
         main -> Accent to Bg
         else -> Bg to Ink
       }
+  BarButton(
+      background,
+      outlined = !main && enabled,
+      enabled = enabled,
+      onClick = onStart,
+      tag = FindGroupTags.START,
+  ) {
+    if (starting) {
+      CircularProgressIndicator(
+          modifier = Modifier.size(18.dp),
+          color = content,
+          trackColor = content.copy(alpha = 0.3f),
+          strokeWidth = 2.dp,
+      )
+    } else {
+      Icon(
+          painterResource(R.drawable.ic_plus),
+          contentDescription = null,
+          tint = content,
+          modifier = Modifier.size(18.dp),
+      )
+    }
+    Text(
+        stringResource(if (starting) R.string.find_group_starting else R.string.find_group_start),
+        style = MaterialTheme.typography.titleSmall,
+        color = content,
+    )
+  }
+}
+
+/** Figma "Find a group · offline, groups not saved" (#668): Try again, the screen's way out. */
+@Composable
+private fun RetryBar(onRetry: () -> Unit) {
+  BarButton(Ink, outlined = false, enabled = true, onClick = onRetry, tag = FindGroupTags.RETRY) {
+    Text(
+        stringResource(R.string.group_try_again),
+        style = MaterialTheme.typography.titleSmall,
+        color = Bg,
+    )
+  }
+}
+
+/** The bar at the bottom, above a hairline, with one full-width button: Figma's "Action bar". */
+@Composable
+private fun BarButton(
+    background: Color,
+    outlined: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    tag: String,
+    content: @Composable RowScope.() -> Unit,
+) {
   Column(Modifier.fillMaxWidth().background(Bg)) {
     HorizontalDivider(color = Border)
     Row(
@@ -538,35 +620,13 @@ private fun StartBar(state: FindGroupUiState.Loaded, onStart: () -> Unit) {
             .heightIn(min = 52.dp)
             .clip(RoundedCornerShape(26.dp))
             .background(background)
-            .let {
-              if (main || !enabled) it else it.border(1.dp, Border, RoundedCornerShape(26.dp))
-            }
-            .clickable(enabled = enabled, role = Role.Button, onClick = onStart)
-            .testTag(FindGroupTags.START),
+            .let { if (outlined) it.border(1.dp, Border, RoundedCornerShape(26.dp)) else it }
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .testTag(tag),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
-    ) {
-      if (starting) {
-        CircularProgressIndicator(
-            modifier = Modifier.size(18.dp),
-            color = content,
-            trackColor = content.copy(alpha = 0.3f),
-            strokeWidth = 2.dp,
-        )
-      } else {
-        Icon(
-            painterResource(R.drawable.ic_plus),
-            contentDescription = null,
-            tint = content,
-            modifier = Modifier.size(18.dp),
-        )
-      }
-      Text(
-          stringResource(if (starting) R.string.find_group_starting else R.string.find_group_start),
-          style = MaterialTheme.typography.titleSmall,
-          color = content,
-      )
-    }
+        content = content,
+    )
   }
 }
 
