@@ -192,6 +192,40 @@ class SearchChatsRouteTest {
     assertFalse(composeTestRule.showsProfilePhotoIn(ChatsTags.oneToOneRow(rows.getValue("tom"))))
   }
 
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun narrowingTheResults_keepsEachFriendsOwnPhoto() {
+    val colors = mapOf("lea" to Color.GREEN, "tom" to Color.BLUE)
+    val rows = colors.keys.associateWith { checkNotNull(friendshipId("me", it)) }
+    for ((friend, chat) in rows) {
+      profiles.profiles[friend] =
+          profiles.profiles
+              .getValue(friend)
+              .copy(photoUpdatedAt = Instant.parse("2029-12-01T10:00:00Z"))
+      photos.photos[friend] = oneColorJpeg(colors.getValue(friend))
+      friends.seedAcceptedFriendship("me", friend)
+      oneToOne.seedChat(chat)
+      oneToOne.seedMessage(chat, "p-$friend", friend, "See you there", NOON)
+    }
+    val leaRow = ChatsTags.oneToOneRow(rows.getValue("lea"))
+    val tomRow = ChatsTags.oneToOneRow(rows.getValue("tom"))
+    show()
+    composeTestRule.onNodeWithTag(SearchChatsTags.INPUT).performTextInput("see you")
+    composeTestRule.waitUntil(5_000) {
+      composeTestRule.showsProfilePhotoIn(leaRow) && composeTestRule.showsProfilePhotoIn(tomRow)
+    }
+    composeTestRule.assertProfilePhotoColorIn(leaRow, Color.GREEN)
+    composeTestRule.assertProfilePhotoColorIn(tomRow, Color.BLUE)
+
+    // Only Tom's chat matches now, in the list's first place, where Léa's was.
+    composeTestRule.onNodeWithTag(SearchChatsTags.CLEAR).performClick()
+    composeTestRule.onNodeWithTag(SearchChatsTags.INPUT).performTextInput("blanc")
+    composeTestRule.waitUntil(5_000) { composeTestRule.showsProfilePhotoIn(tomRow) }
+
+    composeTestRule.onNodeWithTag(leaRow).assertDoesNotExist()
+    composeTestRule.assertProfilePhotoColorIn(tomRow, Color.BLUE)
+  }
+
   private companion object {
     val NOON: Instant = Instant.parse("2030-01-02T11:00:00Z")
   }
