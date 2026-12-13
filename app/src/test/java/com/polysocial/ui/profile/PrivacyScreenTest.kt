@@ -133,7 +133,7 @@ class PrivacyScreenTest {
         .onNodeWithTag(ProfileVisibilityTags.ERROR)
         .assertTextEquals("Couldn't connect. Try again to change who can see your friends list.")
     profiles.updateProfileResult = UpdateProfileResult.Updated
-    rule.onNodeWithTag(ProfileVisibilityTags.RETRY).performClick()
+    rule.onNodeWithTag(ProfileVisibilityTags.RETRY).assertTextEquals("Try again").performClick()
     rule.waitForIdle()
     public.assertIsSelected()
     assertEquals(2, profiles.updatedProfiles.size)
@@ -151,7 +151,7 @@ class PrivacyScreenTest {
         .onNodeWithTag(ProfileVisibilityTags.ERROR)
         .assertTextEquals(text(R.string.edit_profile_load_failed))
     profiles.getProfileResult = ProfileResult.Found(profile)
-    rule.onNodeWithTag(ProfileVisibilityTags.RETRY).performClick()
+    rule.onNodeWithTag(ProfileVisibilityTags.RETRY).assertTextEquals("Try again").performClick()
     rule.waitForIdle()
     rule.onNodeWithTag(ProfileVisibilityTags.PRIVATE).assertIsSelected()
     rule.onNodeWithTag(ProfileVisibilityTags.ERROR).assertDoesNotExist()
@@ -179,7 +179,7 @@ class PrivacyScreenTest {
     public.assertIsSelected()
     private.assertIsNotSelected()
     profiles.updateProfileResult = UpdateProfileResult.Updated
-    rule.onNodeWithTag(ProfileVisibilityTags.RETRY).performClick()
+    rule.onNodeWithTag(ProfileVisibilityTags.RETRY).assertTextEquals("Try again").performClick()
     rule.waitForIdle()
     private.assertIsSelected()
     public.assertIsNotSelected()

@@ -391,7 +391,7 @@ class PendingAssociationAppTest {
     compose.onNodeWithTag(AssociationTags.LOG_OUT).assertIsDisplayed()
 
     associations.getAssociationResult = AssociationResult.Found(testClub)
-    compose.onNode(hasText(string(R.string.retry))).performClick()
+    compose.onNode(hasText("Try again")).performClick()
     compose.waitForIdle()
 
     node(AssociationTags.NAME).assertTextEquals("Test Club")

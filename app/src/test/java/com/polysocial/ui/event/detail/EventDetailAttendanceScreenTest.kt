@@ -307,7 +307,7 @@ class EventDetailAttendanceScreenTest {
     composeTestRule
         .onNodeWithText("Couldn't connect. Try again to say you're going.")
         .assertIsDisplayed()
-    composeTestRule.onNodeWithText(string(R.string.retry)).performClick()
+    composeTestRule.onNodeWithText("Try again").performClick()
     composeTestRule.waitForIdle()
 
     assertEquals(listOf("shown REGISTER_OFFLINE", "going"), calls)
@@ -333,7 +333,7 @@ class EventDetailAttendanceScreenTest {
     composeTestRule
         .onNodeWithText(string(R.string.event_detail_attendance_failed))
         .assertIsDisplayed()
-    composeTestRule.onNodeWithText(string(R.string.retry)).performClick()
+    composeTestRule.onNodeWithText("Try again").performClick()
     composeTestRule.waitForIdle()
 
     assertEquals(listOf("shown CANCEL_FAILED", "cancel"), calls)
@@ -349,7 +349,7 @@ class EventDetailAttendanceScreenTest {
     composeTestRule
         .onNodeWithText(string(R.string.event_detail_reminder_cleanup_failed))
         .assertIsDisplayed()
-    composeTestRule.onNodeWithText(string(R.string.retry)).performClick()
+    composeTestRule.onNodeWithText("Try again").performClick()
     composeTestRule.waitForIdle()
 
     assertEquals(listOf("shown REMINDER_CLEANUP_FAILED", "cancel"), calls)
@@ -421,7 +421,7 @@ class EventDetailAttendanceScreenTest {
 
     // Back online, Retry registers.
     registrations.registerFailure = null
-    composeTestRule.onNodeWithText(string(R.string.retry)).performClick()
+    composeTestRule.onNodeWithText("Try again").performClick()
     settle()
 
     node(EventDetailTags.GOING).assertIsDisplayed()
@@ -521,7 +521,7 @@ class EventDetailOfflineRetryRegressionTest {
         .assertIsDisplayed()
 
     // Still offline: the Retry fails the same way, but it must still show its own Snackbar.
-    composeTestRule.onNodeWithText(string(R.string.retry)).performClick()
+    composeTestRule.onNodeWithText("Try again").performClick()
     settle()
 
     composeTestRule

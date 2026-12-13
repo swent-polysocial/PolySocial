@@ -292,4 +292,21 @@ class CreateEventViewModelTest {
 
     assertEquals("Satellite, EPFL", repository.events.single().locationName)
   }
+
+  @Test
+  fun hasUnsavedChanges_tracksFormEditsAndRevertingToBlank() {
+    assertFalse(state().hasUnsavedChanges)
+
+    viewModel.onTitleChange("Study night")
+    assertTrue(state().hasUnsavedChanges)
+
+    viewModel.onTitleChange("")
+    assertFalse(state().hasUnsavedChanges)
+
+    viewModel.onVisibilityChange(isPrivate = false)
+    assertTrue(state().hasUnsavedChanges)
+
+    viewModel.onVisibilityChange(isPrivate = true)
+    assertFalse(state().hasUnsavedChanges)
+  }
 }

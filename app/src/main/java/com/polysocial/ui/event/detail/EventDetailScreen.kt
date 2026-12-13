@@ -831,7 +831,7 @@ private fun AttendanceSnackbar(
     snackbarHostState: SnackbarHostState,
 ) {
   val text = feedback?.let { stringResource(it.message.text) }
-  val retryLabel = stringResource(R.string.retry)
+  val retryLabel = stringResource(R.string.try_again)
   val currentActions by rememberUpdatedState(actions)
   LaunchedEffect(feedback) {
     val shown = feedback ?: return@LaunchedEffect

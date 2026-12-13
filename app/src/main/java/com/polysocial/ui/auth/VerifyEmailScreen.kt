@@ -372,7 +372,7 @@ private fun VerificationBanner(
       if (state.leaveError != null) {
         // Signing out without the deletion keeps a way out while it can't run (#225 review).
         FlowRow(Modifier.offset(x = (-12).dp)) {
-          BannerAction(R.string.retry, onRetry, !state.busy, foreground, VerifyEmailTags.Retry)
+          BannerAction(R.string.try_again, onRetry, !state.busy, foreground, VerifyEmailTags.Retry)
           BannerAction(
               R.string.verification_log_out_anyway,
               onLogOutAnyway,

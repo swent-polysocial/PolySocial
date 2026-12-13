@@ -9,6 +9,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (refused organizer changes explained, from #483's
 // frames, #443).
 // Contributors: Claude (Sonnet 5.5, Anthropic) (picking the sections an event is open to, #369).
+// Contributors: Gemini 4 Neon (high; track unsaved edits for discard confirmation, #647, under
+// Lucas Pinto Ricardo's supervision and approval).
 package com.polysocial.ui.event.create
 
 import androidx.lifecycle.SavedStateHandle
@@ -150,6 +152,8 @@ data class CapacityWarning(val going: Int, val capacity: Int)
  *   creating an event, or editing an association's, which keeps its single organizer.
  * @property capacityWarning Edit event only: shown while the capacity entered is valid and below
  *   the event's `attendeeCount` as read when the form opened ([capacityBelow]); null otherwise.
+ * @property hasUnsavedChanges true while the form differs from its initial state or has pending
+ *   organizer edits, so closing or pressing Back asks before discarding (#647).
  */
 data class CreateEventUiState(
     val today: LocalDate,
@@ -161,6 +165,7 @@ data class CreateEventUiState(
     val organizer: Organizer = Organizer.Loading,
     val coOrganizers: CoOrganizersUiState? = null,
     val capacityWarning: CapacityWarning? = null,
+    val hasUnsavedChanges: Boolean = false,
 )
 
 /**
@@ -244,6 +249,9 @@ constructor(
   /** The event being edited, as read when the screen opened. */
   private var stored: Event? = null
 
+  /** The form as opened (blank for Create, loaded event for Edit), to detect unsaved edits. */
+  private var initialForm: CreateEventForm = CreateEventForm()
+
   /** The organizers added and removed in the form, saved with the rest of the event. */
   private var organizerChanges = OrganizerChanges.NONE
 
@@ -319,9 +327,11 @@ constructor(
       is EventResult.Found -> {
         stored = result.event
         loadedSections = result.event.allowedSections.toSet()
+        val loadedForm = result.event.toForm(clock.zone)
+        initialForm = loadedForm
         viewModelScope.launch { showOrganizer { eventOrganizer(result.event) } }
         profilesLoading = !result.event.isAssociationEvent
-        publish(result.event.toForm(clock.zone), CreateEventStatus.Editing)
+        publish(loadedForm, CreateEventStatus.Editing)
         if (profilesLoading) readOrganizerProfiles(result.event.organizerIds)
       }
       EventResult.NotFound,
@@ -589,6 +599,7 @@ constructor(
           organizer = it.organizer,
           coOrganizers = coOrganizersState(),
           capacityWarning = capacityWarning(form),
+          hasUnsavedChanges = form != initialForm || organizerChanges != OrganizerChanges.NONE,
       )
     }
   }

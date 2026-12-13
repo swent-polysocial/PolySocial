@@ -202,4 +202,28 @@ class EditEventScreenTest {
     node(C.Tag.create_event_submit).assertTextEquals(string(R.string.edit_event_saving))
     assertEquals(0, closes)
   }
+
+  @Test
+  fun close_exitsImmediatelyWhenUnchanged_andConfirmsWhenEdited() {
+    repository.seed(stored)
+    show()
+
+    node(C.Tag.create_event_close).performClick()
+    composeTestRule.onNodeWithText("Discard your changes?").assertDoesNotExist()
+    assertEquals(1, closes)
+
+    node(C.Tag.create_event_title).performTextReplacement("Exam review")
+    node(C.Tag.create_event_close).performClick()
+
+    composeTestRule.onNodeWithText("Discard your changes?").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Your edits won't be saved.").assertIsDisplayed()
+    node(C.Tag.create_event_discard_keep).performClick()
+    composeTestRule.onNodeWithText("Discard your changes?").assertDoesNotExist()
+    assertEquals(1, closes)
+
+    node(C.Tag.create_event_close).performClick()
+    node(C.Tag.create_event_discard_confirm).performClick()
+    node(C.Tag.create_event_discard_confirm).assertDoesNotExist()
+    assertEquals(2, closes)
+  }
 }

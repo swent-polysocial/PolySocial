@@ -521,6 +521,7 @@ fun PendingOrganizationScreen(
             message = stringResource(R.string.association_load_error_message),
             onRetry = onRetry,
             modifier = Modifier.weight(1f).testTag(AssociationTags.LOAD_ERROR),
+            retryLabel = stringResource(R.string.try_again),
         )
       }
     }
