@@ -14,6 +14,7 @@
      detail · full" frame, #407). -->
 <!-- Contributors: Claude (Sonnet 5.5, Anthropic) (Directions strings, #391). -->
 <!-- Contributors: OpenAI Codex (updated the Figma reference after review, #391). -->
+<!-- Contributors: Gemini 4 Neon (high; reworded NetworkError messages to "Couldn't connect", #659, under Lucas Pinto Ricardo's supervision and approval). -->
 <resources>
     <string name="event_detail_navigate_back">Back</string>
     <string name="event_detail_loading">Loading event…</string>
@@ -55,8 +56,8 @@
     <!-- When the event shown has no capacity yet, but the server refused a registration as full. -->
     <string name="event_detail_all_places_taken_no_count">All places are taken.</string>
     <!-- Snackbars when "I'm going" or "Cancel registration" isn't saved; Figma has no frame. -->
-    <string name="event_detail_register_offline">You\'re offline. Connect to say you\'re going.</string>
-    <string name="event_detail_cancel_registration_offline">You\'re offline. Cancelling your registration needs a connection.</string>
+    <string name="event_detail_register_offline">Couldn\'t connect. Try again to say you\'re going.</string>
+    <string name="event_detail_cancel_registration_offline">Couldn\'t connect. Your registration wasn\'t cancelled.</string>
     <string name="event_detail_attendance_failed">Something went wrong, so nothing changed. Try again.</string>
     <!-- "Cancel registration" went through, but cancelling its reminder failed; no Figma frame. -->
     <string name="event_detail_reminder_cleanup_failed">Registration cancelled, but the reminder may still fire. Try again.</string>
@@ -72,14 +73,14 @@
     <string name="cancel_registration_body">You\'ll also leave your group for \"%1$s\". If you\'re its last member, the group is deleted.</string>
     <string name="cancel_registration_leaving">Leaving your group…</string>
     <string name="cancel_registration_keep">Keep going</string>
-    <string name="cancel_registration_offline">You\'re offline, so you\'re still in your group and registered. Try again once you\'re back online.</string>
+    <string name="cancel_registration_offline">Couldn\'t connect, so you\'re still in your group and registered. Try again.</string>
     <string name="cancel_registration_unexpected">Something went wrong, so you\'re still in your group and registered. Try again.</string>
     <string name="cancel_event_title">Cancel this event?</string>
     <!-- %1$s is the event's title. -->
     <string name="cancel_event_body">\"%1$s\" is deleted for everyone and disappears from the map and the Events list. This can\'t be undone.</string>
     <string name="cancel_event_cancelling">Cancelling event…</string>
     <string name="cancel_event_keep">Keep event</string>
-    <string name="cancel_event_offline">You\'re offline, so the event wasn\'t cancelled. Try again once you\'re back online.</string>
+    <string name="cancel_event_offline">Couldn\'t connect, so the event wasn\'t cancelled. Try again.</string>
     <!-- Not in Figma, which only has the offline failure; worded like Edit event's. -->
     <string name="cancel_event_unexpected">Something went wrong, so the event wasn\'t cancelled. Try again.</string>
     <string name="event_cancelled">Event cancelled. It\'s no longer on the map.</string>

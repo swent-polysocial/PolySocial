@@ -142,13 +142,16 @@ class CheckInScreenTest {
     }
     for ((stage, text) in
         listOf(
-            Stage.OFFLINE to "You’re offline",
+            Stage.OFFLINE to "Couldn’t connect",
             Stage.STATUS_ERROR to "Couldn’t load your check-in",
             Stage.SAVE_ERROR to "Couldn’t confirm your check-in",
             Stage.WINDOW_CHANGED to "The check-in window changed",
         )) {
       compose.runOnIdle { state.value = stage }
       compose.onNodeWithText(text).assertIsDisplayed()
+      if (stage == Stage.OFFLINE) {
+        compose.onNodeWithText("Try again to confirm your check-in.").assertIsDisplayed()
+      }
       compose.onNodeWithTag(CheckInTags.RETRY).performClick()
     }
     for ((stage, text) in

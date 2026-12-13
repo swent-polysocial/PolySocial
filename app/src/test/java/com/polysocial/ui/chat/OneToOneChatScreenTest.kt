@@ -165,7 +165,7 @@ class OneToOneChatScreenTest {
     compose.onNodeWithTag(ChatTags.SEND).performClick()
     settle()
 
-    compose.onNodeWithText(context.getString(R.string.chat_send_offline)).assertIsDisplayed()
+    compose.onNodeWithText("Not sent · Couldn't connect · Try again").assertIsDisplayed()
     compose.onNodeWithTag(ChatTags.INPUT).assertTextContains("On my way")
     network.online = true
     chats.online = true
@@ -287,7 +287,7 @@ class OneToOneChatScreenTest {
 
     unsendMine()
 
-    compose.onNodeWithText(context.getString(R.string.chat_unsend_offline)).assertIsDisplayed()
+    compose.onNodeWithText("Couldn’t connect. Nothing changed.").assertIsDisplayed()
     compose.onNodeWithText("Perfect, see you there!").assertIsDisplayed()
     chats.online = true
     compose.onNodeWithTag(ChatUnsendTags.TRY_AGAIN).performClick()

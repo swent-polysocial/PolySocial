@@ -235,7 +235,7 @@ class AlbumPhotoScreenTest {
         )
     )
 
-    rule.onNodeWithText(string(R.string.album_photo_delete_offline)).assertIsDisplayed()
+    rule.onNodeWithText("Couldn’t connect. Nothing changed.").assertIsDisplayed()
     rule.onAllNodesWithText(string(R.string.album_photo_delete_failed)).assertCountEquals(0)
     rule.onNodeWithTag(AlbumPhotoTags.NOTICE).assertIsDisplayed()
   }

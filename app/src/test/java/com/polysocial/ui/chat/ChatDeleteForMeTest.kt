@@ -126,7 +126,7 @@ class ChatDeleteForMeTest {
     show(deleteForMe(ChatDeleteForMe.Stage.OFFLINE))
 
     tag(ChatsTags.DELETE_FOR_ME_NOTICE).assertIsDisplayed()
-    compose.onNodeWithText("You’re offline. Couldn’t delete the chat.").assertIsDisplayed()
+    compose.onNodeWithText("Couldn’t connect. Couldn’t delete the chat.").assertIsDisplayed()
     tag(ChatsTags.DELETE_FOR_ME_TRY_AGAIN).assertTextEquals("Try again").performClick()
 
     tag(ChatsTags.DELETE_FOR_ME_NOTICE).assertDoesNotExist()

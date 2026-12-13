@@ -305,12 +305,25 @@ class EventDetailAttendanceScreenTest {
     show(loaded(), AttendanceFeedback(AttendanceMessage.REGISTER_OFFLINE, id = 0))
 
     composeTestRule
-        .onNodeWithText(string(R.string.event_detail_register_offline))
+        .onNodeWithText("Couldn't connect. Try again to say you're going.")
         .assertIsDisplayed()
     composeTestRule.onNodeWithText(string(R.string.retry)).performClick()
     composeTestRule.waitForIdle()
 
     assertEquals(listOf("shown REGISTER_OFFLINE", "going"), calls)
+  }
+
+  @Test
+  fun aNetworkErrorOnCancellation_saysCouldntConnect() {
+    show(loaded(Attendance.GOING), AttendanceFeedback(AttendanceMessage.CANCEL_OFFLINE, id = 0))
+
+    composeTestRule
+        .onNodeWithText("Couldn't connect. Your registration wasn't cancelled.")
+        .assertIsDisplayed()
+    composeTestRule.onNodeWithText(string(R.string.retry)).performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals(listOf("shown CANCEL_OFFLINE", "cancel"), calls)
   }
 
   @Test

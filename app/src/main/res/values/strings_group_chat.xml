@@ -3,6 +3,7 @@
 <!-- Contributors: OpenAI Codex (group chat copy from the approved #236 design, #238). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (Unsend's shared copy, from #430's Figma section
      25, #436; the group chat's confirmation, #440). -->
+<!-- Contributors: Gemini 4 Neon (high; reworded send/unsend NetworkError messages to "Couldn't connect", #659, under Lucas Pinto Ricardo's supervision and approval). -->
 <resources>
     <string name="chat_header_summary">%1$s · %2$s · %3$s</string>
     <plurals name="chat_members">
@@ -17,7 +18,7 @@
     <string name="chat_membership_ended">You\'ve left this group</string>
     <string name="chat_membership_body">Go back to see your group options.</string>
     <string name="chat_offline">You\'re offline. Messages can\'t be sent until you\'re back online.</string>
-    <string name="chat_send_offline">Not sent · You\'re offline · Try again</string>
+    <string name="chat_send_offline">Not sent · Couldn\'t connect · Try again</string>
     <string name="chat_send_failed">Not sent · Try again</string>
     <string name="chat_message">Message</string>
     <string name="chat_send">Send</string>
@@ -27,7 +28,7 @@
     <string name="chat_unsend">Unsend</string>
     <string name="chat_unsend_title">Unsend this message?</string>
     <string name="chat_unsend_cancel">Cancel</string>
-    <string name="chat_unsend_offline">You’re offline. Nothing changed.</string>
+    <string name="chat_unsend_offline">Couldn’t connect. Nothing changed.</string>
     <string name="chat_unsend_failed">Couldn’t unsend the message</string>
     <string name="chat_unsend_try_again">Try again</string>
     <string name="group_chat_unsend_body">Everyone in the group won’t see it any more. It stays in the chat as “This message was deleted”.</string>

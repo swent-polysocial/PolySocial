@@ -145,7 +145,7 @@ class GroupChatScreenTest {
     compose.onNodeWithText("Saved message").assertIsDisplayed()
     enter("Still on my way")
     tap(ChatTags.SEND)
-    text(R.string.chat_send_offline).assertIsDisplayed()
+    compose.onNodeWithText("Not sent · Couldn't connect · Try again").assertIsDisplayed()
     compose.onNodeWithTag(ChatTags.INPUT).assertTextContains("Still on my way")
 
     network.online = true
@@ -603,7 +603,7 @@ class GroupChatScreenTest {
     askToUnsendMine()
     tap(ChatUnsendTags.CONFIRM)
 
-    text(R.string.chat_unsend_offline).assertIsDisplayed()
+    compose.onNodeWithText("Couldn’t connect. Nothing changed.").assertIsDisplayed()
     compose.onNodeWithText("Perfect, see you there!").assertIsDisplayed()
     messages.online = true
     tap(ChatUnsendTags.TRY_AGAIN)

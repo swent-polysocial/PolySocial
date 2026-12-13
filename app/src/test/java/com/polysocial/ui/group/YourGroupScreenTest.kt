@@ -224,7 +224,9 @@ class YourGroupScreenTest {
     groups.online = false
     tap(YourGroupTags.CONFIRM)
 
-    text(R.string.group_leave_offline).assertIsDisplayed()
+    compose
+        .onNodeWithText("Couldn't connect, so you're still in the group. Try again.")
+        .assertIsDisplayed()
     assertEquals(listOf(ME, "peer"), groups.groupsOf(EVENT).single().memberUids)
     assertEquals(0, left)
 

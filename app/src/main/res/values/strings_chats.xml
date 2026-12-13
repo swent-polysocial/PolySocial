@@ -3,6 +3,7 @@
      #364). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the unread state and the Chats icon's dot, #458). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the partly failed note, #432). -->
+<!-- Contributors: Gemini 4 Neon (high; reworded delete-for-me NetworkError to "Couldn't connect", #659, under Lucas Pinto Ricardo's supervision and approval). -->
 <resources>
     <string name="chats_empty_title">Join a group to chat</string>
     <string name="chats_empty_body">Find a group on an event you\'re going to. Its chat appears here, to plan the outing together.</string>
@@ -38,7 +39,7 @@
     <!-- The body for a group chat (#442, Figma "Delete for me · group row"). -->
     <string name="chats_delete_for_me_body_group">The group isn’t told. The chat comes back with a new message.</string>
     <string name="chats_delete_for_me_cancel">Cancel</string>
-    <string name="chats_delete_for_me_offline">You’re offline. Couldn’t delete the chat.</string>
+    <string name="chats_delete_for_me_offline">Couldn’t connect. Couldn’t delete the chat.</string>
     <string name="chats_delete_for_me_failed">Couldn’t delete the chat</string>
     <string name="chats_delete_for_me_try_again">Try again</string>
 </resources>

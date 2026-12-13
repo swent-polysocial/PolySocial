@@ -92,7 +92,9 @@ class CancelRegistrationSheetTest {
     show(CancelRegistrationState.Failed(CancelRegistrationState.Failed.Reason.OFFLINE))
 
     composeTestRule
-        .onNodeWithText(context.getString(R.string.cancel_registration_offline))
+        .onNodeWithText(
+            "Couldn't connect, so you're still in your group and registered. Try again."
+        )
         .assertIsDisplayed()
     composeTestRule
         .onNodeWithText(context.getString(R.string.create_event_try_again))
