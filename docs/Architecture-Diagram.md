@@ -53,7 +53,7 @@
 <!-- Contributors: Claude (Opus 5.5, Anthropic) drafted the account deletion decision, its deletion/failure matrix and the related open questions (#201); Mohamed Khellaf (reviewed and revised). -->
 <!-- Contributors: OpenAI Codex (verified association shell and remaining map handoff, #140; recorded the manual association review workflow, #210; marked the group roster and chat routes as built, #234 and #238). -->
 <!-- Contributors: OpenAI Codex (association signup/setup routing and built/planned integration, #125). -->
-<!-- Contributors: OpenAI Codex (Google authentication architecture, Firebase-managed linking clarification and review cleanup for #106; preserved contributor acknowledgments during rebase); Claude (the shared UI parts, #251; the confirmation sheet parts, #296; Find a group's ViewModel states and the detail's group card, #233). -->
+<!-- Contributors: OpenAI Codex (Google authentication architecture, Firebase-managed linking clarification and review cleanup for #106; preserved contributor acknowledgments during rebase); Claude (the shared UI parts, #251; the confirmation sheet parts, #296; Find a group's ViewModel states and the detail's group card, #233; its groups not saved state, #668). -->
 <!-- Contributors: OpenAI Codex (removed obsolete Google collision UI, #107). -->
 <!-- Contributors: OpenAI Codex (Google entry routing for #107). -->
 <!-- Contributors: OpenAI Codex (Sprint 2 architecture, navigation, registration/reminder design and open questions, #139; documented Mapbox renderer/setup decisions and production/privacy open questions, #50); Claude (drafted this page and its diagrams from the README, the Scrum Board and the issue descriptions; association accounts without an EPFL email; Create Event design update, #44; ViewModel rule wording; Security Rules state after #35; the profile step's year question, #34; association badge from the profile, #45; synced the place-name and sign-in decisions with `CONTEXT.md`; association profiles and their rules, #126; association names, #128; open questions on shared association code, #125/#127, and their answers; the Create Event organizer row, #134; routing of association accounts and Edit details, #127; the full name's limit, #143; the map's Details open the event detail, #112; association log in, #208). -->
@@ -338,7 +338,7 @@ flowchart TB
 
   classDef s1 fill:#d3f9d8,stroke:#2b8a3e,color:#000
 
-  find["Find a group · group card<br/>#233, #244"]:::pb --> findVM["<b>FindGroupViewModel</b><br/>Loading · Loaded (offline, joining) · CouldNotLoad<br/>Joined / Started · Full · Offline · Error"]:::pb
+  find["Find a group · group card<br/>#233, #244"]:::pb --> findVM["<b>FindGroupViewModel</b><br/>Loading · Loaded (offline, groups not saved, joining) · CouldNotLoad<br/>Joined / Started · Full · Offline · Error"]:::pb
   findVM --> match["<b>Matching engine</b><br/><i>domain</i>, pure Kotlin, #231<br/>10 points per friend, built, #497"]:::pb
   findVM --> friendRepo["<b>FriendRepository</b><br/>observeFriendships, built, #357"]:::s1
   findVM --> groups["<b>GroupRepository</b><br/>observeGroups · observeMyGroup<br/>createGroup · joinGroup · leaveGroup, #232<br/>observeMyGroups, built, #363"]:::pb
