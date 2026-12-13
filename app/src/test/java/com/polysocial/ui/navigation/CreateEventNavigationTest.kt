@@ -252,6 +252,8 @@ class CreateEventNavigationTest {
     openCreateEvent()
     node(C.Tag.create_event_title).performTextInput("Study together")
     node(C.Tag.create_event_close).performClick()
+    node(C.Tag.create_event_discard_confirm).performClick()
+    assertGone(C.Tag.create_event_discard_confirm)
     composeTestRule.waitForIdle()
 
     openCreateEvent()
