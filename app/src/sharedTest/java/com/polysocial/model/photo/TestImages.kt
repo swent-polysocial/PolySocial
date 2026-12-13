@@ -43,11 +43,19 @@ fun twoColorJpeg(width: Int, height: Int): ByteArray {
   for (x in 0 until width) {
     for (y in 0 until height) bitmap.setPixel(x, y, if (x < width / 2) Color.RED else Color.BLUE)
   }
-  return ByteArrayOutputStream()
-      .also { bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it) }
-      .toByteArray()
-      .also { bitmap.recycle() }
+  return bitmap.toJpeg()
 }
+
+/** An 8 × 8 JPEG of one [color], so a screen test can tell whose photo a row draws. */
+fun oneColorJpeg(color: Int): ByteArray =
+    Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }.toJpeg()
+
+/** This bitmap as a JPEG; the bitmap is recycled. */
+private fun Bitmap.toJpeg(): ByteArray =
+    ByteArrayOutputStream()
+        .also { compress(Bitmap.CompressFormat.JPEG, 95, it) }
+        .toByteArray()
+        .also { recycle() }
 
 /**
  * [jpeg] with an EXIF block right after its start: orientation 6 (turn it 90° clockwise to see it
