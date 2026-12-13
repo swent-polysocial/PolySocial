@@ -17,8 +17,12 @@ import com.polysocial.model.group.GroupRepository
 import com.polysocial.model.group.GroupWriteResult
 import com.polysocial.model.group.MyGroupResult
 import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.user.ProfilePhotoRepository
+import com.polysocial.model.user.PublicProfile
 import com.polysocial.model.user.PublicProfileRepository
 import com.polysocial.model.user.PublicProfileResult
+import com.polysocial.ui.common.ProfilePhotoListLoader
+import com.polysocial.ui.common.ShownPhoto
 import com.polysocial.ui.event.detail.EventDetailViewModel
 import com.polysocial.ui.event.detail.EventDetails
 import com.polysocial.ui.event.detail.eventDetails
@@ -60,6 +64,8 @@ internal data class YourGroupScreenState(
     val offline: Boolean = false,
     /** The members' check-ins (#471), or null before the window opens or while it is unknown. */
     val checkIns: GroupCheckIns? = null,
+    /** The members' profile photos (#666), by UID; a member without one shows the initials. */
+    val photos: Map<String, ShownPhoto> = emptyMap(),
 )
 
 /**
@@ -123,6 +129,13 @@ internal data class LeaveGroupRequest(
  * check-in that can't be read leaves that member without a status instead of failing the screen. So
  * does one missing from the cache until the server confirms it: offline, "Not checked in" could be
  * wrong. While the event can't be read, its window is unknown and no check-in is shown.
+ *
+ * Each member's profile photo (#666) is the version the public profile it reads for the roster
+ * names, so no profile is read again ([ProfilePhotoListLoader]: the device's cache first, one read
+ * per member and version). A photo that couldn't be read shows the initials and is read again each
+ * time the roster is read again (the group changes, Retry, the screen comes back). A member whose
+ * profile shows no photo, or whose profile the server doesn't find, has any cached copy of their
+ * photo forgotten; a profile that couldn't be read forgets nothing.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -133,6 +146,7 @@ constructor(
     private val events: EventRepository,
     private val groups: GroupRepository,
     private val profiles: PublicProfileRepository,
+    photos: ProfilePhotoRepository,
     private val checkIns: CheckInRepository,
     private val auth: AuthRepository,
     private val network: NetworkMonitor,
@@ -141,11 +155,13 @@ constructor(
   private val eventId = savedStateHandle.get<String>(EventDetailViewModel.EVENT_ID_ARG).orEmpty()
   private val reads = MutableStateFlow(0)
   private val leave = MutableStateFlow<LeaveGroupRequest?>(null)
+  private val photoLoader = ProfilePhotoListLoader(photos, viewModelScope)
 
   internal val state =
       reads
           .flatMapLatest { observeScreen() }
           .combine(network.observeOnline()) { state, online -> state.copy(offline = !online) }
+          .combine(photoLoader.photos) { state, photos -> state.copy(photos = photos) }
           .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), YourGroupScreenState())
 
   /**
@@ -306,7 +322,13 @@ constructor(
             } else {
               val me = auth.currentUser()?.uid
               val ids = group.memberUids.sortedBy { it == me }
-              val members = profiles.readGroupMembers(ids)
+              val read = profiles.readGroupProfiles(ids)
+              photoLoader.show(
+                  read.mapNotNull { (_, result) -> result.foundProfile() },
+                  gone = read.filter { it.second == PublicProfileResult.NotFound }.map { it.first },
+                  retryFailed = true,
+              )
+              val members = read.map { (uid, result) -> GroupMember(uid, result.foundProfile()) }
               emit(GroupRoster.Members(group.id, group.capacity, members, me))
             }
           }
@@ -334,19 +356,26 @@ internal fun EventRepository.observeGroupEvent(eventId: String, zone: ZoneId) =
         .onStart { emit(null) }
 
 /** Reads members independently so an uncached or slow profile cannot hide the others. */
-internal suspend fun PublicProfileRepository.readGroupMembers(uids: List<String>) = coroutineScope {
+internal suspend fun PublicProfileRepository.readGroupMembers(uids: List<String>) =
+    readGroupProfiles(uids).map { (uid, result) -> GroupMember(uid, result.foundProfile()) }
+
+/**
+ * Each of [uids] with the read of their public profile, in order, or null when it didn't answer
+ * within [PROFILE_TIMEOUT_MILLIS]: each is read on its own, so an uncached or slow profile cannot
+ * hide the others.
+ */
+internal suspend fun PublicProfileRepository.readGroupProfiles(
+    uids: List<String>
+): List<Pair<String, PublicProfileResult?>> = coroutineScope {
   uids
       .map { uid ->
-        async {
-          GroupMember(
-              uid,
-              withTimeoutOrNull(PROFILE_TIMEOUT_MILLIS) {
-                (getPublicProfile(uid) as? PublicProfileResult.Found)?.profile
-              },
-          )
-        }
+        async { uid to withTimeoutOrNull(PROFILE_TIMEOUT_MILLIS) { getPublicProfile(uid) } }
       }
       .awaitAll()
 }
+
+/** The profile this read found, or null for any other answer or none. */
+private fun PublicProfileResult?.foundProfile(): PublicProfile? =
+    (this as? PublicProfileResult.Found)?.profile
 
 private const val PROFILE_TIMEOUT_MILLIS = 10_000L

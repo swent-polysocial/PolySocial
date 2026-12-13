@@ -12,6 +12,7 @@ import com.polysocial.model.event.FakeEventRepository
 import com.polysocial.model.event.validEvent
 import com.polysocial.model.group.FakeGroupRepository
 import com.polysocial.model.network.FakeNetworkMonitor
+import com.polysocial.model.user.FakeProfilePhotoRepository
 import com.polysocial.model.user.FakePublicProfileRepository
 import com.polysocial.model.user.PublicProfile
 import com.polysocial.ui.event.detail.EventDetailViewModel
@@ -224,6 +225,7 @@ class YourGroupCheckInsTest {
             events,
             groups,
             profiles,
+            FakeProfilePhotoRepository(ME),
             repository,
             FakeAuthRepository(AuthUser(ME, "test@epfl.ch", true)),
             network,

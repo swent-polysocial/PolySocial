@@ -16,6 +16,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -36,8 +38,12 @@ import com.polysocial.model.group.GroupRepository
 import com.polysocial.model.group.GroupWriteResult
 import com.polysocial.model.group.MyGroupResult
 import com.polysocial.model.network.FakeNetworkMonitor
+import com.polysocial.model.photo.twoColorJpeg
+import com.polysocial.model.user.FakeProfilePhotoRepository
 import com.polysocial.model.user.FakePublicProfileRepository
+import com.polysocial.model.user.ProfilePhotoResult
 import com.polysocial.model.user.PublicProfile
+import com.polysocial.resources.C
 import com.polysocial.ui.event.detail.EventDetailViewModel
 import com.polysocial.ui.theme.PolySocialTheme
 import com.polysocial.utils.MainDispatcherRule
@@ -50,11 +56,14 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.GraphicsMode
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -74,6 +83,7 @@ class YourGroupScreenTest {
           )
       )
   private val network = FakeNetworkMonitor()
+  private val photos = FakeProfilePhotoRepository(ME)
   private val checkIns = FakeCheckInRepository(currentUid = ME)
   private var clock = Clock.fixed(TEST_NOW, ZoneId.of("Europe/Zurich"))
   private var left = 0
@@ -369,6 +379,99 @@ class YourGroupScreenTest {
     compose.onNodeWithTag(YourGroupTags.checkIn(ME), useUnmergedTree = true).assertDoesNotExist()
   }
 
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun eachMembersPhoto_showsInTheirOwnRow_yoursToo() {
+    withPhoto(ME, twoColorJpeg(8, 8))
+    withPhoto("peer", twoColorJpeg(8, 8))
+    groups.seedGroup(EVENT, listOf(ME, "peer"))
+    show()
+
+    compose.waitUntil(5_000) { photoIn("peer").isNotEmpty() && photoIn(ME).isNotEmpty() }
+    compose.onNodeWithText("TP", useUnmergedTree = true).assertDoesNotExist()
+    compose.onNodeWithText("Test Peer").assertIsDisplayed()
+    assertEquals(setOf(ME to FIRST, "peer" to FIRST), photos.reads.toSet())
+    assertEquals(emptyList<String>(), photos.forgotten)
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun aMemberWithoutAProfile_isForgotten_butAProfileThatFailsForgetsNothing() {
+    withPhoto("peer", twoColorJpeg(8, 8))
+    val group = groups.seedGroup(EVENT, listOf(ME, "peer"))
+    val viewModel = show()
+    compose.waitUntil(5_000) { photoIn("peer").isNotEmpty() }
+    // Your own profile shows no photo.
+    assertEquals(listOf(ME), photos.forgotten)
+
+    asStudent("missing") { groups.joinGroup(EVENT, group.id) }
+    assertEquals(listOf(ME, "missing"), photos.forgotten)
+    assertTrue(photoIn("missing").isEmpty())
+
+    profiles.failure = FakePublicProfileRepository.Failure.Offline
+    asStudent("another") { groups.joinGroup(EVENT, group.id) }
+    compose.waitUntil(5_000) { photoIn("peer").isEmpty() }
+
+    assertEquals(emptyMap<String, Any>(), viewModel.state.value.photos)
+    assertEquals(listOf(ME, "missing"), photos.forgotten)
+    compose
+        .onAllNodesWithText(context.getString(R.string.group_unknown_member))
+        .assertCountEquals(3)
+  }
+
+  @Test
+  fun aNewPhotoVersion_keepsThePreviousPhoto_untilItIsRead() {
+    withPhoto("peer", byteArrayOf(1))
+    val group = groups.seedGroup(EVENT, listOf(ME, "peer"))
+    val viewModel = show()
+    val previous = viewModel.state.value.photos.getValue("peer")
+
+    withPhoto("peer", byteArrayOf(2), at = SECOND)
+    val download = CompletableDeferred<Unit>()
+    photos.readGates["peer"] = download
+    asStudent("another") { groups.joinGroup(EVENT, group.id) }
+    assertSame(previous, viewModel.state.value.photos["peer"])
+
+    download.complete(Unit)
+    settle()
+
+    assertArrayEquals(byteArrayOf(2), viewModel.state.value.photos.getValue("peer").jpeg)
+    assertEquals(
+        listOf("peer" to FIRST, "peer" to SECOND),
+        photos.reads.filter { it.first == "peer" },
+    )
+  }
+
+  @Test
+  fun aFailedPhotoRead_showsTheInitials_andIsReadAgainWhenTheRosterIsReadAgain() {
+    withPhoto("peer", byteArrayOf(1))
+    photos.readFailures["peer"] = ProfilePhotoResult.NetworkError
+    val group = groups.seedGroup(EVENT, listOf(ME, "peer"))
+    val viewModel = show()
+    assertEquals(emptyMap<String, Any>(), viewModel.state.value.photos)
+    compose.onNodeWithText("TP", useUnmergedTree = true).assertIsDisplayed()
+
+    photos.readFailures.clear()
+    asStudent("another") { groups.joinGroup(EVENT, group.id) }
+
+    assertArrayEquals(byteArrayOf(1), viewModel.state.value.photos.getValue("peer").jpeg)
+  }
+
+  /** Gives [uid]'s public profile a photo of [jpeg], changed at [at]. */
+  private fun withPhoto(uid: String, jpeg: ByteArray, at: Instant = FIRST) {
+    profiles.profiles[uid] = profiles.profiles.getValue(uid).copy(photoUpdatedAt = at)
+    photos.photos[uid] = jpeg
+  }
+
+  private fun photoIn(uid: String) =
+      compose
+          .onAllNodes(
+              hasTestTag(C.Tag.profile_photo)
+                  .and(hasAnyAncestor(hasTestTag(YourGroupTags.member(uid)))),
+              useUnmergedTree = true,
+          )
+          .fetchSemanticsNodes()
+
   /** An event at 20:00 in Zurich whose check-in window has opened at the [clock]'s time. */
   private fun openWindow() {
     events.remove(EVENT)
@@ -389,6 +492,7 @@ class YourGroupScreenTest {
             events,
             repository,
             profiles,
+            photos,
             checkIns,
             FakeAuthRepository(AuthUser(ME, "test@epfl.ch", true)),
             network,
@@ -431,5 +535,7 @@ class YourGroupScreenTest {
   private companion object {
     const val ME = "me"
     const val EVENT = "concert"
+    val FIRST: Instant = Instant.parse("2026-12-01T10:00:00Z")
+    val SECOND: Instant = Instant.parse("2026-12-05T10:00:00Z")
   }
 }
