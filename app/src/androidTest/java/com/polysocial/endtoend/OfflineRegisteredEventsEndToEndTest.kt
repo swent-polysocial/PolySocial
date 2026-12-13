@@ -10,10 +10,10 @@
 // ViewModel, #468); Konstantinos Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (bound the album's fake, #426); Konstantinos
 // Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (Find a group's groups not saved state, #668).
 package com.polysocial.endtoend
 
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
@@ -266,7 +266,10 @@ class OfflineRegisteredEventsEndToEndTest {
     node(EventDetailTags.FIND_GROUP).performClick()
     await(FindGroupTags.OFFLINE_BANNER)
     node(FindGroupTags.OFFLINE_BANNER).assertIsDisplayed()
-    node(FindGroupTags.START).assertIsNotEnabled()
+    // No group of the event is saved on the phone, so the screen can't offer to start one (#668).
+    node(FindGroupTags.NOT_SAVED).assertIsDisplayed()
+    node(FindGroupTags.RETRY).assertIsDisplayed()
+    node(FindGroupTags.START).assertDoesNotExist()
     node(FindGroupTags.BACK).performClick()
     await(EventDetailTags.SCREEN)
     node(EventDetailTags.BACK).performClick()
