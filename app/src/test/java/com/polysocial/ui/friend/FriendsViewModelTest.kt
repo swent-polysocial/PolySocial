@@ -1,5 +1,6 @@
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared Kotlin test fixtures, #502).
-// Contributors: OpenAI Codex (6.2 Sol, high; friendship list and removal regression tests, #360).
+// Contributors: OpenAI Codex (6.2 Sol, high; friendship list and removal regression tests,
+// #360); Claude.
 package com.polysocial.ui.friend
 
 import com.polysocial.model.auth.AuthUser
@@ -12,7 +13,9 @@ import com.polysocial.model.friend.FriendshipStatus
 import com.polysocial.model.friend.FriendshipsResult
 import com.polysocial.model.friend.testFriendship
 import com.polysocial.model.network.FakeNetworkMonitor
+import com.polysocial.model.user.FakeProfilePhotoRepository
 import com.polysocial.model.user.FakePublicProfileRepository
+import com.polysocial.model.user.ProfilePhotoResult
 import com.polysocial.model.user.PublicProfile
 import com.polysocial.model.user.PublicProfileRepository
 import com.polysocial.model.user.PublicProfileResult
@@ -27,6 +30,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -42,6 +46,8 @@ class FriendsViewModelTest {
   private val auth = FakeAuthRepository(AuthUser("me", "student@epfl.ch", true))
   private val friends = FakeFriendRepository(currentUid = "me")
   private val network = FakeNetworkMonitor()
+  private val photos = FakeProfilePhotoRepository("me")
+  private val photoTime = Instant.parse("2026-12-01T10:00:00Z")
   private val lea = PublicProfile("lea", "Léa Sample", "IN", "BA3")
   private val emma = PublicProfile("emma", "Emma Sample", "SV", "BA3")
   private val profiles = FakePublicProfileRepository(mutableMapOf("lea" to lea, "emma" to emma))
@@ -54,7 +60,7 @@ class FriendsViewModelTest {
   private val outgoing = friendship("tom", "me", FriendshipStatus.PENDING)
 
   private fun create(repository: FriendRepository = friends) =
-      FriendsViewModel(auth, repository, cachedProfiles, network)
+      FriendsViewModel(auth, repository, cachedProfiles, network, photos)
 
   private fun FriendsViewModel.list() = uiState.value.content as FriendsContent.ListContent
 
@@ -112,7 +118,7 @@ class FriendsViewModelTest {
         object : PublicProfileRepository by cachedProfiles {
           override suspend fun getPublicProfile(uid: String): Nothing = awaitCancellation()
         }
-    val vm = FriendsViewModel(auth, friends, slowProfiles, network)
+    val vm = FriendsViewModel(auth, friends, slowProfiles, network, photos)
     runCurrent()
     assertEquals(accepted, vm.list().rows.single().friendship)
     assertNull(vm.list().rows.single().profile)
@@ -129,7 +135,7 @@ class FriendsViewModelTest {
         object : PublicProfileRepository by cachedProfiles {
           override suspend fun getPublicProfile(uid: String) = PublicProfileResult.NetworkError
         }
-    val vm = FriendsViewModel(auth, friends, unavailableProfiles, network)
+    val vm = FriendsViewModel(auth, friends, unavailableProfiles, network, photos)
     runCurrent()
 
     assertEquals(lea, vm.list().rows.single().profile)
@@ -455,6 +461,101 @@ class FriendsViewModelTest {
     friends.seedFriendship(replacement)
     runCurrent()
     assertEquals(replacement, vm.list().rows.single { it.uid == "lea" }.friendship)
+  }
+
+  @Test
+  fun eachRowShowsItsStudentsPhoto_fromTheProfileAlreadyRead() = runTest {
+    profiles.profiles["lea"] = lea.copy(photoUpdatedAt = photoTime)
+    photos.photos["lea"] = byteArrayOf(1, 2)
+    listOf(accepted, incoming, outgoing).forEach(friends::seedFriendship)
+    val vm = create()
+    runCurrent()
+
+    assertEquals(setOf("lea"), vm.photos.value.keys)
+    assertArrayEquals(byteArrayOf(1, 2), vm.photos.value.getValue("lea").jpeg)
+    assertEquals(listOf("lea" to photoTime), photos.reads)
+    assertEquals(3, profiles.requestedUids.size)
+    // Emma's profile shows no photo, and the server finds no profile for Tom.
+    assertEquals(setOf("emma", "tom"), photos.forgotten.toSet())
+    assertEquals(2, photos.forgotten.size)
+  }
+
+  @Test
+  fun aProfileThatCouldNotBeRead_showsTheInitials_andForgetsNothing() = runTest {
+    profiles.profiles["lea"] = lea.copy(photoUpdatedAt = photoTime)
+    profiles.failure = FakePublicProfileRepository.Failure.Offline
+    friends.seedFriendship(accepted)
+    val vm = create()
+    runCurrent()
+
+    assertNull(vm.list().rows.single().profile)
+    assertEquals(emptyMap<String, Any>(), vm.photos.value)
+    assertEquals(emptyList<String>(), photos.forgotten)
+    assertEquals(emptyList<Pair<String, Instant>>(), photos.reads)
+  }
+
+  @Test
+  fun aPhotoNotSavedOffline_showsTheInitials_andIsReadAgainWhenTheDeviceReconnects() = runTest {
+    profiles.profiles["lea"] = lea.copy(photoUpdatedAt = photoTime)
+    photos.photos["lea"] = byteArrayOf(1, 2)
+    photos.readFailures["lea"] = ProfilePhotoResult.NetworkError
+    network.online = false
+    friends.readFromCache = true
+    friends.seedFriendship(accepted)
+    val vm = create()
+    runCurrent()
+    assertTrue(vm.list().offline)
+    assertEquals(lea.copy(photoUpdatedAt = photoTime), vm.list().rows.single().profile)
+    assertEquals(emptyMap<String, Any>(), vm.photos.value)
+
+    photos.readFailures.clear()
+    friends.seedFriendship(incoming)
+    runCurrent()
+    assertEquals(1, photos.reads.size)
+
+    network.online = true
+    runCurrent()
+
+    assertArrayEquals(byteArrayOf(1, 2), vm.photos.value.getValue("lea").jpeg)
+    assertEquals(listOf("lea" to photoTime, "lea" to photoTime), photos.reads)
+  }
+
+  @Test
+  fun aFailedPhotoRead_isReadAgainWithTheNextListFromTheServer() = runTest {
+    profiles.profiles["lea"] = lea.copy(photoUpdatedAt = photoTime)
+    photos.photos["lea"] = byteArrayOf(1, 2)
+    photos.readFailures["lea"] = ProfilePhotoResult.UnexpectedError
+    friends.seedFriendship(accepted)
+    val vm = create()
+    runCurrent()
+    assertEquals(emptyMap<String, Any>(), vm.photos.value)
+
+    photos.readFailures.clear()
+    friends.readFromCache = true
+    runCurrent()
+    assertEquals(1, photos.reads.size)
+
+    friends.readFromCache = false
+    runCurrent()
+
+    assertArrayEquals(byteArrayOf(1, 2), vm.photos.value.getValue("lea").jpeg)
+    assertEquals(2, photos.reads.size)
+  }
+
+  @Test
+  fun aRemovedFriend_losesTheirPhoto_withoutForgettingIt() = runTest {
+    profiles.profiles["lea"] = lea.copy(photoUpdatedAt = photoTime)
+    photos.photos["lea"] = byteArrayOf(1, 2)
+    friends.seedFriendship(accepted)
+    val vm = create()
+    runCurrent()
+    assertEquals(setOf("lea"), vm.photos.value.keys)
+
+    friends.deleteFriendship(accepted.id)
+    runCurrent()
+
+    assertEquals(emptyMap<String, Any>(), vm.photos.value)
+    assertEquals(emptyList<String>(), photos.forgotten)
   }
 
   private fun friendship(peer: String, sender: String, status: FriendshipStatus) =

@@ -67,6 +67,8 @@ import com.polysocial.ui.common.LoadingState
 import com.polysocial.ui.common.NoticeSnackbar
 import com.polysocial.ui.common.OutlinePill
 import com.polysocial.ui.common.PrimaryButton
+import com.polysocial.ui.common.ShownPhoto
+import com.polysocial.ui.common.StudentAvatar
 import com.polysocial.ui.common.SubpageHeader
 import com.polysocial.ui.common.screenTextStyle
 import com.polysocial.ui.common.studentDetails
@@ -120,6 +122,7 @@ fun FriendsRoute(
     addByUsername: AddByUsernameViewModel = hiltViewModel(),
 ) {
   val state by viewModel.uiState.collectAsStateWithLifecycle()
+  val photos by viewModel.photos.collectAsStateWithLifecycle()
   val lookup by addByUsername.uiState.collectAsStateWithLifecycle()
   // A found student's card covers Friends until it is closed (#452).
   lookup.card?.let { card ->
@@ -152,7 +155,7 @@ fun FriendsRoute(
             onMessage = { row -> onOpenChat(row.friendship.id) },
         )
       }
-  FriendsScreen(state, actions) { offline -> AddByUsername(lookup, offline, lookupActions) }
+  FriendsScreen(state, actions, photos) { offline -> AddByUsername(lookup, offline, lookupActions) }
 }
 
 internal data class FriendsActions(
@@ -172,12 +175,14 @@ internal data class FriendsActions(
 
 /**
  * Friends (#360). [top] is drawn above the list in every state, told whether Friends is offline:
- * the app gives it Add by @username (#452).
+ * the app gives it Add by @username (#452). [photos] are the listed students' profile photos by UID
+ * (#666); a row without one shows the initials.
  */
 @Composable
 internal fun FriendsScreen(
     state: FriendsUiState,
     actions: FriendsActions,
+    photos: Map<String, ShownPhoto> = emptyMap(),
     top: @Composable (offline: Boolean) -> Unit = {},
 ) {
   Column(Modifier.fillMaxSize().background(Bg).testTag(FriendsTags.SCREEN)) {
@@ -223,7 +228,7 @@ internal fun FriendsScreen(
                   FriendsTags.EMPTY,
               )
             } else {
-              FriendsList(content, state.writing, actions)
+              FriendsList(content, photos, state.writing, actions)
             }
       }
     }
@@ -256,6 +261,7 @@ internal fun FriendsScreen(
 @Composable
 private fun FriendsList(
     content: FriendsContent.ListContent,
+    photos: Map<String, ShownPhoto>,
     writing: Boolean,
     actions: FriendsActions,
 ) {
@@ -276,7 +282,10 @@ private fun FriendsList(
             modifier = Modifier.semantics { heading() },
         )
       }
-      items(rows, key = { it.uid }) { row -> FriendCard(row, content.offline, writing, actions) }
+      // Keyed by UID, so a row reused for another student never keeps the previous one's photo.
+      items(rows, key = { it.uid }) { row ->
+        FriendCard(row, photos[row.uid], content.offline, writing, actions)
+      }
     }
   }
 }
@@ -300,6 +309,7 @@ private val FriendsSection.avatarColor: Color
 @Composable
 private fun FriendCard(
     row: FriendRow,
+    photo: ShownPhoto?,
     offline: Boolean,
     writing: Boolean,
     actions: FriendsActions,
@@ -331,7 +341,7 @@ private fun FriendCard(
           horizontalArrangement = Arrangement.spacedBy(10.dp),
           verticalAlignment = Alignment.CenterVertically,
       ) {
-        FriendIdentity(row, offline)
+        FriendIdentity(row, photo, offline)
       }
       if (accepted && !offline)
           FriendOptions(row, enabled = !writing, actions.onRemove, actions.onMessage)
@@ -435,12 +445,9 @@ private fun Modifier.profileLink(row: FriendRow, onOpenProfile: (String) -> Unit
     } else this
 
 @Composable
-private fun FriendIdentity(row: FriendRow, offline: Boolean) {
+private fun FriendIdentity(row: FriendRow, photo: ShownPhoto?, offline: Boolean) {
   val profile = row.profile
-  Box(
-      Modifier.size(40.dp).background(row.section.avatarColor, CircleShape),
-      contentAlignment = Alignment.Center,
-  ) {
+  StudentAvatar(photo, Modifier.size(40.dp).background(row.section.avatarColor, CircleShape)) {
     Text(
         studentInitials(profile?.displayName.orEmpty()),
         style = screenTextStyle(13, 16f, FontWeight.Bold),

@@ -7,29 +7,44 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.polysocial.model.auth.AuthUser
+import com.polysocial.model.auth.FakeAuthRepository
+import com.polysocial.model.friend.FakeFriendRepository
 import com.polysocial.model.friend.Friendship
 import com.polysocial.model.friend.FriendshipStatus
+import com.polysocial.model.network.FakeNetworkMonitor
+import com.polysocial.model.photo.twoColorJpeg
+import com.polysocial.model.user.FakeProfilePhotoRepository
+import com.polysocial.model.user.FakePublicProfileRepository
+import com.polysocial.model.user.FakeUsernameRepository
 import com.polysocial.model.user.PublicProfile
 import com.polysocial.resources.C
+import com.polysocial.ui.common.ShownPhoto
 import com.polysocial.ui.theme.PolySocialTheme
 import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(AndroidJUnit4::class)
 class FriendsScreenTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
   private val state = mutableStateOf(FriendsUiState())
+  private val photos = mutableStateOf<Map<String, ShownPhoto>>(emptyMap())
   private val calls = mutableListOf<String>()
 
   private val friend =
@@ -60,6 +75,7 @@ class FriendsScreenTest {
                 onAnswer = { row, action -> calls += "$action:${row.uid}" },
                 onMessage = { calls += "message:${it.friendship.id}" },
             ),
+            photos.value,
         )
       }
     }
@@ -254,6 +270,66 @@ class FriendsScreenTest {
     tag(FriendsTags.NOTICE_ACTION).performClick()
     assertEquals(listOf("retry", "retry"), calls)
   }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun aStudentsPhoto_replacesTheirInitials_inTheirOwnRowOnly() {
+    photos.value = mapOf("lea" to ShownPhoto(twoColorJpeg(8, 8)))
+    render(FriendsUiState(FriendsContent.ListContent(listOf(friend, incoming, sent), false)))
+
+    compose.waitUntil(5_000) { photoIn("lea").fetchSemanticsNodes().isNotEmpty() }
+    compose.onAllNodesWithTag(C.Tag.profile_photo, useUnmergedTree = true).assertCountEquals(1)
+    compose.onNodeWithText("LS", useUnmergedTree = true).assertDoesNotExist()
+    compose.onNodeWithText("ES", useUnmergedTree = true).assertIsDisplayed()
+    compose.onNodeWithText("?", useUnmergedTree = true).assertIsDisplayed()
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun aPhotoNoLongerListed_bringsBackTheInitials() {
+    photos.value = mapOf("lea" to ShownPhoto(twoColorJpeg(8, 8)))
+    render(FriendsUiState(FriendsContent.ListContent(listOf(friend), false)))
+    compose.waitUntil(5_000) { photoIn("lea").fetchSemanticsNodes().isNotEmpty() }
+
+    photos.value = emptyMap()
+    compose.waitUntil(5_000) { photoIn("lea").fetchSemanticsNodes().isEmpty() }
+
+    compose.onNodeWithText("LS", useUnmergedTree = true).assertIsDisplayed()
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun theRoute_showsThePhotosItsViewModelReads() {
+    val me = FakeAuthRepository(AuthUser("me", "student@epfl.ch", true))
+    val friends =
+        FakeFriendRepository(currentUid = "me").apply { seedFriendship(friend.friendship) }
+    val profiles =
+        FakePublicProfileRepository(
+            mutableMapOf(
+                "lea" to
+                    PublicProfile("lea", "Léa Sample", "IN", "BA3", photoUpdatedAt = Instant.EPOCH)
+            )
+        )
+    val photoRepository =
+        FakeProfilePhotoRepository("me").apply { this.photos["lea"] = twoColorJpeg(8, 8) }
+    val network = FakeNetworkMonitor()
+    val friendsList = FriendsViewModel(me, friends, profiles, network, photoRepository)
+    val lookup = AddByUsernameViewModel(me, FakeUsernameRepository("me"), profiles, friends)
+    compose.setContent {
+      PolySocialTheme {
+        FriendsRoute({}, {}, {}, {}, viewModel = friendsList, addByUsername = lookup)
+      }
+    }
+
+    compose.waitUntil(5_000) { photoIn("lea").fetchSemanticsNodes().isNotEmpty() }
+    compose.onNodeWithText("Léa Sample").assertIsDisplayed()
+  }
+
+  private fun photoIn(uid: String) =
+      compose.onAllNodes(
+          hasTestTag(C.Tag.profile_photo).and(hasAnyAncestor(hasTestTag(FriendsTags.row(uid)))),
+          useUnmergedTree = true,
+      )
 
   private fun tag(tag: String) = compose.onNodeWithTag(tag)
 

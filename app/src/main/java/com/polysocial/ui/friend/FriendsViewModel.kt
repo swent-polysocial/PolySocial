@@ -1,6 +1,6 @@
 // Contributors: OpenAI Codex (6.2 Sol, high; accept, decline and cancel requests, #361).
 // Contributors: OpenAI Codex (6.2 Sol, high; friends list state, public profile reads and removal,
-// #360).
+// #360); Claude.
 package com.polysocial.ui.friend
 
 import androidx.lifecycle.ViewModel
@@ -13,15 +13,19 @@ import com.polysocial.model.friend.FriendshipStatus
 import com.polysocial.model.friend.FriendshipsResult
 import com.polysocial.model.friend.otherUid
 import com.polysocial.model.network.NetworkMonitor
+import com.polysocial.model.user.ProfilePhotoRepository
 import com.polysocial.model.user.PublicProfile
 import com.polysocial.model.user.PublicProfileRepository
 import com.polysocial.model.user.PublicProfileResult
 import com.polysocial.model.user.getPublicProfileWithCache
+import com.polysocial.ui.common.ProfilePhotoListLoader
+import com.polysocial.ui.common.ShownPhoto
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
@@ -76,6 +80,13 @@ internal data class FriendsUiState(
  * updates are immediate, even when a name can't be loaded; successful cached names stay usable
  * across a connection change. Names for peers still on the list are kept until the screen is
  * reopened. Each action targets the version displayed when tapped or confirmed, including on retry.
+ *
+ * Each row's profile photo (#666) is the version its public profile names, so no profile is read
+ * again: [photos] holds them by UID ([ProfilePhotoListLoader]: the device's cache first, one read
+ * per student and version). A photo that couldn't be read shows the initials and is read again with
+ * the next list from the server or when the device reconnects. A peer whose profile shows no photo,
+ * or whose profile the server doesn't find, has any cached copy of their photo forgotten; a profile
+ * that couldn't be read forgets nothing.
  */
 @HiltViewModel
 class FriendsViewModel
@@ -85,6 +96,7 @@ constructor(
     private val friends: FriendRepository,
     private val publicProfiles: PublicProfileRepository,
     private val network: NetworkMonitor,
+    profilePhotos: ProfilePhotoRepository,
 ) : ViewModel() {
   private val me = auth.currentUser()?.uid
   private val state = MutableStateFlow(FriendsUiState())
@@ -97,9 +109,15 @@ constructor(
   private var listener: Job? = null
   private var timeout: Job? = null
   private val profiles = mutableMapOf<String, PublicProfile>()
+  /** Peers whose public profile the server doesn't find. */
+  private val missingProfiles = mutableSetOf<String>()
   private val profileReads = mutableMapOf<String, Job>()
   private val hidden = mutableMapOf<String, Friendship>()
   private var retryTarget: FriendshipChange? = null
+  private val photoLoader = ProfilePhotoListLoader(profilePhotos, viewModelScope)
+
+  /** Each listed student's profile photo, by UID; a row without one shows the initials. */
+  internal val photos: StateFlow<Map<String, ShownPhoto>> = photoLoader.photos
 
   init {
     observeFriendships()
@@ -111,7 +129,7 @@ constructor(
             clearProfileReads()
             if (listenerEnded) observeFriendships() else readMissingProfiles()
           }
-          render()
+          render(retryPhotos = connected)
         }
       }
     }
@@ -147,7 +165,8 @@ constructor(
             readMissingProfiles(retryFailed = !result.fromCache)
           }
         }
-        render(receivedSnapshot = result is FriendshipsResult.Success)
+        val fresh = result is FriendshipsResult.Success && !result.fromCache
+        render(receivedSnapshot = result is FriendshipsResult.Success, retryPhotos = fresh)
       }
     }
   }
@@ -162,14 +181,20 @@ constructor(
     val peers = snapshot?.friendships.orEmpty().mapNotNull { it.otherUid(uid) }.toSet()
     (profileReads.keys - peers).forEach { profileReads.remove(it)?.cancel() }
     profiles.keys.retainAll(peers)
+    missingProfiles.retainAll(peers)
     if (retryFailed) profileReads.values.removeAll { it.isCompleted }
     for (peer in peers - profileReads.keys - profiles.keys) {
       profileReads[peer] = viewModelScope.launch {
         val result = publicProfiles.getPublicProfileWithCache(peer, FRIENDS_TIMEOUT_MILLIS, online)
-        if (result is PublicProfileResult.Found) {
-          profiles[peer] = result.profile
-          render()
+        when (result) {
+          is PublicProfileResult.Found -> {
+            profiles[peer] = result.profile
+            missingProfiles -= peer
+          }
+          PublicProfileResult.NotFound -> missingProfiles += peer
+          else -> return@launch
         }
+        render()
       }
     }
   }
@@ -193,8 +218,14 @@ constructor(
         }
   }
 
-  private fun render(receivedSnapshot: Boolean = false) {
+  /** Shows the list; [retryPhotos] reads again the photos that couldn't be read, as it reloads. */
+  private fun render(receivedSnapshot: Boolean = false, retryPhotos: Boolean = false) {
     val rows = rows()
+    photoLoader.show(
+        rows.mapNotNull(FriendRow::profile),
+        gone = rows.map(FriendRow::uid).filter(missingProfiles::contains),
+        retryFailed = retryPhotos,
+    )
     val usable = rows.isNotEmpty() || snapshot?.fromCache == false
     if (receivedSnapshot && usable) readFailed = false
     val content = friendsContent(online, rows, snapshot, readFailed, listenerEnded)
