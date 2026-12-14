@@ -49,6 +49,14 @@ PolySocial is an Android app for EPFL students. It shows the events on campus an
 
 **[Download the APK](https://github.com/swent-polysocial/PolySocial/releases/latest)** · [What it does](#what-it-does) · [How it's built](#how-its-built) · [For developers](#for-developers)
 
+<p align="center">
+  <img src="docs/images/screenshot-map.png" width="240" alt="The Map tab: events as colored markers on a map of Lausanne, with the preview of an open-air cinema night">
+  <img src="docs/images/screenshot-find-group.png" width="240" alt="Find a group: three open groups for the event, best match first, each with the reasons it fits">
+  <img src="docs/images/screenshot-chat.png" width="240" alt="The group chat: three students agree where to meet before the film">
+  <br>
+  <em>The map, Find a group and a group chat, with fictional students and events.</em>
+</p>
+
 ## The idea
 
 Many EPFL students skip campus events, first-years and exchange students most of all. They have heard of the events: Telegram, Instagram and posters cover that. They skip them because they have nobody to go with and don't want to show up alone. The barrier to campus life is social, not informational.
