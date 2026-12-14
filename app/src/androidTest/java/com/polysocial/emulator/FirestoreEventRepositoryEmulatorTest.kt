@@ -736,6 +736,60 @@ class FirestoreEventRepositoryEmulatorTest {
     assertEquals(PrivateEventsResult.Error, firstPrivateEvents())
   }
 
+  private suspend fun firstOrganizedPublicEvents(): OwnEventsResult =
+      withTimeout(TIMEOUT_MS) {
+        repository.getOrganizedPublicEvents().first {
+          it !is OwnEventsResult.Events || !it.fromCache
+        }
+      }
+
+  @Test
+  fun organizedPublicEvents_aStudentReadsTheirPublicEvents_pastAndSectionRestricted_andNoOthers() =
+      runBlocking {
+        val uid = signInStudent()
+        seed(
+            "pastCreator",
+            publicEvent(startsIn = Duration.ofDays(-3))
+                .copy(createdBy = uid, organizerIds = listOf(uid), allowedUids = listOf(uid)),
+        )
+        seed(
+            "coOrgRestricted",
+            publicEvent(startsIn = WINDOW.plusDays(30))
+                .copy(
+                    organizerIds = listOf(ORGANIZER_UID, uid),
+                    allowedUids = listOf(ORGANIZER_UID, uid),
+                    allowedSections = listOf("MA"),
+                ),
+        )
+        seed("privateOrganized", privateEvent(uid, startsIn = Duration.ofDays(1)))
+        seed("someoneElsesPublic", publicEvent(startsIn = Duration.ofDays(1)))
+
+        val result = firstOrganizedPublicEvents()
+
+        assertTrue("Expected events, got $result", result is OwnEventsResult.Events)
+        assertEquals(
+            listOf("pastCreator", "coOrgRestricted"),
+            (result as OwnEventsResult.Events).events.map { it.id },
+        )
+      }
+
+  @Test
+  fun organizedPublicEvents_aVerifiedAssociationIsDeniedAndGetsAnError() = runBlocking {
+    val uid = signInVerifiedAssociation()
+    seed(
+        "assocPublic",
+        publicEvent(startsIn = Duration.ofDays(1))
+            .copy(
+                createdBy = uid,
+                organizerIds = listOf(uid),
+                allowedUids = listOf(uid),
+                isAssociationEvent = true,
+            ),
+    )
+
+    assertEquals(OwnEventsResult.Error, firstOrganizedPublicEvents())
+  }
+
   private suspend fun collectAll(): List<PublicEventsResult> {
     val results = mutableListOf<PublicEventsResult>()
     repository.getUpcomingPublicEvents(WINDOW_DAYS).collect { results += it }

@@ -965,6 +965,73 @@ test("an association listed in allowedUids can't run the students' private query
   }
 });
 
+// My events (#678) runs this query so creators and co-organizers see their public events
+// (past, live, >14 days ahead, and section-restricted) without a registration.
+test("the organized public query returns the student's organized public events, even section-restricted and without a public profile", async () => {
+  await seedEvent("orgPublic", {
+    isPrivate: false,
+    createdBy: "u3",
+    organizerIds: ["u3"],
+    allowedUids: ["u3"],
+    allowedSections: [],
+    startTime: Timestamp.fromDate(new Date("2020-01-01T18:00:00Z")),
+  });
+  await seedEvent("coOrgRestricted", {
+    isPrivate: false,
+    createdBy: "u2",
+    organizerIds: ["u2", "u3"],
+    allowedUids: ["u2", "u3"],
+    allowedSections: ["MA"],
+    startTime: FAR_FUTURE,
+  });
+  await seedEvent("orgPrivate", {
+    isPrivate: true,
+    createdBy: "u3",
+    organizerIds: ["u3"],
+    allowedUids: ["u3"],
+    allowedSections: [],
+    startTime: FAR_FUTURE,
+  });
+  await seedEvent("otherOrgPublic", {
+    isPrivate: false,
+    createdBy: "u2",
+    organizerIds: ["u2"],
+    allowedUids: ["u2"],
+    allowedSections: [],
+    startTime: FAR_FUTURE,
+  });
+
+  // u3 has no publicProfiles/u3 document at all, and coOrgRestricted excludes u3's section.
+  const db = studentDb("u3");
+  const snapshot = await assertSucceeds(getDocs(query(
+    collection(db, "events"),
+    where("isPrivate", "==", false),
+    where("organizerIds", "array-contains", "u3"),
+  )));
+  if (snapshot.docs.map((item) => item.id).sort().join(",") !== "coOrgRestricted,orgPublic") {
+    throw new Error(`Unexpected organized public events: ${snapshot.docs.map((item) => item.id)}`);
+  }
+
+  // Another student's organizerIds query is denied.
+  await assertFails(getDocs(query(
+    collection(db, "events"),
+    where("isPrivate", "==", false),
+    where("organizerIds", "array-contains", "u2"),
+  )));
+
+  // An association (verified or pending), even if listed in organizerIds, can't run it.
+  await updateFixture("events/clubPublic", {
+    organizerIds: ["verifiedClub", "club"],
+  });
+  for (const uid of ["verifiedClub", "club"]) {
+    await assertDenied(`${uid}'s organized public query`, getDocs(query(
+      collection(associationDb(uid), "events"),
+      where("isPrivate", "==", false),
+      where("organizerIds", "array-contains", uid),
+    )));
+  }
+});
+
 for (const [name, getDb] of [
   ["signed-out account", ACCOUNTS.signedOut],
   ["unverified EPFL account", () => firestoreAs("student@epfl.ch", false, "u2")],
@@ -983,6 +1050,10 @@ for (const [name, getDb] of [
     await assertFails(getDocs(query(
       collection(db, "events"), where("isPrivate", "==", true),
       where("allowedUids", "array-contains", "u2"),
+    )));
+    await assertFails(getDocs(query(
+      collection(db, "events"), where("isPrivate", "==", false),
+      where("organizerIds", "array-contains", "u2"),
     )));
   });
 }

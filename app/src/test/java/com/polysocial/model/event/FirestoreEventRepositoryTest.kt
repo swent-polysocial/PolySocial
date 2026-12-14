@@ -1815,6 +1815,94 @@ class FirestoreEventRepositoryTest {
     assertEquals(listOf(PrivateEventsResult.Error), repository.getReadablePrivateEvents().toList())
   }
 
+  private fun stubOrganizedPublicEventsQuery() {
+    every { collection.whereEqualTo("isPrivate", false) } returns privateQuery
+    every { privateQuery.whereArrayContains("organizerIds", "creator") } returns readableQuery
+    every { readableQuery.addSnapshotListener(MetadataChanges.INCLUDE, capture(listener)) } returns
+        registration
+  }
+
+  private fun TestScope.collectOrganizedPublicEvents(results: MutableList<OwnEventsResult>) =
+      launch(UnconfinedTestDispatcher(testScheduler)) {
+        repository.getOrganizedPublicEvents().toList(results)
+      }
+
+  @Test
+  fun organizedPublicEvents_queriesStudentsOrganizedPublicOnesAndSortsThem() = runTest {
+    stubOrganizedPublicEventsQuery()
+    val later = stored.copy(isPrivate = false, startTime = TEST_NOW.plus(Duration.ofDays(30)))
+    val sooner = later.copy(startTime = TEST_NOW.minus(Duration.ofDays(2)))
+    val results = mutableListOf<OwnEventsResult>()
+    val collecting = collectOrganizedPublicEvents(results)
+
+    listener.captured.onEvent(snapshot(fromCache = true), null)
+    listener.captured.onEvent(
+        snapshot(
+            document("a-later", later.toFirestoreMap()),
+            document("b-malformed", later.toFirestoreMap() - "startTime"),
+            document("c-sooner", sooner.toFirestoreMap()),
+        ),
+        null,
+    )
+    collecting.cancel()
+
+    assertEquals(
+        listOf(
+            OwnEventsResult.Events(emptyList(), fromCache = true),
+            OwnEventsResult.Events(
+                listOf(sooner.copy(id = "c-sooner"), later.copy(id = "a-later")),
+                fromCache = false,
+            ),
+        ),
+        results,
+    )
+    verify { registration.remove() }
+  }
+
+  @Test
+  fun organizedPublicEvents_aQueryTheRulesDeny_emitsAnErrorAndEnds() = runTest {
+    stubOrganizedPublicEventsQuery()
+    val results = mutableListOf<OwnEventsResult>()
+    val collecting = collectOrganizedPublicEvents(results)
+
+    listener.captured.onEvent(null, denied())
+    collecting.join()
+
+    assertEquals(listOf(OwnEventsResult.Error), results)
+    verify { registration.remove() }
+  }
+
+  @Test
+  fun organizedPublicEvents_withNobodySignedIn_emitsAnErrorWithoutQuerying() = runTest {
+    auth.user = null
+
+    assertEquals(listOf(OwnEventsResult.Error), repository.getOrganizedPublicEvents().toList())
+    verify { db wasNot Called }
+  }
+
+  @Test
+  fun organizedPublicEvents_theStudentIsReadWhenCollectionStarts() = runTest {
+    stubOrganizedPublicEventsQuery()
+    val events = repository.getOrganizedPublicEvents()
+    auth.user = AuthUser("next", "next@epfl.ch", true)
+    every { collection.whereEqualTo("isPrivate", false) } returns privateQuery
+    every { privateQuery.whereArrayContains("organizerIds", "next") } returns readableQuery
+
+    val collecting = launch(UnconfinedTestDispatcher(testScheduler)) { events.collect {} }
+    collecting.cancel()
+
+    verify { privateQuery.whereArrayContains("organizerIds", "next") }
+    verify(exactly = 0) { privateQuery.whereArrayContains("organizerIds", "creator") }
+  }
+
+  @Test
+  fun organizedPublicEvents_anUnexpectedExceptionWhileStartingToListen_emitsAnErrorAndEnds() =
+      runTest {
+        every { collection.whereEqualTo("isPrivate", false) } throws terminated()
+
+        assertEquals(listOf(OwnEventsResult.Error), repository.getOrganizedPublicEvents().toList())
+      }
+
   private companion object {
     /** How many times the SDK tries a transaction by default. */
     val DEFAULT_MAX_ATTEMPTS = TransactionOptions.Builder().build().maxAttempts

@@ -9,6 +9,7 @@ import com.polysocial.model.event.Event
 import com.polysocial.model.event.EventRepository
 import com.polysocial.model.event.EventResult
 import com.polysocial.model.event.FakeEventRepository
+import com.polysocial.model.event.OwnEventsResult
 import com.polysocial.model.event.PrivateEventsResult
 import com.polysocial.utils.chosenEvent as event
 import com.polysocial.utils.chosenEventInTwoMonths as inTwoMonths
@@ -43,6 +44,19 @@ class ChosenEventsRepositoryTest {
 
   private fun readable(id: String, startsIn: Duration, reader: String = STUDENT) =
       readableChosenEvent(id, startsIn, reader)
+
+  private fun organizedPublic(
+      id: String,
+      startsIn: Duration,
+      organizers: List<String> = listOf(STUDENT),
+  ) =
+      event(id, startsIn)
+          .copy(
+              isPrivate = false,
+              createdBy = organizers.first(),
+              organizerIds = organizers,
+              allowedUids = organizers,
+          )
 
   /** Seeds [chosen] as stored events the student registered for. */
   private fun choose(vararg chosen: Event) {
@@ -309,9 +323,10 @@ class ChosenEventsRepositoryTest {
   }
 
   @Test
-  fun bothReadsFailing_isAnError_thatEndsTheFlowAndItsListeners() = runTest {
+  fun allReadsFailing_isAnError_thatEndsTheFlowAndItsListeners() = runTest {
     registrations.readFailure = true
     events.delegate.privateEventsFailure = true
+    events.delegate.organizedPublicEventsFailure = true
 
     val (results, job) = startCollecting()
 
@@ -328,8 +343,9 @@ class ChosenEventsRepositoryTest {
         object : RegistrationRepository by registrations {
           override fun observeMyRegistrations() = answers.consumeAsFlow()
         }
-    // With the private events failing too, the registrations' error ends everything.
+    // With the private and organized public events failing too, the registrations' error ends all.
     events.delegate.privateEventsFailure = true
+    events.delegate.organizedPublicEventsFailure = true
     val results = mutableListOf<ChosenEventsResult>()
     val job =
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
@@ -518,10 +534,145 @@ class ChosenEventsRepositoryTest {
     assertEquals(listOf(theirs), results.latest.events)
   }
 
+  @Test
+  fun organizedPublicEvents_areListedWithoutRegistering_pastLiveAndFarAhead_inStartOrder() =
+      runTest {
+        choose(tomorrow)
+        val createdPast = organizedPublic("createdPast", Duration.ofDays(-5))
+        val coOrganizedLive =
+            organizedPublic(
+                "coOrganizedLive",
+                Duration.ofMinutes(-30),
+                organizers = listOf("other-creator", STUDENT),
+            )
+        val createdFarAhead = organizedPublic("createdFarAhead", Duration.ofDays(45))
+        events.delegate.seed(
+            createdFarAhead,
+            createdPast,
+            coOrganizedLive,
+            organizedPublic("someoneElsesPublic", Duration.ofDays(2), organizers = listOf("other")),
+        )
+
+        val (results, _) = startCollecting()
+
+        assertEquals(
+            listOf(createdPast, coOrganizedLive, tomorrow, createdFarAhead),
+            results.latest.events,
+        )
+        assertEquals(emptySet<String>(), results.latest.unavailableIds)
+        assertFalse(results.latest.waiting)
+        assertFalse(results.latest.failed)
+      }
+
+  @Test
+  fun aCoOrganizerWhoIsAlsoRegistered_isListedOnce() = runTest {
+    val coOrganized =
+        organizedPublic(
+            "coOrganized",
+            Duration.ofDays(1),
+            organizers = listOf("other-creator", STUDENT),
+        )
+    choose(coOrganized)
+
+    val (results, _) = startCollecting()
+
+    assertEquals(listOf(coOrganized), results.latest.events)
+    assertEquals(emptySet<String>(), results.latest.pendingIds)
+    assertEquals(emptySet<String>(), results.latest.unavailableIds)
+  }
+
+  @Test
+  fun aNewOrganizedPublicEvent_appears_andDeletingOrRemovingCoOrganizer_leavesWithoutUnavailable() =
+      runTest {
+        val (results, _) = startCollecting()
+
+        val created = organizedPublic("created", Duration.ofDays(1))
+        events.delegate.seed(created)
+        runCurrent()
+        assertEquals(listOf(created), results.latest.events)
+
+        // Removed as co-organizer without a registration: leaves with no unavailable row.
+        events.delegate.events[0] = created.copy(organizerIds = listOf("other"))
+        events.delegate.seed()
+        runCurrent()
+        assertEquals(emptyList<Event>(), results.latest.events)
+        assertEquals(emptySet<String>(), results.latest.unavailableIds)
+      }
+
+  @Test
+  fun failedOrganizedPublicEvents_stillShowsRegisteredAndPrivate_asFailed() = runTest {
+    val priv = readable("priv", Duration.ofDays(2))
+    choose(tomorrow)
+    events.delegate.seed(priv)
+    events.delegate.organizedPublicEventsFailure = true
+
+    val (results, job) = startCollecting()
+
+    assertEquals(listOf(tomorrow, priv), results.latest.events)
+    assertTrue(results.latest.failed)
+    assertFalse(results.latest.waiting)
+    assertTrue(job.isActive)
+  }
+
+  @Test
+  fun registrationsAndPrivateFailing_stillShowsOrganizedPublicEvents_asFailed() = runTest {
+    val org = organizedPublic("org", Duration.ofDays(3))
+    events.delegate.seed(org)
+    registrations.readFailure = true
+    events.delegate.privateEventsFailure = true
+
+    val (results, job) = startCollecting()
+
+    assertEquals(listOf(org), results.latest.events)
+    assertTrue(results.latest.failed)
+    assertFalse(results.latest.waiting)
+    assertTrue(job.isActive)
+  }
+
+  @Test
+  fun organizedPublicEventsWaiting_setsWaitingTrue_whileOtherEventsShow() = runTest {
+    choose(tomorrow)
+    events.organizedEvents = flow { awaitCancellation() }
+
+    val (results, _) = startCollecting()
+
+    assertEquals(listOf(tomorrow), results.latest.events)
+    assertTrue(results.latest.waiting)
+  }
+
+  @Test
+  fun offline_cachedOrganizedPublicEvents_reportFromCache() = runTest {
+    val org = organizedPublic("org", Duration.ofDays(3))
+    events.delegate.seed(org)
+    events.delegate.readFromCache = true
+
+    val (results, _) = startCollecting()
+
+    assertEquals(listOf(org), results.latest.events)
+    assertTrue(results.latest.fromCache)
+  }
+
+  @Test
+  fun aNewCollection_afterAnAccountChange_listsOnlyNewAccountsOrganizedPublicEvents() = runTest {
+    val mine = organizedPublic("mine", Duration.ofDays(1))
+    val theirs = organizedPublic("theirs", Duration.ofDays(2), organizers = listOf("next-student"))
+    events.delegate.seed(mine, theirs)
+    val (before, first) = startCollecting()
+    assertEquals(listOf(mine), before.latest.events)
+    first.cancel()
+
+    registrations.currentUid = "next-student"
+    events.delegate.currentUid = "next-student"
+    val (results, _) = startCollecting()
+
+    assertEquals(listOf(theirs), results.latest.events)
+  }
+
   /**
    * Counts the listeners [ChosenEventsRepository] starts on [delegate]: [started] lists the IDs in
    * start order and [active] how many are still running. An ID in [silentIds] never answers, like a
-   * read still waiting for the server. The private events come from [privateEvents] when it is set.
+   * read still waiting for the server. The private and organized public events come from
+   * [privateEvents] and [organizedEvents] when set.
    */
   private class CountingEventRepository(val delegate: FakeEventRepository) :
       EventRepository by delegate {
@@ -532,9 +683,13 @@ class ChosenEventsRepositoryTest {
     val silentIds = mutableSetOf<String>()
 
     var privateEvents: Flow<PrivateEventsResult>? = null
+    var organizedEvents: Flow<OwnEventsResult>? = null
 
     override fun getReadablePrivateEvents(): Flow<PrivateEventsResult> =
         privateEvents ?: delegate.getReadablePrivateEvents()
+
+    override fun getOrganizedPublicEvents(): Flow<OwnEventsResult> =
+        organizedEvents ?: delegate.getOrganizedPublicEvents()
 
     override fun getEvent(id: String): Flow<EventResult> {
       val source =

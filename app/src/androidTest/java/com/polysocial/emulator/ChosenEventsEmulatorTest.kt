@@ -130,6 +130,44 @@ class ChosenEventsEmulatorTest {
     assertFalse(result.failed)
   }
 
+  @Test
+  fun organizedPublicEvents_areListedOnce_includingPastLiveSectionRestrictedAndCoOrganizer() =
+      runBlocking {
+        val uid = emulator.signInVerifiedUser(STUDENT_EMAIL).uid
+        seed(
+            "pastOrganized",
+            event(Instant.parse("2030-01-15T18:00:00Z"))
+                .copy(createdBy = uid, organizerIds = listOf(uid), allowedUids = listOf(uid)),
+        )
+        seed(
+            "coOrganizedRegistered",
+            event(Instant.parse("2030-02-01T11:30:00Z"))
+                .copy(
+                    endTime = Instant.parse("2030-02-01T14:00:00Z"),
+                    organizerIds = listOf(ORGANIZER_UID, uid),
+                    allowedUids = listOf(ORGANIZER_UID, uid),
+                    allowedSections = listOf("MA"),
+                ),
+        )
+        seed(
+            "farAheadOrganized",
+            event(Instant.parse("2030-06-01T18:00:00Z"))
+                .copy(createdBy = uid, organizerIds = listOf(uid), allowedUids = listOf(uid)),
+        )
+        // Another student's public event without registration must not appear.
+        seed("otherPublic", event(Instant.parse("2030-03-04T18:00:00Z")))
+        seedRegistration("coOrganizedRegistered", uid)
+
+        val result = settled()
+
+        assertEquals(
+            listOf("pastOrganized", "coOrganizedRegistered", "farAheadOrganized"),
+            result.events.map { it.id },
+        )
+        assertEquals(emptySet<String>(), result.unavailableIds)
+        assertFalse(result.failed)
+      }
+
   private fun Event.organizedBy(uid: String) =
       copy(isPrivate = true, createdBy = uid, organizerIds = listOf(uid), allowedUids = listOf(uid))
 
