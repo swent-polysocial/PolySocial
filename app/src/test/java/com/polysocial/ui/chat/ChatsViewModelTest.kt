@@ -2032,7 +2032,7 @@ class ChatsViewModelTest {
         listOf(tomChat, ghostChat, leaChat).map { viewModel.photoOf(it) },
     )
     assertEquals(emptyList<Pair<String, Instant>>(), photos.reads)
-    assertEquals(listOf("ghost", "tom"), photos.forgotten.sorted())
+    assertEquals(listOf("ghost", "lea", "tom"), photos.forgotten.sorted())
   }
 
   @Test
@@ -2283,20 +2283,26 @@ class ChatsViewModelTest {
   }
 
   @Test
-  fun aFriendsAccountDeleted_takesThePhotoOffTheirRow_withoutForgettingIt() {
+  fun aFriendsAccountDeleted_takesThePhotoOffTheirRow_andForgetsItOnce() {
     withPhoto("lea", byteArrayOf(1))
     chatWith("lea")
     val viewModel = viewModel()
     runPending()
     assertArrayEquals(byteArrayOf(1), viewModel.photoOf(leaChat))
 
-    // The account deletion leaves the chat to the student alone: the row says "?".
+    // The account deletion leaves the chat to the student alone: the row says "?", and the pair
+    // ID still names Léa, so her cached photo is forgotten.
     oneToOne.seedChat(leaChat, uids = listOf(ME))
     runPending()
 
     assertEquals(ChatListFriend.Deleted, viewModel.oneToOneRows().single().friend)
     assertNull(viewModel.photoOf(leaChat))
-    assertEquals(emptyList<String>(), photos.forgotten)
+    assertEquals(listOf("lea"), photos.forgotten)
+
+    oneToOne.seedMessage(leaChat, "p2", ME, "Still there?", NOON.plusSeconds(60))
+    runPending()
+
+    assertEquals(listOf("lea"), photos.forgotten)
   }
 
   private companion object {
