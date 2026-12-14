@@ -32,6 +32,7 @@ import com.polysocial.model.event.EventResult
 import com.polysocial.model.friend.FriendRepository
 import com.polysocial.model.friend.Friendship
 import com.polysocial.model.friend.FriendshipsResult
+import com.polysocial.model.friend.uidsOfFriendshipId
 import com.polysocial.model.network.NetworkMonitor
 import com.polysocial.model.user.ProfilePhotoRepository
 import com.polysocial.model.user.PublicProfile
@@ -719,15 +720,20 @@ constructor(
 
   /**
    * Shows the photos of the friends of the one-to-one chats [previews] lists (#666), from the
-   * profiles already read: the initials for a friend whose profile the read didn't return, with
-   * their photo forgotten. Friends no longer listed lose their photo.
+   * profiles already read: the initials for a friend whose profile the read didn't return or whose
+   * account was deleted, with their photo forgotten. Friends no longer listed lose their photo.
    */
   private fun showPhotos(previews: List<OneToOneChatPreview>) {
     val friends = previews.mapNotNull { it.chat.otherUid }
+    // A deleted account's chat no longer lists the friend, but its pair ID still names them.
+    val deleted =
+        previews
+            .filter { it.chat.otherUid == null }
+            .mapNotNull { preview -> uidsOfFriendshipId(preview.chat.id)?.firstOrNull { it != me } }
     photoLoader.show(
         // A profile the last read didn't return is gone, though its name stays from an earlier one.
         friends.filterNot(notFound::contains).mapNotNull(profilesById::get),
-        gone = friends.filter(notFound::contains),
+        gone = friends.filter(notFound::contains) + deleted,
         retryFailed = retryPhotos,
     )
     retryPhotos = false
