@@ -3,8 +3,10 @@ package com.polysocial.utils
 
 import android.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -24,6 +26,15 @@ fun profilePhotoIn(rowTag: String): SemanticsMatcher =
  */
 fun SemanticsNodeInteractionsProvider.showsProfilePhotoIn(rowTag: String): Boolean =
     onAllNodes(profilePhotoIn(rowTag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
+/**
+ * Fails unless the profile photo the row tagged [rowTag] draws has no content description: the
+ * student's name next to it already tells TalkBack who it is.
+ */
+fun SemanticsNodeInteractionsProvider.assertProfilePhotoUndescribedIn(rowTag: String) {
+  onNode(profilePhotoIn(rowTag), useUnmergedTree = true)
+      .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
+}
 
 /**
  * Fails unless the profile photo the row tagged [rowTag] draws is [color] at its middle (each

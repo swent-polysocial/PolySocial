@@ -447,7 +447,12 @@ private fun Modifier.profileLink(row: FriendRow, onOpenProfile: (String) -> Unit
 @Composable
 private fun FriendIdentity(row: FriendRow, photo: ShownPhoto?, offline: Boolean) {
   val profile = row.profile
-  StudentAvatar(photo, Modifier.size(40.dp).background(row.section.avatarColor, CircleShape)) {
+  // No description: the name next to it says whose photo it is (#666).
+  StudentAvatar(
+      photo,
+      Modifier.size(40.dp).background(row.section.avatarColor, CircleShape),
+      contentDescription = null,
+  ) {
     Text(
         studentInitials(profile?.displayName.orEmpty()),
         style = screenTextStyle(13, 16f, FontWeight.Bold),

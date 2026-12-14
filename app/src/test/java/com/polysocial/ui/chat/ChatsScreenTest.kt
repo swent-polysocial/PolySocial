@@ -32,6 +32,7 @@ import com.polysocial.resources.C
 import com.polysocial.ui.common.ShownPhoto
 import com.polysocial.ui.theme.PolySocialTheme
 import com.polysocial.utils.assertProfilePhotoColorIn
+import com.polysocial.utils.assertProfilePhotoUndescribedIn
 import com.polysocial.utils.profilePhotoIn
 import com.polysocial.utils.showsProfilePhotoIn
 import java.time.DayOfWeek
@@ -572,6 +573,23 @@ class ChatsScreenTest {
     composeTestRule.onNodeWithText("SK", useUnmergedTree = true).assertIsDisplayed()
     composeTestRule.onNodeWithText("?", useUnmergedTree = true).assertIsDisplayed()
     assertEquals(listOf(false, false), listOf("me~sam", "gone~me").map(::showsPhotoIn))
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun aFriendsPhoto_isNotDescribed_sinceTheirNameIsNextToIt() {
+    show(
+        ChatsUiState.Chats(
+            listOf(
+                pairRow("lea~me", ChatListFriend.Named("Léa Martin"), Sender.You, "Hi")
+                    .copy(photo = ShownPhoto(oneColorJpeg(Color.GREEN)))
+            ),
+            isOffline = false,
+        )
+    )
+
+    composeTestRule.waitUntil(5_000) { showsPhotoIn("lea~me") }
+    composeTestRule.assertProfilePhotoUndescribedIn(ChatsTags.oneToOneRow("lea~me"))
   }
 
   @Test
