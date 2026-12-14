@@ -154,7 +154,7 @@ Run from the repository root:
 ./gradlew installDebug         # install it on a running emulator or device
 ./gradlew ktfmtFormat          # format the code (run before every commit)
 ./gradlew ktfmtCheck lint      # formatting and lint checks, as in CI
-./gradlew check                # unit tests (JVM and Robolectric)
+./gradlew check                # ktfmtCheck, lint and unit tests (JVM and Robolectric)
 ./gradlew connectedCheck       # instrumented tests (needs an emulator or device)
 ```
 

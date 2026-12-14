@@ -45,11 +45,11 @@ if the workflow has changed, follow the workflow and say so.
 ./gradlew connectedCheck   # needs a running emulator or device
 ```
 
-If the PR changes Firestore Security Rules, the rules tests must be run
-locally against the Firebase emulator with the command in
-`docs/Operations.md`. CI does not start the Firebase emulator. Report every
-command and its result. If a command could not run, say which one and why.
-Never claim a check passed if you did not see it pass.
+If the PR changes Security Rules, the rules tests must also be run locally
+against the Firebase emulators with the commands in `docs/Operations.md`,
+even though CI runs them too. Report every command and its result. If a
+command could not run, say which one and why. Never claim a check passed if
+you did not see it pass.
 
 ## 3. Checklist
 
