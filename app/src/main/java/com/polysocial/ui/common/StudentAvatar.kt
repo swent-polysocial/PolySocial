@@ -34,11 +34,14 @@ class ShownPhoto(val jpeg: ByteArray)
  * circle's size and the initials' background. The photo is decoded off the main thread, once per
  * [photo], at most about [PROFILE_PHOTO_MAX_SIDE] pixels wide ([photoSampleSize]), so a file that
  * claims a huge size can't fill the memory: the Storage rules can't check what an image holds.
+ * TalkBack reads the photo as [contentDescription]; a list row passes null (#666), since the
+ * student's name next to it already says who it is.
  */
 @Composable
 fun StudentAvatar(
     photo: ShownPhoto?,
     modifier: Modifier = Modifier,
+    contentDescription: String? = stringResource(R.string.profile_photo_description),
     initials: @Composable () -> Unit,
 ) {
   val image by
@@ -51,7 +54,7 @@ fun StudentAvatar(
     else
         Image(
             decoded,
-            contentDescription = stringResource(R.string.profile_photo_description),
+            contentDescription = contentDescription,
             contentScale = ContentScale.Crop,
             modifier = Modifier.matchParentSize().testTag(C.Tag.profile_photo),
         )

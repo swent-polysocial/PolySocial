@@ -34,6 +34,7 @@ import com.polysocial.resources.C
 import com.polysocial.ui.common.ShownPhoto
 import com.polysocial.ui.theme.PolySocialTheme
 import com.polysocial.utils.assertProfilePhotoColorIn
+import com.polysocial.utils.assertProfilePhotoUndescribedIn
 import com.polysocial.utils.showsProfilePhotoIn
 import java.time.Instant
 import org.junit.Assert.assertEquals
@@ -303,6 +304,24 @@ class FriendsScreenTest {
     compose.assertProfilePhotoColorIn(FriendsTags.row("lea"), Color.GREEN)
     compose.assertProfilePhotoColorIn(FriendsTags.row("emma"), Color.BLUE)
     compose.onNodeWithText("?", useUnmergedTree = true).assertIsDisplayed()
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun aRowsPhoto_isNotDescribed_sinceTheNameIsNextToIt() {
+    photos.value =
+        mapOf(
+            "lea" to ShownPhoto(oneColorJpeg(Color.GREEN)),
+            "emma" to ShownPhoto(oneColorJpeg(Color.BLUE)),
+        )
+    render(FriendsUiState(FriendsContent.ListContent(listOf(friend, incoming), false)))
+
+    compose.waitUntil(5_000) {
+      compose.showsProfilePhotoIn(FriendsTags.row("lea")) &&
+          compose.showsProfilePhotoIn(FriendsTags.row("emma"))
+    }
+    compose.assertProfilePhotoUndescribedIn(FriendsTags.row("lea"))
+    compose.assertProfilePhotoUndescribedIn(FriendsTags.row("emma"))
   }
 
   @Test

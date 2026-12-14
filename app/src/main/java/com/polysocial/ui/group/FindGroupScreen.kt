@@ -364,7 +364,8 @@ private fun Avatar(member: GroupMember, index: Int) =
 
 /**
  * A round avatar showing [text], in the [index]-th of Figma's avatar colors, or the student's
- * [photo] (#666) in the same circle once it decodes ([StudentAvatar]).
+ * [photo] (#666) in the same circle once it decodes ([StudentAvatar]). The photo has no content
+ * description: every row that shows one names the student next to it.
  */
 @Composable
 internal fun MemberAvatar(text: String, index: Int, size: Dp = 34.dp, photo: ShownPhoto? = null) {
@@ -372,6 +373,7 @@ internal fun MemberAvatar(text: String, index: Int, size: Dp = 34.dp, photo: Sho
   StudentAvatar(
       photo,
       Modifier.size(size).border(2.dp, Bg, CircleShape).background(bg, CircleShape),
+      contentDescription = null,
   ) {
     Text(
         text,

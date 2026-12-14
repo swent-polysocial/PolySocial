@@ -6,7 +6,9 @@
 // Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.profile
 
+import android.graphics.Color
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -16,10 +18,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.polysocial.R
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.friend.FakeFriendRepository
 import com.polysocial.model.network.FakeNetworkMonitor
+import com.polysocial.model.photo.oneColorJpeg
 import com.polysocial.model.photo.twoColorJpeg
 import com.polysocial.model.user.FakeProfileFriendsRepository
 import com.polysocial.model.user.FakeProfilePhotoRepository
@@ -124,6 +128,23 @@ class StudentProfileRouteTest {
       compose.onAllNodesWithTag(C.Tag.profile_photo).fetchSemanticsNodes().isNotEmpty()
     }
     compose.onNodeWithText("LM").assertDoesNotExist()
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun theStudentsPhoto_isDescribedAsTheirProfilePhoto() {
+    profiles.profiles["lea"] = lea.copy(photoUpdatedAt = Instant.parse("2026-12-07T09:00:00Z"))
+    photos.photos["lea"] = oneColorJpeg(Color.GREEN)
+    show()
+
+    compose.waitUntil(5_000) {
+      compose.onAllNodesWithTag(C.Tag.profile_photo).fetchSemanticsNodes().isNotEmpty()
+    }
+    compose
+        .onNodeWithTag(C.Tag.profile_photo, useUnmergedTree = true)
+        .assertContentDescriptionEquals(
+            compose.activity.getString(R.string.profile_photo_description)
+        )
   }
 
   @Test
