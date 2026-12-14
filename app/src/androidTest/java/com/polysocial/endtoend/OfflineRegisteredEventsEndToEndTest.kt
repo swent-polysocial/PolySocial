@@ -11,6 +11,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (bound the album's fake, #426); Konstantinos
 // Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (Find a group's groups not saved state, #668).
+// Contributors: Claude (Opus 5.5, Anthropic) ("✓ Going" opens the cancel sheet, #390); Ayoub
+// Fechtane (directed, reviewed and owns it).
 package com.polysocial.endtoend
 
 import androidx.compose.ui.test.assertIsDisplayed
@@ -325,12 +327,16 @@ class OfflineRegisteredEventsEndToEndTest {
   }
 
   private fun cancelRegistrationWhileOffline() {
-    node(EventDetailTags.CANCEL_REGISTRATION).performClick()
-    val message = compose.activity.getString(R.string.event_detail_cancel_registration_offline)
+    node(EventDetailTags.GOING).performClick()
+    await(EventDetailTags.CONFIRM_CANCEL_REGISTRATION)
+    node(EventDetailTags.CONFIRM_CANCEL_REGISTRATION).performClick()
+    val message = compose.activity.getString(R.string.cancel_registration_offline_not_in_group)
     compose.waitUntil("offline cancellation is explained", END_TO_END_TIMEOUT_MILLIS) {
       compose.onAllNodes(hasText(message)).fetchSemanticsNodes().isNotEmpty()
     }
     compose.onNode(hasText(message)).assertIsDisplayed()
+    node(EventDetailTags.KEEP_REGISTRATION).performClick()
+    compose.waitForIdle()
     node(EventDetailTags.GOING).assertIsDisplayed()
     assertEquals(setOf(UID), fakeRegistrations.attendeesOf(EVENT.id))
   }

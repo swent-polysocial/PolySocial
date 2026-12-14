@@ -10,6 +10,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (a co-organizer's own name after the creator's, and
 // the
 // names as a list, #371).
+// Contributors: Claude (Opus 5.5, Anthropic) (cancelling goes through the "✓ Going" sheet, #390);
+// Ayoub Fechtane (directed, reviewed and owns it).
 package com.polysocial.ui.event.detail
 
 import androidx.lifecycle.SavedStateHandle
@@ -357,7 +359,7 @@ class EventDetailOrganizerNameTest {
     val vm = open(profileRepository = SlowProfiles())
     assertTrue(vm.loaded.isReadingOrganizerNames)
 
-    vm.onCancelRegistration()
+    vm.cancelThroughTheSheet()
     runCurrent()
 
     assertEquals(Attendance.NOT_GOING, vm.loaded.attendance)
@@ -373,7 +375,7 @@ class EventDetailOrganizerNameTest {
     runCurrent()
     assertEquals(listOf(CREATOR_NAME), vm.loaded.organizerNames)
 
-    vm.onCancelRegistration()
+    vm.cancelThroughTheSheet()
     runCurrent()
     assertEquals(Attendance.NOT_GOING, vm.loaded.attendance)
     assertEquals(emptyList<String>(), vm.loaded.organizerNames)
@@ -402,7 +404,7 @@ class EventDetailOrganizerNameTest {
     val slow = SlowProfiles()
     val vm = open(profileRepository = slow)
 
-    vm.onCancelRegistration()
+    vm.cancelThroughTheSheet()
     runCurrent()
     slow.answer.complete(Unit)
     runCurrent()
@@ -599,7 +601,7 @@ class EventDetailOrganizerNameTest {
 
     vm.onImGoing()
     runCurrent()
-    vm.onCancelRegistration()
+    vm.cancelThroughTheSheet()
     runCurrent()
     vm.onImGoing()
     runCurrent()
@@ -683,7 +685,7 @@ class EventDetailOrganizerNameTest {
 
     vm.onImGoing()
     runCurrent()
-    vm.onCancelRegistration()
+    vm.cancelThroughTheSheet()
     runCurrent()
     // Then registered and cancelled elsewhere: the detail observes the registrations live.
     registrations.seedRegistration(EVENT, ME)

@@ -36,6 +36,9 @@
 // #369).
 // Contributors: Claude (Opus 5.5, Anthropic) (the album's row, which opens Check in while it is
 // locked, #426); Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) ("✓ Going" opens the cancel sheet instead of the
+// "Cancel registration" link, also once the event has ended, #390); Ayoub Fechtane (directed,
+// reviewed and owns it).
 package com.polysocial.ui.event.detail
 
 import android.Manifest
@@ -210,10 +213,8 @@ object EventDetailTags {
   const val IM_GOING = "event_detail_im_going"
   const val GOING = "event_detail_going"
   const val ATTENDANCE_SAVING = "event_detail_attendance_saving"
-  const val REGISTERED_NOTE = "event_detail_registered_note"
   const val EVENT_FULL = "event_detail_event_full"
   const val FULL_NOTE = "event_detail_full_note"
-  const val CANCEL_REGISTRATION = "event_detail_cancel_registration"
   const val CANCEL_REGISTRATION_SHEET = "event_detail_cancel_registration_sheet"
   const val CONFIRM_CANCEL_REGISTRATION = "event_detail_confirm_cancel_registration"
   const val KEEP_REGISTRATION = "event_detail_keep_registration"
@@ -228,8 +229,9 @@ object EventDetailTags {
 }
 
 /**
- * What a student can do about going to the event (#122): say "I'm going", cancel it, and mark a
- * save failure's Snackbar as shown.
+ * What a student can do about going to the event (#122): say "I'm going", tap "✓ Going" to cancel
+ * it through its sheet (#390), retry a cancellation from its Snackbar, and mark a save failure's
+ * Snackbar as shown.
  *
  * Reminders (second PR of #123): [onReminderSwitchChange] is called with the switch's new value;
  * the screen decides itself (it owns the permission UI) whether that needs the explanation sheet
@@ -239,6 +241,7 @@ object EventDetailTags {
 data class EventAttendanceActions(
     val onImGoing: () -> Unit = {},
     val onCancelRegistration: () -> Unit = {},
+    val onRetryCancelRegistration: () -> Unit = {},
     val onConfirmCancelRegistration: () -> Unit = {},
     val onKeepRegistration: () -> Unit = {},
     val onMessageShown: (AttendanceFeedback) -> Unit = {},
@@ -402,6 +405,7 @@ fun EventDetailRoute(
           EventAttendanceActions(
               onImGoing = viewModel::onImGoing,
               onCancelRegistration = viewModel::onCancelRegistration,
+              onRetryCancelRegistration = viewModel::onRetryCancelRegistration,
               onConfirmCancelRegistration = viewModel::onConfirmCancelRegistration,
               onKeepRegistration = viewModel::onKeepRegistration,
               onMessageShown = viewModel::onAttendanceFeedbackShown,
@@ -752,7 +756,7 @@ private fun EventContent(
     }
     // An ended event no longer offers Find a group or "I'm going": nobody plans to go anymore. In a
     // group, its card replaces Find a group (#233), and "✓ Going" takes the whole bar (Figma "Event
-    // detail · in a group").
+    // detail · in a group"). Tapping "✓ Going" asks to cancel the registration (#390).
     val isGoing = !state.isOrganizer && state.attendance == Attendance.GOING
     // A full event can't take this student (#407); one going keeps "✓ Going", and while their
     // registrations load, the disabled "I'm going" stays instead of flashing "Event full".
@@ -761,20 +765,15 @@ private fun EventContent(
     // Matching other students for an event nobody confirmed attending doesn't make sense (#244);
     // an organizer counts as going without needing the attendance flow.
     val findGroupEnabled = state.isOrganizer || isGoing
-    // In a group, the link asks first, since cancelling also leaves the group (#318).
-    val onCancelRegistration = attendance.onCancelRegistration.takeIf { isGoing }
     if (state.hasEnded || (state.isOrganizer && findGroup == null)) {
       // The privacy notice says a registration can be cancelled at any time, even after the event
-      // (the rules already allow it), so the note stays even once the event has ended. A reminder
-      // for an event that's over makes no sense, so the toggle doesn't show here at all.
+      // (the rules already allow it), so "✓ Going" stays, alone across the bar, once the event has
+      // ended. A reminder for an event that's over makes no sense, so the toggle doesn't show here.
       if (isGoing) {
-        RegisteredNote(
-            enabled = !state.isSavingAttendance,
-            onCancelRegistration = onCancelRegistration,
-            modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 7.dp),
-        )
+        ActionBar(state, showFull = false, attendance, onFindGroup = null, findGroupEnabled = false)
+      } else {
+        Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
       }
-      Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
     } else {
       if (isGoing) {
         // Within the hour before the start no reminder can be scheduled, so the switch would flip
@@ -795,12 +794,6 @@ private fun EventContent(
             )
           }
         }
-        RegisteredNote(
-            enabled = !state.isSavingAttendance,
-            onCancelRegistration = onCancelRegistration,
-            // Figma leaves 23 dp above the bar; the link's 48 dp touch area takes 16 dp of it.
-            modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 7.dp),
-        )
         if (state.showReminderExplanation) {
           ReminderExplanationSheet(
               onContinue = attendance.onReminderExplanationContinue,
@@ -814,7 +807,7 @@ private fun EventContent(
             modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
         )
       }
-      ActionBar(state, showFull, attendance.onImGoing, findGroup, findGroupEnabled)
+      ActionBar(state, showFull, attendance, findGroup, findGroupEnabled)
     }
   }
 }
@@ -854,7 +847,7 @@ private fun AttendanceSnackbar(
         AttendanceMessage.CANCEL_FAILED,
         // The registration is already cancelled; retrying it only retries the reminder cleanup,
         // which is idempotent.
-        AttendanceMessage.REMINDER_CLEANUP_FAILED -> currentActions.onCancelRegistration()
+        AttendanceMessage.REMINDER_CLEANUP_FAILED -> currentActions.onRetryCancelRegistration()
       }
     }
   }
@@ -870,40 +863,6 @@ private val AttendanceMessage.text: Int
         AttendanceMessage.CANCEL_FAILED -> R.string.event_detail_attendance_failed
         AttendanceMessage.REMINDER_CLEANUP_FAILED -> R.string.event_detail_reminder_cleanup_failed
       }
-
-/**
- * Figma "Event detail · registered": "You're going." and its "Cancel registration" link, which a
- * student in a group also gets: it opens the sheet that says cancelling leaves the group (#318).
- */
-@Composable
-private fun RegisteredNote(
-    enabled: Boolean,
-    onCancelRegistration: (() -> Unit)?,
-    modifier: Modifier = Modifier,
-) {
-  Row(
-      modifier.fillMaxWidth().testTag(EventDetailTags.REGISTERED_NOTE),
-      horizontalArrangement = Arrangement.spacedBy(6.dp),
-      verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Text(stringResource(R.string.event_detail_youre_going), style = NOTE_STYLE, color = Ink2)
-    if (onCancelRegistration != null) {
-      Text(
-          stringResource(R.string.event_detail_cancel_registration),
-          style =
-              NOTE_STYLE.copy(
-                  fontWeight = FontWeight.Bold,
-                  textDecoration = TextDecoration.Underline,
-              ),
-          color = AccentText,
-          modifier =
-              Modifier.minimumInteractiveComponentSize()
-                  .clickable(enabled = enabled, role = Role.Button, onClick = onCancelRegistration)
-                  .testTag(EventDetailTags.CANCEL_REGISTRATION),
-      )
-    }
-  }
-}
 
 /**
  * Figma "Event detail · full" (558:60): the "Full" chip and "All [capacity] places are taken." A
@@ -981,7 +940,7 @@ private fun ReminderRow(
 
 /**
  * Figma "Reminder · notifications denied" (558:186): a pale red note above the action bar, with a
- * bold underlined "Open settings" link, like [RegisteredNote]'s "Cancel registration".
+ * bold underlined "Open settings" link.
  */
 @Composable
 private fun ReminderDeniedNote(onOpenSettings: () -> Unit, modifier: Modifier = Modifier) {
@@ -1417,16 +1376,17 @@ internal fun DetailOfflineBanner(
 /**
  * The bottom bar, with a top border, above the navigation bar: "I'm going" (or "✓ Going") and "Find
  * a group" in Figma's 137.5 : 172.5 widths. An organizer gets only "Find a group" (Figma "Event
- * detail · organizer"), and without [onFindGroup], for a student in a group, the attendance button
- * takes the whole width (Figma "Event detail · in a group"). While visible but not
- * [findGroupEnabled] (not yet going), it shows greyed out instead of hidden, so a student knows the
- * option exists (#244). With [showFull], "Event full" takes the attendance button's place (#407).
+ * detail · organizer"), and without [onFindGroup], for a student in a group or once the event has
+ * ended, the attendance button takes the whole width (Figma "Event detail · in a group"). While
+ * visible but not [findGroupEnabled] (not yet going), it shows greyed out instead of hidden, so a
+ * student knows the option exists (#244). With [showFull], "Event full" takes the attendance
+ * button's place (#407).
  */
 @Composable
 private fun ActionBar(
     state: EventDetailUiState.Loaded,
     showFull: Boolean,
-    onImGoing: () -> Unit,
+    attendance: EventAttendanceActions,
     onFindGroup: (() -> Unit)?,
     findGroupEnabled: Boolean,
 ) {
@@ -1442,8 +1402,9 @@ private fun ActionBar(
         AttendanceButton(
             state.attendance,
             state.isSavingAttendance,
-            onImGoing,
-            Modifier.weight(137.5f),
+            onImGoing = attendance.onImGoing,
+            onGoing = attendance.onCancelRegistration,
+            modifier = Modifier.weight(137.5f),
         )
       }
       if (onFindGroup != null) {
@@ -1473,16 +1434,17 @@ private fun ActionBar(
 }
 
 /**
- * "I'm going", white with a border, or "✓ Going" in ink once the student is going. While a save
- * runs it shows a progress indicator instead. It can't be tapped while the attendance is unknown or
- * saving. Once going, it is a status, not a control (the note above it cancels), so it isn't
- * clickable at all: a disabled button there would read as "button, disabled" to TalkBack.
+ * "I'm going", white with a border, or "✓ Going" in ink once the student is going, which [onGoing]
+ * opens the sheet to cancel (#390); TalkBack announces that action as "Cancel registration". While
+ * a save runs it shows a progress indicator instead. It can't be tapped while the attendance is
+ * unknown or saving.
  */
 @Composable
 private fun AttendanceButton(
     attendance: Attendance,
     saving: Boolean,
     onImGoing: () -> Unit,
+    onGoing: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
   val going = attendance == Attendance.GOING
@@ -1494,14 +1456,13 @@ private fun AttendanceButton(
               .clip(ACTION_SHAPE)
               .background(if (going) Ink else Bg)
               .then(if (going) Modifier else Modifier.border(1.dp, Border, ACTION_SHAPE))
-              .then(
-                  if (going) Modifier.semantics(mergeDescendants = true) {}
-                  else
-                      Modifier.clickable(
-                          enabled = attendance == Attendance.NOT_GOING && !saving,
-                          role = Role.Button,
-                          onClick = onImGoing,
-                      )
+              .clickable(
+                  enabled = attendance != Attendance.UNKNOWN && !saving,
+                  onClickLabel =
+                      if (going) stringResource(R.string.event_detail_cancel_registration)
+                      else null,
+                  role = Role.Button,
+                  onClick = if (going) onGoing else onImGoing,
               )
               .testTag(if (going) EventDetailTags.GOING else EventDetailTags.IM_GOING),
       contentAlignment = Alignment.Center,

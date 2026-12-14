@@ -35,6 +35,8 @@
 // the screen doesn't offer a switch that can't turn on, #381).
 // Contributors: Claude (Opus 5.5, Anthropic) (who views the event, for its album entry, #426);
 // Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) ("✓ Going" asks to cancel, also outside a group, and
+// the cancellation runs in its sheet, #390); Ayoub Fechtane (directed, reviewed and owns it).
 package com.polysocial.ui.event.detail
 
 import androidx.lifecycle.SavedStateHandle
@@ -174,7 +176,11 @@ enum class Attendance {
   GOING,
 }
 
-/** Why the last "I'm going" or "Cancel registration" didn't go through, shown once with Retry. */
+/**
+ * Why the last "I'm going" or cancellation didn't go through, shown once with Retry. A cancellation
+ * outside a group reports its failure in its sheet instead (#390), so [CANCEL_OFFLINE] and
+ * [CANCEL_FAILED] come only from a student who already left their group (#318).
+ */
 enum class AttendanceMessage {
   REGISTER_OFFLINE,
   REGISTER_FAILED,
@@ -183,8 +189,8 @@ enum class AttendanceMessage {
 
   /**
    * The registration itself was cancelled, but [ReminderScheduler.cancel] then failed: the reminder
-   * may still fire. Retry re-runs [EventDetailViewModel.onCancelRegistration], whose registration
-   * side is idempotent, so it only retries the reminder cleanup.
+   * may still fire. Retry re-runs [EventDetailViewModel.onRetryCancelRegistration], whose
+   * registration side is idempotent, so it only retries the reminder cleanup.
    */
   REMINDER_CLEANUP_FAILED,
 }
@@ -404,22 +410,38 @@ sealed interface CancelEventState {
 }
 
 /**
- * The "Cancel your registration?" confirmation a student in a group sees before cancelling (#318):
- * cancelling also leaves the group, since a student can't be in a group for an event they aren't
- * registered for (#244).
+ * The "Cancel your registration?" confirmation that tapping "✓ Going" opens (#390). For a student
+ * in a group ([inGroup], #318), cancelling also leaves the group, since a student can't be in a
+ * group for an event they aren't registered for (#244). Outside a group, the cancellation itself
+ * runs in the sheet.
  */
 sealed interface CancelRegistrationState {
-  /** The confirmation isn't shown. */
-  data object Hidden : CancelRegistrationState
+  /** True for the sheet of a student in a group, which also leaves it. */
+  val inGroup: Boolean
 
-  /** The confirmation asks whether to cancel the registration and leave the group. */
-  data object Confirming : CancelRegistrationState
+  /** The confirmation isn't shown. */
+  data object Hidden : CancelRegistrationState {
+    override val inGroup = false
+  }
+
+  /** The confirmation asks whether to cancel the registration (and leave the group). */
+  data class Confirming(override val inGroup: Boolean) : CancelRegistrationState
 
   /** The group is being left; the confirmation can't be dismissed meanwhile. */
-  data object Leaving : CancelRegistrationState
+  data object Leaving : CancelRegistrationState {
+    override val inGroup = true
+  }
 
-  /** The group wasn't left, so the registration is untouched; the confirmation stays. */
-  data class Failed(val reason: Reason) : CancelRegistrationState {
+  /**
+   * Outside a group, the registration is being cancelled, which may first wait out the rate limit
+   * of a registration made seconds ago (#414); the confirmation can't be dismissed meanwhile.
+   */
+  data object Cancelling : CancelRegistrationState {
+    override val inGroup = false
+  }
+
+  /** Nothing changed (the group wasn't left, or the registration wasn't cancelled); it stays. */
+  data class Failed(val reason: Reason, override val inGroup: Boolean) : CancelRegistrationState {
     enum class Reason {
       OFFLINE,
       NETWORK_ERROR,
@@ -464,13 +486,14 @@ sealed interface CancelRegistrationState {
  * group changes. It joins the event when it arrives; when the student isn't in a group, or it can't
  * be read, the screen keeps Find a group. An association's managed event never reads it, since
  * associations never reach groups. A student who doesn't organize the event can say "I'm going"
- * ([onImGoing]) and cancel it ([onCancelRegistration]) through [registrations] (#122). Their
- * registrations are observed live while the screen shows, so a registration changed elsewhere (My
- * events) shows here too. If they can't be read, the screen offers "I'm going": registering twice
- * changes nothing. A save that fails changes nothing and reports [attendanceFeedback], whose Retry
- * saves again; each failure gets its own id, so a Retry that fails the same way is reported again
- * too. A registration refused because the event is full reports nothing: the screen shows "Event
- * full" instead ([EventDetailUiState.Loaded.isFull], #407).
+ * ([onImGoing]) and, by tapping "✓ Going", cancel it after a confirmation ([onCancelRegistration],
+ * [registrationSheet], #390) through [registrations] (#122). Their registrations are observed live
+ * while the screen shows, so a registration changed elsewhere (My events) shows here too. If they
+ * can't be read, the screen offers "I'm going": registering twice changes nothing. A save that
+ * fails changes nothing and reports [attendanceFeedback], whose Retry saves again; each failure
+ * gets its own id, so a Retry that fails the same way is reported again too. A registration refused
+ * because the event is full reports nothing: the screen shows "Event full" instead
+ * ([EventDetailUiState.Loaded.isFull], #407).
  *
  * A student's public event names its organizers to the viewers [namedOrganizers] allows
  * (#281, #371), from their public profiles, read through [profiles] only for them, then kept while
@@ -938,85 +961,143 @@ constructor(
   }
 
   /** "I'm going": registers the student. Ignored while a save is running. */
-  fun onImGoing() = saveAttendance(going = true)
+  fun onImGoing() {
+    saveAttendance(going = true)
+  }
 
   /**
-   * "Cancel registration": removes the student's registration, after a confirmation that also
-   * leaves their group if they are in one (#318). Ignored while a save is running.
+   * Tapping "✓ Going" (#390): asks to confirm cancelling the registration, in the sheet that also
+   * leaves the group for a student in one (#318). Ignored while a save is running or the sheet
+   * shows.
    */
   fun onCancelRegistration() {
-    val loaded = uiState.value as? EventDetailUiState.Loaded
+    val loaded = uiState.value as? EventDetailUiState.Loaded ?: return
+    if (loaded.isOrganizer || loaded.attendance != Attendance.GOING || savingAttendance.value)
+        return
     when {
-      loaded?.yourGroup != null ->
+      loaded.yourGroup != null ->
           _registrationSheet.compareAndSet(
               CancelRegistrationState.Hidden,
-              CancelRegistrationState.Confirming,
+              CancelRegistrationState.Confirming(inGroup = true),
           )
-      loaded != null && loaded.isGroupUnknown() && network.isOnline() -> {
+      loaded.isGroupUnknown() && network.isOnline() -> {
         // The student may still be in a group: ask for the read again and offer Retry, rather than
         // cancelling the registration and leaving them in a group without it. Offline, the
-        // cancellation itself can't happen (it is a server transaction), so it goes ahead and
-        // explains that, as before.
+        // cancellation itself can't happen (it is a server transaction), so the sheet asks as for
+        // a student outside a group, and confirming explains that nothing changed.
         groupReads.update { it + 1 }
         _registrationSheet.compareAndSet(
             CancelRegistrationState.Hidden,
-            CancelRegistrationState.Failed(loaded.groupUnknownReason()),
+            CancelRegistrationState.Failed(loaded.groupUnknownReason(), inGroup = true),
         )
       }
-      else -> saveAttendance(going = false)
+      else ->
+          _registrationSheet.compareAndSet(
+              CancelRegistrationState.Hidden,
+              CancelRegistrationState.Confirming(inGroup = false),
+          )
     }
+  }
+
+  /**
+   * The Snackbar's Retry after a cancellation that failed once the student had already left their
+   * group (#318), or whose reminder cleanup failed: they already confirmed, so it cancels at once.
+   */
+  fun onRetryCancelRegistration() {
+    saveAttendance(going = false)
   }
 
   /** True when the student's membership is unknown, so cancelling must wait for a read. */
   private fun EventDetailUiState.Loaded.isGroupUnknown() =
       !isManaged && yourGroup == null && !groupConfirmed
 
+  /**
+   * Why an unknown membership stopped the cancellation: offline when there is no connection now,
+   * even if the event itself came from the server earlier (it then isn't marked offline).
+   */
   private fun EventDetailUiState.Loaded.groupUnknownReason() =
-      if (isOffline) CancelRegistrationState.Failed.Reason.OFFLINE
+      if (isOffline || !network.isOnline()) CancelRegistrationState.Failed.Reason.OFFLINE
       else CancelRegistrationState.Failed.Reason.UNEXPECTED
 
-  /** "Keep going": closes the confirmation, unless the group is being left. */
+  /** "Keep going": closes the confirmation, unless the group is being left or it is cancelling. */
   fun onKeepRegistration() {
     _registrationSheet.update {
-      if (it == CancelRegistrationState.Leaving) it else CancelRegistrationState.Hidden
+      if (it == CancelRegistrationState.Leaving || it == CancelRegistrationState.Cancelling) it
+      else CancelRegistrationState.Hidden
     }
   }
 
   /**
-   * Confirms the sheet: leaves the group first, then cancels the registration. This order never
-   * leaves the student in a group without a registration; if only the cancellation fails, the
-   * student is still registered and the usual Snackbar offers Retry. If a successful read says the
-   * group is gone by now (left from another device, or deleted), there is nothing to leave and the
-   * registration is cancelled straight away, also when retrying after a failure. While the group
-   * can't be read, nothing is cancelled: the sheet fails and the read restarts.
+   * Confirms the sheet, or its Try again.
+   *
+   * In a group, it leaves the group first, then cancels the registration. This order never leaves
+   * the student in a group without a registration; if only the cancellation fails, the student is
+   * still registered and the usual Snackbar offers Retry. If a successful read says the group is
+   * gone by now (left from another device, or deleted), there is nothing to leave and the
+   * registration is cancelled straight away, also when retrying after a failure.
+   *
+   * Outside a group, the sheet cancels the registration itself and stays until it is done; a
+   * failure shows in the sheet with Try again, with nothing changed (#390).
+   *
+   * While the group can't be read, nothing is cancelled: the sheet fails and the read restarts.
    */
   fun onConfirmCancelRegistration() {
     val loaded = uiState.value as? EventDetailUiState.Loaded ?: return
     val group = loaded.yourGroup
     val current = _registrationSheet.value
     if (
-        (current != CancelRegistrationState.Confirming &&
-            current !is CancelRegistrationState.Failed) ||
-            !_registrationSheet.compareAndSet(current, CancelRegistrationState.Leaving)
+        current !is CancelRegistrationState.Confirming && current !is CancelRegistrationState.Failed
     )
         return
-    viewModelScope.launch {
-      val failure =
-          when {
-            group != null -> leaveFailure(group.groupId, current)
-            loaded.isGroupUnknown() -> {
-              groupReads.update { it + 1 }
-              loaded.groupUnknownReason()
-            }
-            else -> null
-          }
-      if (failure == null) {
-        _registrationSheet.value = CancelRegistrationState.Hidden
-        saveAttendance(going = false)
-      } else {
-        _registrationSheet.value = CancelRegistrationState.Failed(failure)
+    when {
+      loaded.isGroupUnknown() -> {
+        groupReads.update { it + 1 }
+        _registrationSheet.compareAndSet(
+            current,
+            CancelRegistrationState.Failed(loaded.groupUnknownReason(), current.inGroup),
+        )
       }
+      group == null && !current.inGroup -> cancelInSheet(current)
+      _registrationSheet.compareAndSet(current, CancelRegistrationState.Leaving) ->
+          viewModelScope.launch {
+            val failure = group?.let { leaveFailure(it.groupId, current) }
+            if (failure == null) {
+              _registrationSheet.value = CancelRegistrationState.Hidden
+              saveAttendance(going = false)
+            } else {
+              _registrationSheet.value = CancelRegistrationState.Failed(failure, inGroup = true)
+            }
+          }
     }
+  }
+
+  /** Cancels a registration outside a group from its sheet, which shows the outcome (#390). */
+  private fun cancelInSheet(current: CancelRegistrationState) {
+    if (savingAttendance.value) return
+    if (!_registrationSheet.compareAndSet(current, CancelRegistrationState.Cancelling)) return
+    val started =
+        saveAttendance(going = false) { failure ->
+          _registrationSheet.value =
+              when (failure) {
+                null,
+                // The registration is gone: only the reminder cleanup failed, which the Snackbar
+                // says.
+                AttendanceMessage.REMINDER_CLEANUP_FAILED -> CancelRegistrationState.Hidden
+                // A repository NetworkError says "Couldn't connect", like the Snackbar (#659).
+                AttendanceMessage.CANCEL_OFFLINE ->
+                    CancelRegistrationState.Failed(
+                        CancelRegistrationState.Failed.Reason.NETWORK_ERROR,
+                        inGroup = false,
+                    )
+                else ->
+                    CancelRegistrationState.Failed(
+                        CancelRegistrationState.Failed.Reason.UNEXPECTED,
+                        inGroup = false,
+                    )
+              }
+          failure == AttendanceMessage.REMINDER_CLEANUP_FAILED
+        }
+    if (!started) _registrationSheet.compareAndSet(CancelRegistrationState.Cancelling, current)
   }
 
   /**
@@ -1181,8 +1262,16 @@ constructor(
     }
   }
 
-  private fun saveAttendance(going: Boolean) {
-    if (!savingAttendance.compareAndSet(expect = false, update = true)) return
+  /**
+   * Saves the student's attendance, unless a save already runs; returns whether it started. Its
+   * outcome (null when it went through) goes to [report], which returns whether the Snackbar should
+   * still show it: a cancellation from its sheet shows its own failures there (#390).
+   */
+  private fun saveAttendance(
+      going: Boolean,
+      report: (AttendanceMessage?) -> Boolean = { true },
+  ): Boolean {
+    if (!savingAttendance.compareAndSet(expect = false, update = true)) return false
     _attendanceFeedback.value = null
     viewModelScope.launch {
       try {
@@ -1227,13 +1316,16 @@ constructor(
             }
           }
         }
-        _attendanceFeedback.value = feedback?.let {
-          AttendanceFeedback(it, nextAttendanceFeedbackId++)
+        if (report(feedback)) {
+          _attendanceFeedback.value = feedback?.let {
+            AttendanceFeedback(it, nextAttendanceFeedbackId++)
+          }
         }
       } finally {
         savingAttendance.value = false
       }
     }
+    return true
   }
 
   /**

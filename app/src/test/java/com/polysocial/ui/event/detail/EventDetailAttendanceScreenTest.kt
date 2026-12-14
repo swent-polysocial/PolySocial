@@ -3,15 +3,19 @@
 // Contributors: Claude Opus 5.5 (wrote these tests of "I'm going" on the event detail screen,
 // #122; passed the new reminder scheduler fake, second PR of #123; the reminder-cleanup-failed
 // Snackbar, #123's second PR review).
+// Contributors: Claude (Opus 5.5, Anthropic) (tapping "✓ Going" asks to cancel, also once the event
+// has ended, #390); Ayoub Fechtane (directed, reviewed and owns it).
 package com.polysocial.ui.event.detail
 
 import android.content.Context
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -102,6 +106,7 @@ class EventDetailAttendanceScreenTest {
       EventAttendanceActions(
           onImGoing = { calls += "going" },
           onCancelRegistration = { calls += "cancel" },
+          onRetryCancelRegistration = { calls += "retryCancel" },
           onConfirmCancelRegistration = { calls += "confirmCancel" },
           onKeepRegistration = { calls += "keep" },
           onMessageShown = { calls += "shown ${it.message}" },
@@ -134,7 +139,7 @@ class EventDetailAttendanceScreenTest {
 
     node(EventDetailTags.IM_GOING).assertIsDisplayed().assertIsEnabled()
     composeTestRule.onNodeWithText(string(R.string.event_detail_im_going)).assertIsDisplayed()
-    node(EventDetailTags.REGISTERED_NOTE).assertDoesNotExist()
+    node(EventDetailTags.GOING).assertDoesNotExist()
 
     node(EventDetailTags.IM_GOING).performClick()
     assertEquals(listOf("going"), calls)
@@ -177,18 +182,24 @@ class EventDetailAttendanceScreenTest {
   }
 
   @Test
-  fun going_showsGoingAndTheNote_whoseLinkCancels() {
+  fun going_tappingGoingAsksToCancel_withoutTheOldLink() {
     show(loaded(Attendance.GOING))
 
-    node(EventDetailTags.GOING).assertIsDisplayed()
-    composeTestRule.onNodeWithText(string(R.string.event_detail_going)).assertIsDisplayed()
     node(EventDetailTags.IM_GOING).assertDoesNotExist()
-    composeTestRule.onNodeWithText(string(R.string.event_detail_youre_going)).assertIsDisplayed()
-
-    // "✓ Going" is a status once going, not a control: TalkBack shouldn't read it as a disabled
-    // button, so it has no click action at all.
-    node(EventDetailTags.GOING).assert(!hasClickAction())
-    node(EventDetailTags.CANCEL_REGISTRATION).performClick()
+    composeTestRule
+        .onNodeWithText(string(R.string.event_detail_cancel_registration))
+        .assertDoesNotExist()
+    // TalkBack says what the tap does, since "✓ Going" alone reads as a status.
+    node(EventDetailTags.GOING)
+        .assertIsDisplayed()
+        .assertIsEnabled()
+        .assert(
+            SemanticsMatcher("taps to cancel the registration") {
+              it.config.getOrNull(SemanticsActions.OnClick)?.label ==
+                  string(R.string.event_detail_cancel_registration)
+            }
+        )
+        .performClick()
     assertEquals(listOf("cancel"), calls)
   }
 
@@ -201,11 +212,11 @@ class EventDetailAttendanceScreenTest {
   }
 
   @Test
-  fun whileCancelling_theLinkIsDisabled() {
+  fun whileCancelling_goingCantBeTapped() {
     show(loaded(Attendance.GOING, saving = true))
 
     node(EventDetailTags.ATTENDANCE_SAVING).assertIsDisplayed()
-    node(EventDetailTags.CANCEL_REGISTRATION).assertIsNotEnabled()
+    node(EventDetailTags.GOING).assertIsNotEnabled()
   }
 
   @Test
@@ -230,26 +241,24 @@ class EventDetailAttendanceScreenTest {
 
     // Figma "Event detail · in a group": the card replaces Find a group, and "✓ Going" stays.
     node(EventDetailTags.FIND_GROUP).assertDoesNotExist()
-    node(EventDetailTags.REGISTERED_NOTE).assertIsDisplayed()
     val going = node(EventDetailTags.GOING).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
     assertEquals(320f, going.width / context.resources.displayMetrics.density, 0.5f)
   }
 
   @Test
-  fun inAGroup_theCancelLinkIsThere_andAsksThroughTheViewModel() {
+  fun inAGroup_tappingGoingAsksThroughTheViewModel() {
     // Cancelling also leaves the group, so the screen only forwards the tap: the ViewModel opens
     // the "you'll also leave your group" sheet (#318).
     show(loaded(Attendance.GOING, yourGroup = YourGroup("g", 4, emptyList(), STUDENT)))
 
-    composeTestRule.onNodeWithText(string(R.string.event_detail_youre_going)).assertIsDisplayed()
-    node(EventDetailTags.CANCEL_REGISTRATION).assertIsDisplayed().performClick()
+    node(EventDetailTags.GOING).performClick()
     assertEquals(listOf("cancel"), calls)
   }
 
   @Test
   fun theCancelRegistrationSheet_forwardsConfirmAndKeep_andIsNotShownToOrganizers() {
     val inAGroup = loaded(Attendance.GOING, yourGroup = YourGroup("g", 4, emptyList(), STUDENT))
-    show(inAGroup, registrationSheet = CancelRegistrationState.Confirming)
+    show(inAGroup, registrationSheet = CancelRegistrationState.Confirming(inGroup = true))
 
     node(EventDetailTags.CANCEL_REGISTRATION_SHEET).assertIsDisplayed()
     node(EventDetailTags.CONFIRM_CANCEL_REGISTRATION).performClick()
@@ -260,10 +269,24 @@ class EventDetailAttendanceScreenTest {
   }
 
   @Test
+  fun notInAGroup_theSheetSaysTheReminderIsTurnedOff() {
+    show(
+        loaded(Attendance.GOING),
+        registrationSheet = CancelRegistrationState.Confirming(inGroup = false),
+    )
+
+    composeTestRule
+        .onNodeWithText(
+            context.getString(R.string.cancel_registration_body_not_in_group, event.title)
+        )
+        .assertIsDisplayed()
+  }
+
+  @Test
   fun anOrganizer_neverSeesTheCancelRegistrationSheet() {
     show(
         loaded(isOrganizer = true),
-        registrationSheet = CancelRegistrationState.Confirming,
+        registrationSheet = CancelRegistrationState.Confirming(inGroup = false),
     )
 
     node(EventDetailTags.CANCEL_REGISTRATION_SHEET).assertDoesNotExist()
@@ -283,20 +306,21 @@ class EventDetailAttendanceScreenTest {
 
     node(EventDetailTags.GOING).assertDoesNotExist()
     node(EventDetailTags.IM_GOING).assertDoesNotExist()
-    node(EventDetailTags.REGISTERED_NOTE).assertDoesNotExist()
+    node(EventDetailTags.FIND_GROUP).assertDoesNotExist()
   }
 
   @Test
-  fun anEndedEvent_going_stillOffersCancel_withoutAnActionBar() {
-    // The privacy notice promises a registration can be cancelled "even after the event", so the
-    // note (and its link) stay even though "I'm going" and Find a group no longer do.
+  fun anEndedEvent_going_keepsGoingAloneAcrossTheBar_whichAsksToCancel() {
+    // The privacy notice promises a registration can be cancelled "even after the event", so
+    // "✓ Going" stays, though "I'm going", Find a group and the reminder no longer do.
     show(loaded(Attendance.GOING, hasEnded = true))
 
-    node(EventDetailTags.GOING).assertDoesNotExist()
     node(EventDetailTags.FIND_GROUP).assertDoesNotExist()
-    node(EventDetailTags.REGISTERED_NOTE).assertIsDisplayed()
+    node(EventDetailTags.REMINDER_ROW).assertDoesNotExist()
+    val going = node(EventDetailTags.GOING).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+    assertEquals(320f, going.width / context.resources.displayMetrics.density, 0.5f)
 
-    node(EventDetailTags.CANCEL_REGISTRATION).performClick()
+    node(EventDetailTags.GOING).performClick()
     assertEquals(listOf("cancel"), calls)
   }
 
@@ -323,7 +347,7 @@ class EventDetailAttendanceScreenTest {
     composeTestRule.onNodeWithText("Try again").performClick()
     composeTestRule.waitForIdle()
 
-    assertEquals(listOf("shown CANCEL_OFFLINE", "cancel"), calls)
+    assertEquals(listOf("shown CANCEL_OFFLINE", "retryCancel"), calls)
   }
 
   @Test
@@ -336,7 +360,7 @@ class EventDetailAttendanceScreenTest {
     composeTestRule.onNodeWithText("Try again").performClick()
     composeTestRule.waitForIdle()
 
-    assertEquals(listOf("shown CANCEL_FAILED", "cancel"), calls)
+    assertEquals(listOf("shown CANCEL_FAILED", "retryCancel"), calls)
   }
 
   @Test
@@ -352,7 +376,7 @@ class EventDetailAttendanceScreenTest {
     composeTestRule.onNodeWithText("Try again").performClick()
     composeTestRule.waitForIdle()
 
-    assertEquals(listOf("shown REMINDER_CLEANUP_FAILED", "cancel"), calls)
+    assertEquals(listOf("shown REMINDER_CLEANUP_FAILED", "retryCancel"), calls)
   }
 
   /** The screen with its real ViewModel, reading [registrations]. */
@@ -397,11 +421,15 @@ class EventDetailAttendanceScreenTest {
     node(EventDetailTags.GOING).assertIsDisplayed()
     assertEquals(setOf(STUDENT), registrations.attendeesOf(EVENT_ID))
 
-    node(EventDetailTags.CANCEL_REGISTRATION).performClick()
+    node(EventDetailTags.GOING).performClick()
+    settle()
+    node(EventDetailTags.CANCEL_REGISTRATION_SHEET).assertIsDisplayed()
+    assertEquals(setOf(STUDENT), registrations.attendeesOf(EVENT_ID))
+    node(EventDetailTags.CONFIRM_CANCEL_REGISTRATION).performClick()
     settle()
 
     node(EventDetailTags.IM_GOING).assertIsDisplayed()
-    node(EventDetailTags.REGISTERED_NOTE).assertDoesNotExist()
+    node(EventDetailTags.CANCEL_REGISTRATION_SHEET).assertDoesNotExist()
     assertTrue(registrations.attendeesOf(EVENT_ID).isEmpty())
   }
 
@@ -428,6 +456,53 @@ class EventDetailAttendanceScreenTest {
   }
 
   @Test
+  fun route_dismissingTheSheet_changesNothing() {
+    val registrations = registrations().apply { seedRegistration(EVENT_ID, STUDENT) }
+    showRoute(registrations)
+
+    node(EventDetailTags.GOING).performClick()
+    settle()
+    node(EventDetailTags.KEEP_REGISTRATION).performClick()
+    settle()
+
+    node(EventDetailTags.CANCEL_REGISTRATION_SHEET).assertDoesNotExist()
+    node(EventDetailTags.GOING).assertIsDisplayed()
+    assertEquals(setOf(STUDENT), registrations.attendeesOf(EVENT_ID))
+  }
+
+  @Test
+  fun route_networkError_theSheetSaysYoureStillRegistered_andTryAgainCancels() {
+    val registrations =
+        registrations().apply {
+          seedRegistration(EVENT_ID, STUDENT)
+          cancelFailure = CancelRegistrationResult.NetworkError
+        }
+    showRoute(registrations)
+
+    node(EventDetailTags.GOING).performClick()
+    settle()
+    node(EventDetailTags.CONFIRM_CANCEL_REGISTRATION).performClick()
+    settle()
+
+    composeTestRule
+        .onNodeWithText(string(R.string.cancel_registration_network_error_not_in_group))
+        .assertIsDisplayed()
+    // The sheet says it, so no Snackbar repeats it underneath.
+    composeTestRule
+        .onNodeWithText(string(R.string.event_detail_cancel_registration_offline))
+        .assertDoesNotExist()
+    assertEquals(setOf(STUDENT), registrations.attendeesOf(EVENT_ID))
+
+    registrations.cancelFailure = null
+    node(EventDetailTags.CONFIRM_CANCEL_REGISTRATION).performClick()
+    settle()
+
+    node(EventDetailTags.CANCEL_REGISTRATION_SHEET).assertDoesNotExist()
+    node(EventDetailTags.IM_GOING).assertIsDisplayed()
+    assertTrue(registrations.attendeesOf(EVENT_ID).isEmpty())
+  }
+
+  @Test
   fun route_aFailedCancellation_keepsGoing() {
     val registrations =
         registrations().apply {
@@ -436,11 +511,13 @@ class EventDetailAttendanceScreenTest {
         }
     showRoute(registrations)
 
-    node(EventDetailTags.CANCEL_REGISTRATION).performClick()
+    node(EventDetailTags.GOING).performClick()
+    settle()
+    node(EventDetailTags.CONFIRM_CANCEL_REGISTRATION).performClick()
     settle()
 
     composeTestRule
-        .onNodeWithText(string(R.string.event_detail_attendance_failed))
+        .onNodeWithText(string(R.string.cancel_registration_unexpected_not_in_group))
         .assertIsDisplayed()
     composeTestRule
         .onNodeWithTag(EventDetailTags.GOING)

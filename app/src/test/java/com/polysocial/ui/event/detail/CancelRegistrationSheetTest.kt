@@ -1,5 +1,7 @@
 // Contributors: Claude (Sonnet 5.5, Anthropic) wrote these tests of the "Cancel your registration?"
 // sheet from the Figma "Event detail · cancel registration (in a group)" frame, #318.
+// Contributors: Claude (Opus 5.5, Anthropic) (the sheet outside a group, Figma section 30, #390);
+// Ayoub Fechtane (directed, reviewed and owns it).
 package com.polysocial.ui.event.detail
 
 import android.content.Context
@@ -44,7 +46,7 @@ class CancelRegistrationSheetTest {
 
   @Test
   fun confirming_saysItAlsoLeavesTheGroup_namingTheEvent() {
-    show(CancelRegistrationState.Confirming)
+    show(CancelRegistrationState.Confirming(inGroup = true))
 
     node(EventDetailTags.CANCEL_REGISTRATION_SHEET).assertIsDisplayed()
     composeTestRule
@@ -58,7 +60,7 @@ class CancelRegistrationSheetTest {
 
   @Test
   fun theRedButtonConfirms() {
-    show(CancelRegistrationState.Confirming)
+    show(CancelRegistrationState.Confirming(inGroup = true))
 
     node(EventDetailTags.CONFIRM_CANCEL_REGISTRATION).assertIsEnabled().performClick()
 
@@ -67,7 +69,7 @@ class CancelRegistrationSheetTest {
 
   @Test
   fun keepGoingKeeps() {
-    show(CancelRegistrationState.Confirming)
+    show(CancelRegistrationState.Confirming(inGroup = true))
 
     node(EventDetailTags.KEEP_REGISTRATION).assertIsEnabled().performClick()
     // Closing slides the sheet away before it reports.
@@ -89,7 +91,7 @@ class CancelRegistrationSheetTest {
 
   @Test
   fun anOfflineFailure_saysOffline_andOffersTryAgain() {
-    show(CancelRegistrationState.Failed(CancelRegistrationState.Failed.Reason.OFFLINE))
+    show(CancelRegistrationState.Failed(CancelRegistrationState.Failed.Reason.OFFLINE, true))
 
     composeTestRule
         .onNodeWithText(
@@ -104,7 +106,7 @@ class CancelRegistrationSheetTest {
 
   @Test
   fun aNetworkErrorFailure_saysCouldntConnect_andOffersTryAgain() {
-    show(CancelRegistrationState.Failed(CancelRegistrationState.Failed.Reason.NETWORK_ERROR))
+    show(CancelRegistrationState.Failed(CancelRegistrationState.Failed.Reason.NETWORK_ERROR, true))
 
     composeTestRule
         .onNodeWithText(
@@ -119,10 +121,75 @@ class CancelRegistrationSheetTest {
 
   @Test
   fun anUnexpectedFailure_hasItsOwnReason() {
-    show(CancelRegistrationState.Failed(CancelRegistrationState.Failed.Reason.UNEXPECTED))
+    show(CancelRegistrationState.Failed(CancelRegistrationState.Failed.Reason.UNEXPECTED, true))
 
     composeTestRule
         .onNodeWithText(context.getString(R.string.cancel_registration_unexpected))
+        .assertIsDisplayed()
+  }
+
+  @Test
+  fun outsideAGroup_saysTheReminderIsTurnedOff_notThatItLeavesAGroup() {
+    show(CancelRegistrationState.Confirming(inGroup = false))
+
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.cancel_registration_title))
+        .assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(
+            context.getString(R.string.cancel_registration_body_not_in_group, "Balélec warm-up")
+        )
+        .assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.cancel_registration_body, "Balélec warm-up"))
+        .assertDoesNotExist()
+    node(EventDetailTags.CONFIRM_CANCEL_REGISTRATION).assertIsEnabled().performClick()
+    assertEquals(listOf("confirm"), calls)
+  }
+
+  @Test
+  fun outsideAGroup_whileCancelling_nothingCanBeTapped() {
+    show(CancelRegistrationState.Cancelling)
+
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.cancel_registration_cancelling))
+        .assertIsDisplayed()
+    node(EventDetailTags.CONFIRM_CANCEL_REGISTRATION).assertIsNotEnabled()
+    node(EventDetailTags.KEEP_REGISTRATION).assertIsNotEnabled()
+  }
+
+  @Test
+  fun outsideAGroup_anOfflineFailure_saysYoureStillRegistered_andOffersTryAgain() {
+    show(CancelRegistrationState.Failed(CancelRegistrationState.Failed.Reason.OFFLINE, false))
+
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.cancel_registration_offline_not_in_group))
+        .assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.create_event_try_again))
+        .performClick()
+    assertEquals(listOf("confirm"), calls)
+  }
+
+  @Test
+  fun outsideAGroup_aNetworkError_saysCouldntConnect_andOffersTryAgain() {
+    show(CancelRegistrationState.Failed(CancelRegistrationState.Failed.Reason.NETWORK_ERROR, false))
+
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.cancel_registration_network_error_not_in_group))
+        .assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.create_event_try_again))
+        .performClick()
+    assertEquals(listOf("confirm"), calls)
+  }
+
+  @Test
+  fun outsideAGroup_anUnexpectedFailure_hasItsOwnReason() {
+    show(CancelRegistrationState.Failed(CancelRegistrationState.Failed.Reason.UNEXPECTED, false))
+
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.cancel_registration_unexpected_not_in_group))
         .assertIsDisplayed()
   }
 }

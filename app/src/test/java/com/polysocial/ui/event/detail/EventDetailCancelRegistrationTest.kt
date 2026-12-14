@@ -3,6 +3,8 @@
 // a group, and of the sheet that asks first, #318.
 // Contributors: Gemini 4 Neon (high), under @LucasPintoRicardo's supervision and approval (split
 // offline vs network-error cancel-registration reason tests, #659).
+// Contributors: Claude (Opus 5.5, Anthropic) (the sheet outside a group, which cancels and reports
+// its failures itself, #390); Ayoub Fechtane (directed, reviewed and owns it).
 package com.polysocial.ui.event.detail
 
 import androidx.lifecycle.SavedStateHandle
@@ -18,6 +20,7 @@ import com.polysocial.model.group.MyGroupResult
 import com.polysocial.model.network.snapshotNetworkMonitor
 import com.polysocial.model.registration.CancelRegistrationResult
 import com.polysocial.model.registration.FakeRegistrationRepository
+import com.polysocial.model.registration.RegistrationRepository
 import com.polysocial.model.reminder.FakeReminderScheduler
 import com.polysocial.model.user.FakePublicProfileRepository
 import com.polysocial.utils.MainDispatcherRule
@@ -25,6 +28,7 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emitAll
@@ -40,7 +44,10 @@ import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 
-/** "Cancel registration" for a student in a group leaves it first, after a confirmation (#318). */
+/**
+ * Tapping "✓ Going" asks to cancel the registration (#390). For a student in a group, confirming
+ * leaves it first (#318); outside a group, the sheet cancels and shows any failure itself.
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 class EventDetailCancelRegistrationTest {
 
@@ -55,10 +62,13 @@ class EventDetailCancelRegistrationTest {
       }
   private val groups = FakeGroupRepository(currentUid = ME).apply { readableEventIds += EVENT }
 
+  private val reminders = FakeReminderScheduler(clock)
+
   private fun TestScope.open(
       groupRepository: GroupRepository = groups,
       online: Boolean = true,
       isOnline: () -> Boolean = { online },
+      registrationRepository: RegistrationRepository = registrations,
   ): EventDetailViewModel {
     events.seed(validEvent().copy(id = EVENT, title = "Balélec warm-up"))
     val vm =
@@ -69,10 +79,10 @@ class EventDetailCancelRegistrationTest {
             FakeAuthRepository(AuthUser(ME, "fictional.student@epfl.ch", true)),
             clock,
             FakeAssociationNames(),
-            registrations,
+            registrationRepository,
             groupRepository,
             FakePublicProfileRepository(),
-            FakeReminderScheduler(clock),
+            reminders,
         )
     backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect {} }
     runCurrent()
@@ -83,15 +93,158 @@ class EventDetailCancelRegistrationTest {
     get() = uiState.value as EventDetailUiState.Loaded
 
   @Test
-  fun notInAGroup_cancellingCancelsRightAway_withoutTheSheet() = runTest {
+  fun notInAGroup_tappingGoingOnlyAsks_andChangesNothing() = runTest {
     val vm = open()
     assertEquals(Attendance.GOING, vm.loaded.attendance)
 
     vm.onCancelRegistration()
     runCurrent()
 
+    assertEquals(CancelRegistrationState.Confirming(inGroup = false), vm.registrationSheet.value)
+    assertEquals(Attendance.GOING, vm.loaded.attendance)
+    assertEquals(setOf(ME), registrations.attendeesOf(EVENT))
+  }
+
+  @Test
+  fun notInAGroup_keepGoing_closesTheSheet_andChangesNothing() = runTest {
+    val vm = open()
+    vm.onCancelRegistration()
+
+    vm.onKeepRegistration()
+    runCurrent()
+
+    assertEquals(CancelRegistrationState.Hidden, vm.registrationSheet.value)
+    assertEquals(Attendance.GOING, vm.loaded.attendance)
+  }
+
+  @Test
+  fun notInAGroup_confirming_cancelsTheRegistrationAndItsReminder() = runTest {
+    val vm = open()
+    vm.onReminderToggle(true)
+    runCurrent()
+    vm.onCancelRegistration()
+
+    vm.onConfirmCancelRegistration()
+    runCurrent()
+
     assertEquals(CancelRegistrationState.Hidden, vm.registrationSheet.value)
     assertEquals(Attendance.NOT_GOING, vm.loaded.attendance)
+    assertEquals(emptySet<String>(), registrations.attendeesOf(EVENT))
+    assertEquals(false, vm.loaded.reminderOn)
+    assertNull(vm.attendanceFeedback.value)
+  }
+
+  @Test
+  fun notInAGroup_whileCancelling_theSheetStaysAndCantBeClosed() = runTest {
+    val gate = CompletableDeferred<Unit>()
+    val vm =
+        open(
+            registrationRepository =
+                object : RegistrationRepository by registrations {
+                  override suspend fun cancel(eventId: String): CancelRegistrationResult {
+                    // As when the rate limit makes it wait for a registration made seconds ago.
+                    gate.await()
+                    return registrations.cancel(eventId)
+                  }
+                }
+        )
+    vm.onCancelRegistration()
+
+    vm.onConfirmCancelRegistration()
+    runCurrent()
+    vm.onKeepRegistration()
+    vm.onConfirmCancelRegistration()
+    vm.onCancelRegistration()
+    runCurrent()
+
+    assertEquals(CancelRegistrationState.Cancelling, vm.registrationSheet.value)
+    assertEquals(true, vm.loaded.isSavingAttendance)
+    assertEquals(Attendance.GOING, vm.loaded.attendance)
+
+    gate.complete(Unit)
+    runCurrent()
+
+    assertEquals(CancelRegistrationState.Hidden, vm.registrationSheet.value)
+    assertEquals(Attendance.NOT_GOING, vm.loaded.attendance)
+  }
+
+  @Test
+  fun notInAGroup_networkError_theSheetSaysNothingChanged_withoutASnackbar_andTryAgainWorks() =
+      runTest {
+        registrations.cancelFailure = CancelRegistrationResult.NetworkError
+        val vm = open()
+        vm.onCancelRegistration()
+
+        vm.onConfirmCancelRegistration()
+        runCurrent()
+
+        assertEquals(
+            CancelRegistrationState.Failed(
+                CancelRegistrationState.Failed.Reason.NETWORK_ERROR,
+                inGroup = false,
+            ),
+            vm.registrationSheet.value,
+        )
+        assertEquals(Attendance.GOING, vm.loaded.attendance)
+        assertNull(vm.attendanceFeedback.value)
+
+        registrations.cancelFailure = null
+        vm.onConfirmCancelRegistration()
+        runCurrent()
+
+        assertEquals(CancelRegistrationState.Hidden, vm.registrationSheet.value)
+        assertEquals(Attendance.NOT_GOING, vm.loaded.attendance)
+      }
+
+  @Test
+  fun notInAGroup_anUnexpectedFailure_keepsTheSheetWithItsReason_andKeepGoingCloses() = runTest {
+    registrations.cancelFailure = CancelRegistrationResult.UnexpectedError
+    val vm = open()
+    vm.onCancelRegistration()
+
+    vm.onConfirmCancelRegistration()
+    runCurrent()
+    assertEquals(
+        CancelRegistrationState.Failed(
+            CancelRegistrationState.Failed.Reason.UNEXPECTED,
+            inGroup = false,
+        ),
+        vm.registrationSheet.value,
+    )
+    assertNull(vm.attendanceFeedback.value)
+
+    vm.onKeepRegistration()
+    assertEquals(CancelRegistrationState.Hidden, vm.registrationSheet.value)
+    assertEquals(Attendance.GOING, vm.loaded.attendance)
+  }
+
+  @Test
+  fun notInAGroup_aFailedReminderCleanup_closesTheSheet_andTheSnackbarSaysIt() = runTest {
+    val vm = open()
+    vm.onCancelRegistration()
+    reminders.fail = true
+
+    vm.onConfirmCancelRegistration()
+    runCurrent()
+
+    // The registration is gone, so the sheet has nothing left to ask; the reminder may still fire.
+    assertEquals(CancelRegistrationState.Hidden, vm.registrationSheet.value)
+    assertEquals(Attendance.NOT_GOING, vm.loaded.attendance)
+    assertEquals(
+        AttendanceMessage.REMINDER_CLEANUP_FAILED,
+        vm.attendanceFeedback.value?.message,
+    )
+  }
+
+  @Test
+  fun tappingGoing_isIgnoredWhenTheStudentIsNotGoing() = runTest {
+    registrations.cancel(EVENT)
+    val vm = open()
+    assertEquals(Attendance.NOT_GOING, vm.loaded.attendance)
+
+    vm.onCancelRegistration()
+
+    assertEquals(CancelRegistrationState.Hidden, vm.registrationSheet.value)
   }
 
   @Test
@@ -102,7 +255,7 @@ class EventDetailCancelRegistrationTest {
     vm.onCancelRegistration()
     runCurrent()
 
-    assertEquals(CancelRegistrationState.Confirming, vm.registrationSheet.value)
+    assertEquals(CancelRegistrationState.Confirming(inGroup = true), vm.registrationSheet.value)
     assertEquals(Attendance.GOING, vm.loaded.attendance)
     assertEquals(listOf("lea", ME), groups.groupsOf(EVENT).single().memberUids)
   }
@@ -160,7 +313,10 @@ class EventDetailCancelRegistrationTest {
     runCurrent()
 
     assertEquals(
-        CancelRegistrationState.Failed(CancelRegistrationState.Failed.Reason.NETWORK_ERROR),
+        CancelRegistrationState.Failed(
+            CancelRegistrationState.Failed.Reason.NETWORK_ERROR,
+            inGroup = true,
+        ),
         vm.registrationSheet.value,
     )
     assertEquals(Attendance.GOING, vm.loaded.attendance)
@@ -191,7 +347,10 @@ class EventDetailCancelRegistrationTest {
     runCurrent()
 
     assertEquals(
-        CancelRegistrationState.Failed(CancelRegistrationState.Failed.Reason.OFFLINE),
+        CancelRegistrationState.Failed(
+            CancelRegistrationState.Failed.Reason.OFFLINE,
+            inGroup = true,
+        ),
         vm.registrationSheet.value,
     )
     assertEquals(Attendance.GOING, vm.loaded.attendance)
@@ -207,7 +366,10 @@ class EventDetailCancelRegistrationTest {
     vm.onConfirmCancelRegistration()
     runCurrent()
     assertEquals(
-        CancelRegistrationState.Failed(CancelRegistrationState.Failed.Reason.UNEXPECTED),
+        CancelRegistrationState.Failed(
+            CancelRegistrationState.Failed.Reason.UNEXPECTED,
+            inGroup = true,
+        ),
         vm.registrationSheet.value,
     )
 
@@ -233,7 +395,7 @@ class EventDetailCancelRegistrationTest {
 
     // The Snackbar's Retry cancels straight away: there is no group left to leave.
     registrations.cancelFailure = null
-    vm.onCancelRegistration()
+    vm.onRetryCancelRegistration()
     runCurrent()
     assertEquals(CancelRegistrationState.Hidden, vm.registrationSheet.value)
     assertEquals(Attendance.NOT_GOING, vm.loaded.attendance)
@@ -267,7 +429,10 @@ class EventDetailCancelRegistrationTest {
     runCurrent()
 
     assertEquals(
-        CancelRegistrationState.Failed(CancelRegistrationState.Failed.Reason.UNEXPECTED),
+        CancelRegistrationState.Failed(
+            CancelRegistrationState.Failed.Reason.UNEXPECTED,
+            inGroup = true,
+        ),
         vm.registrationSheet.value,
     )
     assertEquals(Attendance.GOING, vm.loaded.attendance)
@@ -289,7 +454,7 @@ class EventDetailCancelRegistrationTest {
     runCurrent()
 
     // Not stuck on "Leaving": the confirmation is back, and nothing was cancelled.
-    assertEquals(CancelRegistrationState.Confirming, vm.registrationSheet.value)
+    assertEquals(CancelRegistrationState.Confirming(inGroup = true), vm.registrationSheet.value)
     assertEquals(Attendance.GOING, vm.loaded.attendance)
   }
 
@@ -318,7 +483,10 @@ class EventDetailCancelRegistrationTest {
     vm.onConfirmCancelRegistration()
     runCurrent()
     assertEquals(
-        CancelRegistrationState.Failed(CancelRegistrationState.Failed.Reason.NETWORK_ERROR),
+        CancelRegistrationState.Failed(
+            CancelRegistrationState.Failed.Reason.NETWORK_ERROR,
+            inGroup = true,
+        ),
         vm.registrationSheet.value,
     )
 
@@ -350,7 +518,10 @@ class EventDetailCancelRegistrationTest {
     // The student is still in a group, so the failed read must not look like "no group".
     assertEquals(Attendance.GOING, vm.loaded.attendance)
     assertEquals(
-        CancelRegistrationState.Failed(CancelRegistrationState.Failed.Reason.UNEXPECTED),
+        CancelRegistrationState.Failed(
+            CancelRegistrationState.Failed.Reason.UNEXPECTED,
+            inGroup = true,
+        ),
         vm.registrationSheet.value,
     )
     assertEquals(listOf("lea", ME), groups.groupsOf(EVENT).single().memberUids)
@@ -383,7 +554,10 @@ class EventDetailCancelRegistrationTest {
 
     assertEquals(Attendance.GOING, vm.loaded.attendance)
     assertEquals(
-        CancelRegistrationState.Failed(CancelRegistrationState.Failed.Reason.UNEXPECTED),
+        CancelRegistrationState.Failed(
+            CancelRegistrationState.Failed.Reason.UNEXPECTED,
+            inGroup = true,
+        ),
         vm.registrationSheet.value,
     )
   }
@@ -400,7 +574,10 @@ class EventDetailCancelRegistrationTest {
     runCurrent()
 
     assertEquals(
-        CancelRegistrationState.Failed(CancelRegistrationState.Failed.Reason.UNEXPECTED),
+        CancelRegistrationState.Failed(
+            CancelRegistrationState.Failed.Reason.UNEXPECTED,
+            inGroup = true,
+        ),
         vm.registrationSheet.value,
     )
     assertEquals(Attendance.GOING, vm.loaded.attendance)
@@ -429,7 +606,10 @@ class EventDetailCancelRegistrationTest {
     // Nothing is cancelled on the cache's word: the student is still in a group.
     assertEquals(Attendance.GOING, vm.loaded.attendance)
     assertEquals(
-        CancelRegistrationState.Failed(CancelRegistrationState.Failed.Reason.UNEXPECTED),
+        CancelRegistrationState.Failed(
+            CancelRegistrationState.Failed.Reason.UNEXPECTED,
+            inGroup = true,
+        ),
         vm.registrationSheet.value,
     )
     assertEquals(listOf("lea", ME), groups.groupsOf(EVENT).single().memberUids)
@@ -445,7 +625,7 @@ class EventDetailCancelRegistrationTest {
   }
 
   @Test
-  fun anEmptyAnswerFromTheServer_isAbsence_andCancelsRightAway() = runTest {
+  fun anEmptyAnswerFromTheServer_isAbsence_andAsksAsOutsideAGroup() = runTest {
     val vm =
         open(
             object : GroupRepository by groups {
@@ -456,25 +636,37 @@ class EventDetailCancelRegistrationTest {
 
     vm.onCancelRegistration()
     runCurrent()
+    assertEquals(CancelRegistrationState.Confirming(inGroup = false), vm.registrationSheet.value)
+    vm.onConfirmCancelRegistration()
+    runCurrent()
 
     assertEquals(Attendance.NOT_GOING, vm.loaded.attendance)
     assertEquals(CancelRegistrationState.Hidden, vm.registrationSheet.value)
   }
 
   @Test
-  fun offlineWithAnEmptyCache_cancelExplainsTheLimit_insteadOfTheGroupSheet() = runTest {
+  fun offlineWithAnEmptyCache_theSheetAsksAsOutsideAGroup_andSaysNothingChanged() = runTest {
     groups.readFromCache = true
-    registrations.cancelFailure = CancelRegistrationResult.NetworkError
     val vm = open(online = false)
     assertNull(vm.loaded.yourGroup)
 
     vm.onCancelRegistration()
     runCurrent()
+    assertEquals(CancelRegistrationState.Confirming(inGroup = false), vm.registrationSheet.value)
+    vm.onConfirmCancelRegistration()
+    runCurrent()
 
-    // The cancellation can't happen offline, so it says so; nothing changed and no sheet opened.
-    assertEquals(CancelRegistrationState.Hidden, vm.registrationSheet.value)
-    assertEquals(AttendanceMessage.CANCEL_OFFLINE, vm.attendanceFeedback.value?.message)
+    // The cancellation can't happen offline, and the student may still be in a group: nothing is
+    // cancelled, and the sheet says why.
+    assertEquals(
+        CancelRegistrationState.Failed(
+            CancelRegistrationState.Failed.Reason.OFFLINE,
+            inGroup = false,
+        ),
+        vm.registrationSheet.value,
+    )
     assertEquals(Attendance.GOING, vm.loaded.attendance)
+    assertEquals(setOf(ME), registrations.attendeesOf(EVENT))
   }
 
   private companion object {

@@ -1,9 +1,12 @@
 // Contributors: Claude Opus 5.5 (wrote these tests of the "Remind me" toggle on the event detail
 // screen, second PR of #123).
+// Contributors: Claude (Opus 5.5, Anthropic) ("✓ Going" opens the cancel sheet, #390); Ayoub
+// Fechtane (directed, reviewed and owns it).
 package com.polysocial.ui.event.detail
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -118,7 +121,7 @@ class EventDetailReminderScreenTest {
     show(loaded(reminderTooLate = true))
 
     node(EventDetailTags.REMINDER_ROW).assertDoesNotExist()
-    node(EventDetailTags.REGISTERED_NOTE).assertIsDisplayed()
+    node(EventDetailTags.GOING).assertIsDisplayed().assertIsEnabled()
   }
 
   @Test
