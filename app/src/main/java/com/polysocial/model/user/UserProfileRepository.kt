@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (offline profile save contract, #644).
 // Contributors: OpenAI Codex (preserve concurrent profile edits, #449).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; profile visibility and bio for #446 under
 // Lucas Pinto Ricardo’s supervision and approval).
@@ -8,6 +9,7 @@
 package com.polysocial.model.user
 
 import java.time.Instant
+import kotlinx.coroutines.flow.Flow
 
 /** Whether an account belongs to a student or to an association, stored as [value]. */
 enum class AccountType(val value: String) {
@@ -103,6 +105,13 @@ sealed interface UpdateProfileResult {
   data object UnexpectedError : UpdateProfileResult
 }
 
+/** A submitted profile details save's status while this app process is alive. */
+enum class ProfileDetailsSync {
+  Idle,
+  Pending,
+  Failed,
+}
+
 /** Outcome of [UserProfileRepository.ensurePublicProfile]. */
 sealed interface EnsurePublicProfileResult {
   /** The student had no public profile; it was created as a copy of their stored profile. */
@@ -163,6 +172,16 @@ interface UserProfileRepository {
       profile: UserProfile,
       original: UserProfile?,
   ): UpdateProfileResult
+
+  /** Last details save for [uid] in this process, including saves started by a previous editor. */
+  fun observeDetailsSync(uid: String): Flow<ProfileDetailsSync>
+
+  /**
+   * Queues only changed section, year, interests and bio fields in the private and public copies.
+   * While the backend has not acknowledged the batch, [observeDetailsSync] reports pending.
+   * Cancelling the caller's wait does not cancel the submitted Firestore write.
+   */
+  suspend fun saveDetails(profile: UserProfile, original: UserProfile): UpdateProfileResult
 
   /**
    * Gives a student whose profile was saved before #229 their public profile (#291): if
