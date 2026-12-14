@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (offline profile save and sync fake, #644).
 // Contributors: OpenAI Codex (preserve concurrent profile edits, #449).
 // Contributors: Claude Opus 5.5 (test fake for app-start routing, #32; create and update, and a
 // create gate for the profile step, #34); Claude (the public profile repair, #291).
@@ -5,6 +6,7 @@ package com.polysocial.model.user
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * In-memory [UserProfileRepository] for tests. Set the next result of each operation, and check how
@@ -22,6 +24,8 @@ class FakeUserProfileRepository(
 
   var gate: CompletableDeferred<Unit>? = null
   var createGate: CompletableDeferred<Unit>? = null
+  val detailsSync = MutableStateFlow(ProfileDetailsSync.Idle)
+  var detailsGate: CompletableDeferred<Unit>? = null
   var ensureGate: CompletableDeferred<Unit>? = null
 
   var getProfileCalls = 0
@@ -66,6 +70,23 @@ class FakeUserProfileRepository(
     updatedProfiles += profile
     updateOriginals += original
     return updateProfileResult
+  }
+
+  override fun observeDetailsSync(uid: String) = detailsSync
+
+  override suspend fun saveDetails(
+      profile: UserProfile,
+      original: UserProfile,
+  ): UpdateProfileResult {
+    detailsGate?.let {
+      detailsSync.value = ProfileDetailsSync.Pending
+      it.await()
+    }
+    val result = updateProfile(profile, original)
+    detailsSync.value =
+        if (result == UpdateProfileResult.Updated || detailsGate == null) ProfileDetailsSync.Idle
+        else ProfileDetailsSync.Failed
+    return result
   }
 
   override suspend fun ensurePublicProfile(uid: String): EnsurePublicProfileResult {

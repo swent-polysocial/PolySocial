@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (profile save sync notices, #644).
 // Contributors: OpenAI Codex (bio UI and retry coverage, #449).
 // Contributors: OpenAI Codex (UI tests for editing section, year and interests, including the
 // route's offline retry and confirmed save, #235).
@@ -35,6 +36,7 @@ import com.polysocial.model.user.FakeProfilePhotoRepository
 import com.polysocial.model.user.FakeUserProfileRepository
 import com.polysocial.model.user.FakeUsernameRepository
 import com.polysocial.model.user.MAX_PROFILE_BIO_LENGTH
+import com.polysocial.model.user.ProfileDetailsSync
 import com.polysocial.model.user.ProfileResult
 import com.polysocial.model.user.SetUsernameResult
 import com.polysocial.model.user.UpdateProfileResult
@@ -120,6 +122,36 @@ class EditProfileScreenTest {
         .performClick()
 
     assertEquals(listOf("save"), calls)
+  }
+
+  @Test
+  fun aPendingSave_showsItsStatusAndAllowsBack() {
+    show(
+        EditProfileState.Editing(
+            profile,
+            year = "BA4",
+            saving = true,
+            detailsSync = ProfileDetailsSync.Pending,
+        )
+    )
+
+    composeTestRule
+        .onNodeWithTag(EditProfileTags.SYNC)
+        .performScrollTo()
+        .assertTextEquals(string(R.string.edit_profile_sync_pending))
+    composeTestRule.onNodeWithTag(EditProfileTags.SAVE).performScrollTo().assertIsNotEnabled()
+    composeTestRule.onNodeWithTag(EditProfileTags.BACK).performClick()
+    assertEquals(listOf("back"), calls)
+  }
+
+  @Test
+  fun aPreviouslyRejectedSave_showsAnErrorWhenTheEditorIsReopened() {
+    show(EditProfileState.Editing(profile, detailsSync = ProfileDetailsSync.Failed))
+
+    composeTestRule
+        .onNodeWithText(string(R.string.edit_profile_sync_failed_body))
+        .performScrollTo()
+        .assertIsDisplayed()
   }
 
   @Test

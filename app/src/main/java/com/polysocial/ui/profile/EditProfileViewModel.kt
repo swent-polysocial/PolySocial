@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (profile edit sync state and retry, #644).
 // Contributors: OpenAI Codex (optional bio and retryable saves, #449).
 // Contributors: OpenAI Codex (student profile editing and retryable saves, #235).
 // Contributors: OpenAI Codex (optional username validation, claims and retry, #451).
@@ -15,6 +16,7 @@ import com.polysocial.model.user.EnsurePublicProfileResult
 import com.polysocial.model.user.INTERESTS
 import com.polysocial.model.user.MAX_PROFILE_BIO_LENGTH
 import com.polysocial.model.user.PrepareProfilePhotoResult
+import com.polysocial.model.user.ProfileDetailsSync
 import com.polysocial.model.user.ProfilePhotoPreparer
 import com.polysocial.model.user.ProfilePhotoRepository
 import com.polysocial.model.user.ProfileResult
@@ -60,13 +62,18 @@ sealed interface EditProfileState {
       val username: String = original.username.orEmpty(),
       val usernameProblem: UsernameProblem? = null,
       val saving: Boolean = false,
+      val detailsSync: ProfileDetailsSync = ProfileDetailsSync.Idle,
       val failure: Failure? = null,
       val saved: Boolean = false,
       val photo: EditPhotoState = EditPhotoState(hasPhoto = original.photoUpdatedAt != null),
   ) : EditProfileState {
     /** While the form or the photo (#453) saves, nothing else can change, and Back waits. */
     val locked
-      get() = saving || saved || photo.busy != null
+      get() = saving || saved || photo.busy != null || detailsSync == ProfileDetailsSync.Pending
+
+    /** A submitted write can finish while the student is back on Profile. */
+    val backLocked
+      get() = saved || photo.busy != null || (saving && detailsSync != ProfileDetailsSync.Pending)
 
     val valid
       get() = section in SECTIONS && year in YEARS && usernameProblem == null
@@ -82,9 +89,9 @@ sealed interface EditProfileState {
       get() = usernameChanged || detailsChanged
 
     /**
-     * Every edited field except the username, all saved by `updateProfile` after the claim. A new
-     * profile field belongs here, not only in [changed]: otherwise a save that also renames would
-     * claim the name and skip writing that field.
+     * Every edited field except the username, saved together after the claim. A new profile field
+     * belongs here, not only in [changed]: otherwise a save that also renames would claim the name
+     * and skip writing that field.
      */
     val detailsChanged
       get() =
@@ -150,7 +157,25 @@ constructor(
 
   private var pending: PendingPhoto? = null
 
+  private var detailsSync = ProfileDetailsSync.Idle
+
   init {
+    if (uid != null) {
+      viewModelScope.launch {
+        profiles.observeDetailsSync(uid).collect { sync ->
+          val wasPending = detailsSync == ProfileDetailsSync.Pending
+          detailsSync = sync
+          val form = state.value as? EditProfileState.Editing ?: return@collect
+          if (wasPending && !form.saving && !form.saved && form.failure == null) {
+            // Another visit started this write. Refresh the baseline after confirmation or
+            // rollback.
+            load()
+          } else {
+            state.value = form.copy(detailsSync = sync)
+          }
+        }
+      }
+    }
     load()
   }
 
@@ -215,7 +240,7 @@ constructor(
         state.value =
             if (pending.detailsChanged) saveDetails(pending) else pending.copy(saved = true)
       } catch (cancelled: CancellationException) {
-        state.value = pending
+        state.value = pending.copy(detailsSync = detailsSync)
         throw cancelled
       } catch (_: Exception) {
         state.value = pending.copy(failure = EditProfileState.Failure.UNEXPECTED)
@@ -256,10 +281,12 @@ constructor(
             interests = form.interests,
             bio = form.editedBio,
         )
-    return when (profiles.updateProfile(updated, form.original)) {
-      UpdateProfileResult.Updated -> form.copy(saved = true)
-      UpdateProfileResult.NetworkError -> form.copy(failure = EditProfileState.Failure.OFFLINE)
-      else -> form.copy(failure = EditProfileState.Failure.UNEXPECTED)
+    val result = profiles.saveDetails(updated, form.original)
+    val settled = form.copy(detailsSync = detailsSync)
+    return when (result) {
+      UpdateProfileResult.Updated -> settled.copy(saved = true)
+      UpdateProfileResult.NetworkError -> settled.copy(failure = EditProfileState.Failure.OFFLINE)
+      else -> settled.copy(failure = EditProfileState.Failure.UNEXPECTED)
     }
   }
 
@@ -288,7 +315,7 @@ constructor(
                   sameAccount() &&
                   profile.accountType == AccountType.STUDENT
           )
-              EditProfileState.Editing(profile)
+              EditProfileState.Editing(profile, detailsSync = detailsSync)
           else EditProfileState.CouldNotLoad
       if (state.value !is EditProfileState.Editing) return@launch
       profile?.let(::readPhoto)

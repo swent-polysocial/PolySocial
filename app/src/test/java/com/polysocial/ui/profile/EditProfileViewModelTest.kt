@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (pending, rejected and reopened profile saves, #644).
 // Contributors: OpenAI Codex (preserve concurrent profile edits, #449).
 // Contributors: OpenAI Codex (tests for editing section, year and interests and recovering from
 // repository failures, #235).
@@ -18,6 +19,7 @@ import com.polysocial.model.user.FakeUserProfileRepository
 import com.polysocial.model.user.FakeUsernameRepository
 import com.polysocial.model.user.MAX_PROFILE_BIO_LENGTH
 import com.polysocial.model.user.PrepareProfilePhotoResult
+import com.polysocial.model.user.ProfileDetailsSync
 import com.polysocial.model.user.ProfileResult
 import com.polysocial.model.user.SetUsernameResult
 import com.polysocial.model.user.UpdateProfileResult
@@ -381,16 +383,59 @@ class EditProfileViewModelTest {
   }
 
   @Test
+  fun aQueuedSave_allowsBackAndRetainsRejectedEditsForRetry() {
+    val gate = CompletableDeferred<Unit>()
+    profiles.detailsGate = gate
+    profiles.updateProfileResult = UpdateProfileResult.UnexpectedError
+    val vm = viewModel()
+    vm.year("BA4")
+    vm.save()
+    settle()
+
+    assertEquals(ProfileDetailsSync.Pending, vm.form().detailsSync)
+    assertTrue(vm.form().locked)
+    assertFalse(vm.form().backLocked)
+    assertFalse(vm.form().saved)
+
+    gate.complete(Unit)
+    settle()
+    assertEquals(EditProfileState.Failure.UNEXPECTED, vm.form().failure)
+    assertEquals("BA4", vm.form().year)
+    assertFalse(vm.form().locked)
+
+    profiles.updateProfileResult = UpdateProfileResult.Updated
+    vm.save()
+    settle()
+    assertTrue(vm.form().saved)
+  }
+
+  @Test
+  fun aReopenedEditor_refreshesTheProfileWhenAPreviousSaveRollsBack() {
+    profiles.detailsSync.value = ProfileDetailsSync.Pending
+    val vm = viewModel()
+    assertEquals(ProfileDetailsSync.Pending, vm.form().detailsSync)
+    assertTrue(vm.form().locked)
+
+    profiles.getProfileResult = ProfileResult.Found(profile.copy(bio = "Restored bio"))
+    profiles.detailsSync.value = ProfileDetailsSync.Failed
+    settle()
+
+    assertEquals(ProfileDetailsSync.Failed, vm.form().detailsSync)
+    assertEquals("Restored bio", vm.form().bio)
+    assertFalse(vm.form().locked)
+  }
+
+  @Test
   fun aThrownWriteFailure_offersRetryWithTheSameEdits() {
     var writeFails = true
     val repository =
         object : UserProfileRepository by profiles {
-          override suspend fun updateProfile(
+          override suspend fun saveDetails(
               profile: UserProfile,
-              original: UserProfile?,
+              original: UserProfile,
           ): UpdateProfileResult {
             if (writeFails) error("Simulated repository failure")
-            return profiles.updateProfile(profile, original)
+            return profiles.saveDetails(profile, original)
           }
         }
     val vm = viewModel(repository)
@@ -414,9 +459,9 @@ class EditProfileViewModelTest {
   fun aCancelledWrite_unlocksTheFormAndKeepsTheEdits() {
     val repository =
         object : UserProfileRepository by profiles {
-          override suspend fun updateProfile(
+          override suspend fun saveDetails(
               profile: UserProfile,
-              original: UserProfile?,
+              original: UserProfile,
           ): UpdateProfileResult = throw CancellationException("Simulated cancelled write")
         }
     val vm = viewModel(repository)

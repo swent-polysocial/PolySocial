@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (field-level offline saves and sync results, #644).
 // Contributors: OpenAI Codex (preserve concurrent profile edits, #449).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; profile visibility and bio for #446 under
 // Lucas Pinto Ricardo’s supervision and approval).
@@ -10,10 +11,17 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the username read and kept in the public copy, #448).
 package com.polysocial.model.user
 
+import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Source
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
 /** Firestore collection holding the private profiles, one document per Firebase Auth UID. */
@@ -32,11 +40,20 @@ internal const val USERNAME_FIELD = "username"
  * written in the same transaction, so the app always saves the two together, and the Security Rules
  * accept the public one only as a copy of `users/{uid}` as it is after that write, so it never
  * holds anything but its owner's own values. An association gets none; the stored account type
- * decides on an update.
+ * decides on an update. Edit Profile details use a field-level batch with the same guarantees for
+ * both profile copies, and can wait for the server after being submitted offline.
  */
 class FirestoreUserProfileRepository(private val database: () -> FirebaseFirestore) :
     UserProfileRepository {
   constructor(db: FirebaseFirestore) : this({ db })
+
+  private class DetailsSave(
+      val uid: String,
+      val client: FirebaseFirestore,
+      val status: ProfileDetailsSync,
+  )
+
+  private val detailsSave = MutableStateFlow<DetailsSave?>(null)
 
   private val db: FirebaseFirestore
     get() = database()
@@ -84,42 +101,145 @@ class FirestoreUserProfileRepository(private val database: () -> FirebaseFiresto
   ): UpdateProfileResult =
       reportFailures(UpdateProfileResult.NetworkError, UpdateProfileResult.UnexpectedError) {
         profile.requireValidBio()
-        val ref = document(profile.uid)
-        val updated =
-            db.runTransaction { transaction ->
-                  val stored = transaction.get(ref)
-                  if (!stored.exists()) false
-                  else {
-                    val edited =
-                        if (original == null) profile
-                        else {
-                          require(original.uid == profile.uid)
-                          val latest = requireNotNull(stored.toUserProfile())
-                          require(
-                              latest.accountType == AccountType.STUDENT && latest.uid == profile.uid
-                          )
-                          latest.applyEdits(original, profile)
-                        }
-                    transaction.update(
-                        ref,
-                        edited.toEditableFields() + edited.detailsUpdate(stored),
-                    )
-                    // Also writes one a student saved before #229 lacks. The stored username and
-                    // photo time are kept: they aren't editable fields.
-                    if (stored.getString("accountType") != AccountType.ASSOCIATION.value)
-                        transaction.set(
-                            publicDocument(profile.uid),
-                            edited.toPublicProfileDocument(
-                                stored.get(USERNAME_FIELD) as? String,
-                                stored.readPhotoUpdatedAt(),
-                            ),
-                        )
-                    true
-                  }
-                }
-                .await()
-        if (updated) UpdateProfileResult.Updated else UpdateProfileResult.NotFound
+        if (updateProfileTransaction(db, profile, original).await()) UpdateProfileResult.Updated
+        else UpdateProfileResult.NotFound
       }
+
+  override fun observeDetailsSync(uid: String) =
+      detailsSave
+          .map { save ->
+            if (save?.uid == uid && isCurrentClient(save.client)) save.status
+            else ProfileDetailsSync.Idle
+          }
+          .distinctUntilChanged()
+
+  private fun isCurrentClient(client: FirebaseFirestore): Boolean =
+      try {
+        db === client
+      } catch (_: Exception) {
+        // The session can be blocked while the previous account's cache is being cleared.
+        false
+      }
+
+  override suspend fun saveDetails(
+      profile: UserProfile,
+      original: UserProfile,
+  ): UpdateProfileResult =
+      reportFailures(UpdateProfileResult.NetworkError, UpdateProfileResult.UnexpectedError) {
+        require(profile.uid == original.uid && original.accountType == AccountType.STUDENT)
+        profile.requireValidBio()
+        val changes = profile.changedDetails(original)
+        if (changes.isEmpty()) return@reportFailures UpdateProfileResult.Updated
+        val client = db
+        val privateRef = client.collection(USERS_COLLECTION).document(profile.uid)
+        val publicRef = client.collection(PUBLIC_PROFILES_COLLECTION).document(profile.uid)
+        val previous = detailsSave.value
+        val pending = DetailsSave(profile.uid, client, ProfileDetailsSync.Pending)
+        if (
+            (previous?.uid == profile.uid &&
+                previous.client === client &&
+                previous.status == ProfileDetailsSync.Pending) ||
+                !detailsSave.compareAndSet(previous, pending)
+        ) {
+          return@reportFailures UpdateProfileResult.UnexpectedError
+        }
+        val task =
+            try {
+              client
+                  .batch()
+                  .update(privateRef, changes)
+                  .update(publicRef, changes)
+                  .commit()
+                  .continueWithTask { batch ->
+                    if (batch.isSuccessful) Tasks.forResult(true)
+                    else repairLegacyProfile(client, publicRef, profile, original, batch.exception)
+                  }
+            } catch (failure: Exception) {
+              detailsSave.compareAndSet(
+                  pending,
+                  DetailsSave(profile.uid, client, ProfileDetailsSync.Failed),
+              )
+              throw failure
+            }
+        task.addOnCompleteListener { completed ->
+          val next =
+              if (completed.isSuccessful && completed.result) null
+              else DetailsSave(profile.uid, client, ProfileDetailsSync.Failed)
+          detailsSave.compareAndSet(pending, next)
+        }
+        if (task.await()) UpdateProfileResult.Updated else UpdateProfileResult.NotFound
+      }
+
+  /**
+   * An update of a missing public document can be denied by rules before its precondition fails.
+   */
+  private fun repairLegacyProfile(
+      client: FirebaseFirestore,
+      publicRef: DocumentReference,
+      profile: UserProfile,
+      original: UserProfile,
+      exception: Exception?,
+  ): Task<Boolean> {
+    val failure = exception ?: IllegalStateException("Profile save cancelled")
+    val code = (failure as? FirebaseFirestoreException)?.code
+    if (
+        code != FirebaseFirestoreException.Code.NOT_FOUND &&
+            code != FirebaseFirestoreException.Code.PERMISSION_DENIED
+    ) {
+      return Tasks.forException(failure)
+    }
+
+    return publicRef.get(Source.SERVER).continueWithTask { read ->
+      if (!read.isSuccessful || read.result.exists()) Tasks.forException(failure)
+      else {
+        val editedDetails =
+            original.copy(
+                section = profile.section,
+                year = profile.year,
+                interests = profile.interests,
+                bio = profile.bio,
+            )
+        updateProfileTransaction(client, editedDetails, original)
+      }
+    }
+  }
+
+  private fun updateProfileTransaction(
+      client: FirebaseFirestore,
+      profile: UserProfile,
+      original: UserProfile?,
+  ): Task<Boolean> {
+    val ref = client.collection(USERS_COLLECTION).document(profile.uid)
+    return client.runTransaction { transaction ->
+      val stored = transaction.get(ref)
+      if (!stored.exists()) false
+      else {
+        val edited =
+            if (original == null) profile
+            else {
+              require(original.uid == profile.uid)
+              val latest = requireNotNull(stored.toUserProfile())
+              require(latest.accountType == AccountType.STUDENT && latest.uid == profile.uid)
+              latest.applyEdits(original, profile)
+            }
+        transaction.update(
+            ref,
+            edited.toEditableFields() + edited.detailsUpdate(stored),
+        )
+        // Also writes one a student saved before #229 lacks. The stored username and
+        // photo time are kept: they aren't editable fields.
+        if (stored.getString("accountType") != AccountType.ASSOCIATION.value)
+            transaction.set(
+                client.collection(PUBLIC_PROFILES_COLLECTION).document(profile.uid),
+                edited.toPublicProfileDocument(
+                    stored.get(USERNAME_FIELD) as? String,
+                    stored.readPhotoUpdatedAt(),
+                ),
+            )
+        true
+      }
+    }
+  }
 
   override suspend fun ensurePublicProfile(uid: String): EnsurePublicProfileResult =
       reportFailures(
@@ -148,6 +268,14 @@ class FirestoreUserProfileRepository(private val database: () -> FirebaseFiresto
             }
             .await()
       }
+}
+
+/** Keep the write mask to the fields edited in this form, including an explicit bio removal. */
+private fun UserProfile.changedDetails(original: UserProfile): Map<String, Any> = buildMap {
+  if (section != original.section) put("section", section)
+  if (year != original.year) put("year", year)
+  if (interests != original.interests) put("interests", orderedInterests(interests))
+  if (bio != original.bio) put(BIO_FIELD, bio ?: FieldValue.delete())
 }
 
 /** Apply only changes made in this form to the latest transaction snapshot. */

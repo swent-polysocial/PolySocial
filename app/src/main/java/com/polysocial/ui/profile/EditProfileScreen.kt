@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (profile edit pending and failed sync notices, #644).
 // Contributors: OpenAI Codex (bio field, counter and visibility hint, #449).
 // Contributors: OpenAI Codex (profile editor reusing setup fields and chips, #235).
 // Contributors: Claude (Sonnet 5.5, Anthropic) (its own screen tag now the pencil is gone, #495).
@@ -29,7 +30,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -38,6 +41,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.polysocial.R
 import com.polysocial.model.user.INTERESTS
 import com.polysocial.model.user.MAX_PROFILE_BIO_LENGTH
+import com.polysocial.model.user.ProfileDetailsSync
 import com.polysocial.model.user.SECTIONS
 import com.polysocial.model.user.YEARS
 import com.polysocial.ui.common.ErrorBanner
@@ -66,6 +70,7 @@ object EditProfileTags {
   const val USERNAME = "edit_profile_username"
   const val USERNAME_ERROR = "edit_profile_username_error"
   const val ERROR = "edit_profile_error"
+  const val SYNC = "edit_profile_sync"
 
   fun section(value: String) = "edit_profile_section_$value"
 
@@ -182,7 +187,8 @@ fun EditProfileScreen(
 ) {
   val form = state as? EditProfileState.Editing
   val locked = form?.locked == true
-  BackHandler(locked) {}
+  val backLocked = form?.backLocked == true
+  BackHandler(backLocked) {}
   Column(
       Modifier.fillMaxSize()
           .background(Bg)
@@ -190,7 +196,7 @@ fun EditProfileScreen(
           .testTag(EditProfileTags.SCREEN)
   ) {
     Column(Modifier.padding(horizontal = 20.dp)) {
-      ProfileTopBar(onBack, !locked, step = null, backTag = EditProfileTags.BACK)
+      ProfileTopBar(onBack, !backLocked, step = null, backTag = EditProfileTags.BACK)
       Spacer(Modifier.height(11.5.dp))
       StepHeading(R.string.action_edit_profile, R.string.edit_profile_subtitle)
     }
@@ -261,6 +267,28 @@ fun EditProfileScreen(
               }
             }
             Spacer(Modifier.height(24.dp))
+            when (state.detailsSync) {
+              ProfileDetailsSync.Pending ->
+                  Text(
+                      stringResource(R.string.edit_profile_sync_pending),
+                      Modifier.testTag(EditProfileTags.SYNC).semantics {
+                        liveRegion = LiveRegionMode.Polite
+                      },
+                      color = Ink2,
+                      style = MaterialTheme.typography.bodyMedium,
+                  )
+              ProfileDetailsSync.Failed ->
+                  if (state.failure == null) {
+                    ErrorBanner(
+                        stringResource(R.string.edit_profile_save_failed),
+                        stringResource(R.string.edit_profile_sync_failed_body),
+                        false,
+                        EditProfileTags.SYNC,
+                    )
+                  }
+              ProfileDetailsSync.Idle -> Unit
+            }
+            if (state.detailsSync != ProfileDetailsSync.Idle) Spacer(Modifier.height(16.dp))
             state.failure?.let {
               ErrorBanner(
                   stringResource(R.string.edit_profile_save_failed),
@@ -279,7 +307,7 @@ fun EditProfileScreen(
                 ),
                 enabled = !locked && state.valid && state.changed,
                 tag = EditProfileTags.SAVE,
-                loading = state.saving,
+                loading = state.saving && state.detailsSync != ProfileDetailsSync.Pending,
                 onClick = onSave,
             )
             Spacer(Modifier.height(28.dp))

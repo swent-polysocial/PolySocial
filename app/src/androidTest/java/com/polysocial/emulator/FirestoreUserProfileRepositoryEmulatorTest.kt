@@ -1,3 +1,4 @@
+// Contributors: OpenAI Codex (offline mirrored profile saves on two clients, #644).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared emulator fixtures and seeding, #502).
 // Contributors: OpenAI Codex (explicit original profile in edit tests, #449).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; #446 emulator regression under
@@ -12,12 +13,14 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Source
 import com.polysocial.model.user.AccountType
 import com.polysocial.model.user.CreateProfileResult
 import com.polysocial.model.user.EnsurePublicProfileResult
 import com.polysocial.model.user.FirestorePublicProfileRepository
 import com.polysocial.model.user.FirestoreUserProfileRepository
 import com.polysocial.model.user.PUBLIC_PROFILES_COLLECTION
+import com.polysocial.model.user.ProfileDetailsSync
 import com.polysocial.model.user.ProfileResult
 import com.polysocial.model.user.ProfileVisibility
 import com.polysocial.model.user.PublicProfile
@@ -26,8 +29,11 @@ import com.polysocial.model.user.USERS_COLLECTION
 import com.polysocial.model.user.UpdateProfileResult
 import com.polysocial.model.user.UserProfile
 import java.time.Instant
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -211,6 +217,111 @@ class FirestoreUserProfileRepositoryEmulatorTest {
 
     assertEquals(UpdateProfileResult.NetworkError, result)
     assertEquals("BA3", storedProfile(profile.uid).year)
+  }
+
+  @Test
+  fun queuedDetails_mergeWithAnotherDevicesEditAndRemoveBioFromBothCopies() = runBlocking {
+    val original = signInStudent().copy(bio = "Old bio")
+    assertEquals(CreateProfileResult.Created, repository.createProfile(original))
+    val second = StudentApps.all.first()
+    var activeClient = emulator.firestore
+    val queueingRepository = FirestoreUserProfileRepository { activeClient }
+    val privateDoc = second.firestore.collection(USERS_COLLECTION).document(original.uid)
+    val publicDoc = second.firestore.collection(PUBLIC_PROFILES_COLLECTION).document(original.uid)
+    try {
+      withTimeout(30_000) {
+        second.auth
+            .signInWithEmailAndPassword(STUDENT_EMAIL, FirebaseEmulator.TEST_PASSWORD)
+            .await()
+        emulator.firestore.disableNetwork().await()
+        val queued = async {
+          queueingRepository.saveDetails(
+              original.copy(year = "MA1", interests = setOf("music"), bio = null),
+              original,
+          )
+        }
+        queueingRepository.observeDetailsSync(original.uid).first {
+          it == ProfileDetailsSync.Pending
+        }
+        assertFalse(queued.isCompleted)
+        assertEquals("BA3", privateDoc.get(Source.SERVER).await().getString("year"))
+
+        // The same student can open a new Firestore session even if an earlier one is pending.
+        activeClient = second.firestore
+        assertEquals(
+            ProfileDetailsSync.Idle,
+            queueingRepository.observeDetailsSync(original.uid).first(),
+        )
+        assertEquals(
+            UpdateProfileResult.Updated,
+            queueingRepository.saveDetails(original.copy(section = "EL"), original),
+        )
+        activeClient = emulator.firestore
+        emulator.firestore.enableNetwork().await()
+        assertEquals(UpdateProfileResult.Updated, queued.await())
+        queueingRepository.observeDetailsSync(original.uid).first { it == ProfileDetailsSync.Idle }
+        for (ref in listOf(privateDoc, publicDoc)) {
+          val saved = ref.get(Source.SERVER).await()
+          assertEquals("EL", saved.getString("section"))
+          assertEquals("MA1", saved.getString("year"))
+          assertEquals(listOf("music"), saved.get("interests"))
+          assertFalse(saved.contains("bio"))
+        }
+      }
+    } finally {
+      emulator.firestore.enableNetwork().await()
+      second.auth.signOut()
+    }
+  }
+
+  @Test
+  fun rejectedQueuedDetails_reportFailureAndKeepTheTwoServerCopies() = runBlocking {
+    val original = signInStudent()
+    assertEquals(CreateProfileResult.Created, repository.createProfile(original))
+    try {
+      withTimeout(30_000) {
+        emulator.firestore.disableNetwork().await()
+        val queued = async { repository.saveDetails(original.copy(year = "MA1"), original) }
+        repository.observeDetailsSync(original.uid).first { it == ProfileDetailsSync.Pending }
+        emulator.createAsAdmin("deletedAccounts", original.uid, emptyMap())
+        emulator.firestore.enableNetwork().await()
+        assertEquals(UpdateProfileResult.UnexpectedError, queued.await())
+        repository.observeDetailsSync(original.uid).first { it == ProfileDetailsSync.Failed }
+
+        // The rejected batch leaves the original private and public values on the server.
+        emulator.deleteAsAdmin("deletedAccounts", original.uid)
+        val publicDoc =
+            emulator.firestore.collection(PUBLIC_PROFILES_COLLECTION).document(original.uid)
+        for (ref in listOf(document(original.uid), publicDoc)) {
+          assertEquals("BA3", ref.get(Source.SERVER).await().getString("year"))
+        }
+      }
+    } finally {
+      emulator.firestore.enableNetwork().await()
+    }
+  }
+
+  @Test
+  fun savingDetails_repairsALegacyMissingPublicCopy() = runBlocking {
+    val original = signInStudent()
+    assertEquals(CreateProfileResult.Created, repository.createProfile(original))
+    emulator.deleteAsAdmin(PUBLIC_PROFILES_COLLECTION, original.uid)
+    // The fallback reads the current private document, including another edit made since loading.
+    emulator.updateFieldAsAdmin(USERS_COLLECTION, original.uid, "section", "EL")
+
+    withTimeout(30_000) {
+      assertEquals(
+          UpdateProfileResult.Updated,
+          repository.saveDetails(original.copy(year = "MA1"), original),
+      )
+      val publicDoc =
+          emulator.firestore.collection(PUBLIC_PROFILES_COLLECTION).document(original.uid)
+      for (ref in listOf(document(original.uid), publicDoc)) {
+        val saved = ref.get(Source.SERVER).await()
+        assertEquals("EL", saved.getString("section"))
+        assertEquals("MA1", saved.getString("year"))
+      }
+    }
   }
 
   @Test
