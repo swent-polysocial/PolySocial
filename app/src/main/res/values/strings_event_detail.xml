@@ -15,6 +15,8 @@
 <!-- Contributors: Claude (Sonnet 5.5, Anthropic) (Directions strings, #391). -->
 <!-- Contributors: OpenAI Codex (updated the Figma reference after review, #391). -->
 <!-- Contributors: Gemini 4 Neon (high; reworded NetworkError messages to "Couldn't connect", #659, under Lucas Pinto Ricardo's supervision and approval). -->
+<!-- Contributors: Claude (Opus 5.5, Anthropic) (the "Cancel your registration?" sheet outside a
+     group, from the Figma section 30 frames, #390); Ayoub Fechtane (directed, reviewed and owns it). -->
 <resources>
     <string name="event_detail_navigate_back">Back</string>
     <string name="event_detail_loading">Loading event…</string>
@@ -43,7 +45,7 @@
     <string name="event_detail_find_group">Find a group</string>
     <string name="event_detail_im_going">I\'m going</string>
     <string name="event_detail_going">✓ Going</string>
-    <string name="event_detail_youre_going">You\'re going.</string>
+    <!-- The sheet's red button, and what TalkBack says tapping "✓ Going" does (#390). -->
     <string name="event_detail_cancel_registration">Cancel registration</string>
     <!-- Figma "Event detail · full" (558:60): the action bar's disabled button, and the note above it. -->
     <string name="event_detail_event_full">Event full</string>
@@ -76,6 +78,13 @@
     <string name="cancel_registration_offline">You\'re offline, so you\'re still in your group and registered. Try again once you\'re back online.</string>
     <string name="cancel_registration_network_error">Couldn\'t connect, so you\'re still in your group and registered. Try again.</string>
     <string name="cancel_registration_unexpected">Something went wrong, so you\'re still in your group and registered. Try again.</string>
+    <!-- Outside a group (Figma section 30, "Event detail · cancel registration" and "· couldn't
+         cancel (offline)", #390). %1$s is the event's title. -->
+    <string name="cancel_registration_body_not_in_group">You\'ll no longer be going to \"%1$s\", and its reminder is turned off. You can say you\'re going again while places are left.</string>
+    <string name="cancel_registration_cancelling">Cancelling registration…</string>
+    <string name="cancel_registration_offline_not_in_group">You\'re offline, so you\'re still registered. Try again once you\'re back online.</string>
+    <string name="cancel_registration_network_error_not_in_group">Couldn\'t connect, so you\'re still registered. Try again.</string>
+    <string name="cancel_registration_unexpected_not_in_group">Something went wrong, so you\'re still registered. Try again.</string>
     <string name="cancel_event_title">Cancel this event?</string>
     <!-- %1$s is the event's title. -->
     <string name="cancel_event_body">\"%1$s\" is deleted for everyone and disappears from the map and the Events list. This can\'t be undone.</string>

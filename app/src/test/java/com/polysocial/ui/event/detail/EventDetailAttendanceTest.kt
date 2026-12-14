@@ -4,6 +4,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (a full event's refusal, #373).
 // Contributors: Claude (Opus 5.5, Anthropic) (moved the full event's refusal to its own tests,
 // #407).
+// Contributors: Claude (Opus 5.5, Anthropic) (cancelling goes through the "✓ Going" sheet, #390);
+// Ayoub Fechtane (directed, reviewed and owns it).
 package com.polysocial.ui.event.detail
 
 import androidx.lifecycle.SavedStateHandle
@@ -151,7 +153,7 @@ class EventDetailAttendanceTest {
     registrations.seedRegistration(EVENT_ID, STUDENT)
     val vm = open()
 
-    vm.onCancelRegistration()
+    vm.cancelThroughTheSheet()
     runCurrent()
 
     assertTrue(registrations.attendeesOf(EVENT_ID).isEmpty())
@@ -255,10 +257,15 @@ class EventDetailAttendanceTest {
     registrations.cancelFailure = CancelRegistrationResult.NetworkError
     val vm = open()
 
-    vm.onCancelRegistration()
+    vm.cancelThroughTheSheet()
     runCurrent()
 
-    assertEquals(AttendanceMessage.CANCEL_OFFLINE, vm.attendanceFeedback.value?.message)
+    // Outside a group, the sheet says it (#390), so no Snackbar repeats it.
+    assertEquals(
+        CancelRegistrationState.Failed(CancelRegistrationState.Failed.Reason.NETWORK_ERROR, false),
+        vm.registrationSheet.value,
+    )
+    assertNull(vm.attendanceFeedback.value)
     assertEquals(Attendance.GOING, vm.loaded.attendance)
     assertEquals(setOf(STUDENT), registrations.attendeesOf(EVENT_ID))
   }
@@ -269,10 +276,14 @@ class EventDetailAttendanceTest {
     registrations.cancelFailure = CancelRegistrationResult.UnexpectedError
     val vm = open()
 
-    vm.onCancelRegistration()
+    vm.cancelThroughTheSheet()
     runCurrent()
 
-    assertEquals(AttendanceMessage.CANCEL_FAILED, vm.attendanceFeedback.value?.message)
+    assertEquals(
+        CancelRegistrationState.Failed(CancelRegistrationState.Failed.Reason.UNEXPECTED, false),
+        vm.registrationSheet.value,
+    )
+    assertNull(vm.attendanceFeedback.value)
     assertEquals(Attendance.GOING, vm.loaded.attendance)
   }
 

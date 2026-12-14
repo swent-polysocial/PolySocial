@@ -7,6 +7,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the row's place held while the name is read, also at
 // the largest font size, #281's review).
 // Contributors: Claude (Opus 5.5, Anthropic) (the state's names as a list, #371).
+// Contributors: Claude (Opus 5.5, Anthropic) ("✓ Going" opens the cancel sheet, #390); Ayoub
+// Fechtane (directed, reviewed and owns it).
 package com.polysocial.ui.event.detail
 
 import androidx.compose.runtime.getValue
@@ -305,7 +307,9 @@ class EventDetailOrganizerNameScreenTest {
     node(EventDetailTags.GOING).assertIsDisplayed()
     node(EventDetailTags.ORGANIZER_NAME).assertIsDisplayed().assertTextEquals("by $ORGANIZER_NAME")
 
-    node(EventDetailTags.CANCEL_REGISTRATION).performClick()
+    node(EventDetailTags.GOING).performClick()
+    settle()
+    node(EventDetailTags.CONFIRM_CANCEL_REGISTRATION).performClick()
     settle()
 
     node(EventDetailTags.IM_GOING).assertIsDisplayed()

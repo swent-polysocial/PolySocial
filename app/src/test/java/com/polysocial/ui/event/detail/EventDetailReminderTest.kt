@@ -6,6 +6,8 @@
 // and covered cancelling registration racing the initial read, #123's second PR, Mehdi's review).
 // Contributors: Claude Sonnet 5.5 (tests that a reminder follows its event's time, title and place,
 // #485).
+// Contributors: Claude (Opus 5.5, Anthropic) (cancelling goes through the "✓ Going" sheet, #390);
+// Ayoub Fechtane (directed, reviewed and owns it).
 package com.polysocial.ui.event.detail
 
 import androidx.lifecycle.SavedStateHandle
@@ -297,7 +299,7 @@ class EventDetailReminderTest {
     val vm = open()
     assertTrue(vm.loaded.reminderOn)
 
-    vm.onCancelRegistration()
+    vm.cancelThroughTheSheet()
     runCurrent()
 
     assertFalse(vm.loaded.reminderOn)
@@ -416,7 +418,7 @@ class EventDetailReminderTest {
     runCurrent()
     assertTrue(vm.loaded.reminderOn)
 
-    vm.onCancelRegistration()
+    vm.cancelThroughTheSheet()
     runCurrent()
 
     // The registration is cancelled either way (FakeRegistrationRepository isn't gated by
@@ -427,10 +429,10 @@ class EventDetailReminderTest {
     assertTrue(EVENT_ID in reminders.scheduled)
     assertEquals(AttendanceMessage.REMINDER_CLEANUP_FAILED, vm.attendanceFeedback.value?.message)
 
-    // Retry (re-running onCancelRegistration, idempotent on the registration side) can still fix
-    // it.
+    // The Snackbar's Retry (onRetryCancelRegistration, idempotent on the registration side) can
+    // still fix it.
     reminders.fail = false
-    vm.onCancelRegistration()
+    vm.onRetryCancelRegistration()
     runCurrent()
     assertFalse(vm.loaded.reminderOn)
     assertTrue(EVENT_ID !in reminders.scheduled)
@@ -463,7 +465,7 @@ class EventDetailReminderTest {
     val vm = open(scheduler = gated)
     // initReminderOnce's isScheduled() read already captured "true", but is still gated.
 
-    vm.onCancelRegistration()
+    vm.cancelThroughTheSheet()
     runCurrent()
     assertEquals(Attendance.NOT_GOING, vm.loaded.attendance)
     assertFalse(vm.loaded.reminderOn)

@@ -2,11 +2,14 @@
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests of "Event full" on the event detail
 // screen, #407; while the attendance loads, after review).
+// Contributors: Claude (Opus 5.5, Anthropic) ("✓ Going" opens the cancel sheet, #390); Ayoub
+// Fechtane (directed, reviewed and owns it).
 package com.polysocial.ui.event.detail
 
 import android.content.Context
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -167,11 +170,10 @@ class EventDetailFullScreenTest {
   }
 
   @Test
-  fun aStudentGoing_keepsGoingAndCancel() {
+  fun aStudentGoing_keepsGoing_whichStillCancels() {
     show(full(Attendance.GOING))
 
-    node(EventDetailTags.GOING).assertIsDisplayed()
-    node(EventDetailTags.CANCEL_REGISTRATION).assertIsDisplayed()
+    node(EventDetailTags.GOING).assertIsDisplayed().assertIsEnabled()
     node(EventDetailTags.EVENT_FULL).assertDoesNotExist()
     node(EventDetailTags.FULL_NOTE).assertDoesNotExist()
   }
