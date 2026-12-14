@@ -100,7 +100,7 @@ Who can sign in:
   - On a student's event, add students who are going as co-organizers, and open a public event to every EPFL section or only to some.
   - An association sets up its profile. Once verified, it publishes and manages its own events, marked with a verified badge.
 
-**Not built yet:** reporting and blocking, notifications, association members and roles, data export, and sending messages while offline.
+**Not built yet:** asking to join a private event (only its organizers can open it for now), reporting and blocking, notifications, association members and roles, data export, and sending messages while offline.
 
 ## Offline and privacy
 
