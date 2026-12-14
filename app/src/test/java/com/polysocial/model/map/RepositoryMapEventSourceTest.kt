@@ -165,6 +165,9 @@ class RepositoryMapEventSourceTest {
           override fun getReadablePrivateEvents(): Flow<PrivateEventsResult> =
               error("This test only observes public events")
 
+          override fun getOrganizedPublicEvents(): Flow<OwnEventsResult> =
+              error("This test only observes public events")
+
           override fun getUpcomingPublicEvents(windowDays: Int): Flow<PublicEventsResult> = flow {
             listening = true
             try {

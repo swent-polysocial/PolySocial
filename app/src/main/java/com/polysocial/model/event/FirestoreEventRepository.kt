@@ -12,6 +12,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the student's section followed live, #552).
 // Contributors: Claude (Opus 5.5, Anthropic) (the shared offline check, #527); Konstantinos
 // Perdikeas (directed, reviewed and owns it).
+// Contributors: Gemini 4 Neon (high; added getOrganizedPublicEvents query, #678, under Lucas Pinto
+// Ricardo's supervision and approval).
 package com.polysocial.model.event
 
 import com.google.firebase.FirebaseException
@@ -458,6 +460,32 @@ class FirestoreEventRepository(
             )
           },
           error = PrivateEventsResult.Error,
+      )
+
+  /**
+   * Listens to `isPrivate == false` and `organizerIds` array-contains the signed-in UID (#678):
+   * every public event the signed-in student creates or co-organizes, past, live, or far ahead,
+   * regardless of section restrictions. It has no order, so it needs only the `isPrivate` +
+   * `organizerIds` composite index in `firebase/firestore/firestore.indexes.json`; the events are
+   * sorted here. Nobody signed in is an [OwnEventsResult.Error] without a query. See
+   * [listenToEvents] for how it emits and fails.
+   */
+  override fun getOrganizedPublicEvents(): Flow<OwnEventsResult> =
+      listenToEvents(
+          query = {
+            auth.currentUser()?.let { user ->
+              db.collection(EVENTS_COLLECTION)
+                  .whereEqualTo("isPrivate", false)
+                  .whereArrayContains("organizerIds", user.uid)
+            }
+          },
+          events = { events, fromCache ->
+            OwnEventsResult.Events(
+                events.sortedWith(compareBy({ it.startTime }, { it.id })),
+                fromCache,
+            )
+          },
+          error = OwnEventsResult.Error,
       )
 
   /**

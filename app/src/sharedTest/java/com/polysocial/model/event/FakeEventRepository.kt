@@ -85,6 +85,12 @@ class FakeEventRepository(
   var privateEventsFailure = false
 
   /**
+   * When true, [getOrganizedPublicEvents] emits [OwnEventsResult.Error], like a query the rules
+   * deny (#678).
+   */
+  var organizedPublicEventsFailure = false
+
+  /**
    * The signed-in student's section, which decides the events restricted to sections that
    * [getUpcomingPublicEvents] and [getEvent] show them (#369). Null, the default, is a student
    * whose section can't be read: only the events open to every section. An organizer reads their
@@ -235,6 +241,24 @@ class FakeEventRepository(
       PrivateEventsResult.Events(
           events
               .filter { it.isPrivate && uid in it.allowedUids }
+              .sortedWith(compareBy({ it.startTime }, { it.id })),
+          readFromCache,
+      )
+    }
+  }
+
+  /**
+   * Emits the stored public events whose `organizerIds` list [currentUid], sorted by start time
+   * (then ID), and again on changes (#678). The user is read when collection starts. Nobody signed
+   * in, or [organizedPublicEventsFailure], is [OwnEventsResult.Error], like the real repository.
+   */
+  override fun getOrganizedPublicEvents(): Flow<OwnEventsResult> {
+    val uid = currentUid
+    if (uid == null || organizedPublicEventsFailure) return flowOf(OwnEventsResult.Error)
+    return changes.map {
+      OwnEventsResult.Events(
+          events
+              .filter { !it.isPrivate && uid in it.organizerIds }
               .sortedWith(compareBy({ it.startTime }, { it.id })),
           readFromCache,
       )

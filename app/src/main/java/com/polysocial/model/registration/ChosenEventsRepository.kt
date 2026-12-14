@@ -1,11 +1,14 @@
 // Contributors: Claude Opus 5.5 (medium) (drafted the chosen events, #203).
 // Contributors: Claude (Opus 5.5, Anthropic) combined the readable private events with the chosen
 // events, #320.
+// Contributors: Gemini 4 Neon (high; combined student-organized public events with chosen events,
+// #678, under Lucas Pinto Ricardo's supervision and approval).
 package com.polysocial.model.registration
 
 import com.polysocial.model.event.Event
 import com.polysocial.model.event.EventRepository
 import com.polysocial.model.event.EventResult
+import com.polysocial.model.event.OwnEventsResult
 import com.polysocial.model.event.PrivateEventsResult
 import javax.inject.Inject
 import kotlinx.coroutines.Job
@@ -20,28 +23,30 @@ import kotlinx.coroutines.sync.withLock
 /** What [ChosenEventsRepository.observeChosenEvents] emits. */
 sealed interface ChosenEventsResult {
   /**
-   * The signed-in student's chosen events: every event they registered for ("I'm going") and every
-   * private event they may read (they organize it, are a member or were approved, #320), past and
-   * upcoming, with no time window. Each event is listed once, even a private event they also
-   * registered for. Each registered event ID that isn't one of the readable private events is in
-   * exactly one of [events], [unavailableIds], [notCachedIds] and [pendingIds].
+   * The signed-in student's chosen events: every event they registered for ("I'm going"), every
+   * private event they may read (they organize it, are a member or were approved, #320), and every
+   * public event they organize or co-organize (#678), past, live and upcoming, with no time window.
+   * Each event is listed once, even a private or organized public event they also registered for.
+   * Each registered event ID that isn't one of the readable private or organized public events is
+   * in exactly one of [events], [unavailableIds], [notCachedIds] and [pendingIds].
    *
    * @property events the events the student can read, sorted by start time (then ID, so the order
    *   is stable).
    * @property unavailableIds registered events that can't be shown: deleted, malformed, or no
    *   longer readable (a private event the student was removed from). Only their IDs are known, on
-   *   purpose, like `EventResult.NotFound`, so a private event reveals nothing else. A private
-   *   event listed only because the student may read it is never here: once it is deleted or they
-   *   can no longer read it, it just leaves [events].
+   *   purpose, like `EventResult.NotFound`, so a private event reveals nothing else. An event
+   *   listed only because the student may read or organizes it is never here: once it is deleted or
+   *   they are no longer listed on it, it just leaves [events].
    * @property notCachedIds registered events that aren't in the offline cache while Firestore is
    *   offline (`EventResult.NotCached`). They appear once it is back online.
    * @property pendingIds registered events whose first read hasn't answered yet.
-   * @property fromCache true when the registrations, the private events or any of [events] come
-   *   from Firestore's offline cache. They may then be out of date.
-   * @property waiting true while the registrations or the private events haven't answered yet, so
-   *   their events may still be missing.
-   * @property failed true when the registrations or the private events couldn't be read, so their
-   *   events are missing until a new collection; the other read's events are still listed.
+   * @property fromCache true when the registrations, the private events, the organized public
+   *   events or any of [events] come from Firestore's offline cache. They may then be out of date.
+   * @property waiting true while the registrations, the private events or the organized public
+   *   events haven't answered yet, so their events may still be missing.
+   * @property failed true when the registrations, the private events or the organized public events
+   *   couldn't be read, so their events are missing until a new collection; the other reads' events
+   *   are still listed.
    */
   data class Events(
       val events: List<Event>,
@@ -54,8 +59,8 @@ sealed interface ChosenEventsResult {
   ) : ChosenEventsResult
 
   /**
-   * Neither the registrations nor the private events could be read: nobody is signed in, or both
-   * queries failed.
+   * None of the registrations, the private events, or the organized public events could be read:
+   * nobody is signed in, or all three queries failed.
    */
   data object Error : ChosenEventsResult
 }
@@ -110,6 +115,14 @@ constructor(
         }
       }
     }
+    launch {
+      events.getOrganizedPublicEvents().collect { result ->
+        lock.withLock {
+          state.organizedPublicEvents(result)
+          send(state.result())
+        }
+      }
+    }
     registrations.observeMyRegistrations().collect { result ->
       lock.withLock {
         when (result) {
@@ -156,6 +169,9 @@ private class ChosenEvents {
   /** The last answer of the private events, or null before the first one. */
   private var privateEvents: PrivateEventsResult? = null
 
+  /** The last answer of the organized public events, or null before the first one. */
+  private var organizedPublicEvents: OwnEventsResult? = null
+
   fun registrations(eventIds: Set<String>, fromCache: Boolean) {
     ids = eventIds
     registrationsAnswered = true
@@ -175,6 +191,10 @@ private class ChosenEvents {
     privateEvents = result
   }
 
+  fun organizedPublicEvents(result: OwnEventsResult) {
+    organizedPublicEvents = result
+  }
+
   /**
    * Records [result] for the event [id]. Returns false, recording nothing, once the registrations
    * failed or if [id] is no longer registered (a listener cancelled while it waited for the lock).
@@ -187,29 +207,38 @@ private class ChosenEvents {
 
   fun result(): ChosenEventsResult {
     val private = privateEvents
+    val organized = organizedPublicEvents
     val privateFailed = private == PrivateEventsResult.Error
-    if (registrationsFailed && privateFailed) return ChosenEventsResult.Error
-    val readable = (private as? PrivateEventsResult.Events)?.events.orEmpty()
-    val readableIds = readable.map { it.id }.toSet()
-    // A registered event that is also a readable private event is listed once, from the latter.
-    val registered = answers.filterKeys { it !in readableIds }
+    val organizedFailed = organized == OwnEventsResult.Error
+    if (registrationsFailed && privateFailed && organizedFailed) return ChosenEventsResult.Error
+    val direct =
+        ((private as? PrivateEventsResult.Events)?.events.orEmpty() +
+                (organized as? OwnEventsResult.Events)?.events.orEmpty())
+            .distinctBy { it.id }
+    val directIds = direct.map { it.id }.toSet()
+    // A registered event that is also a readable private or organized public event is listed once.
+    val registered = answers.filterKeys { it !in directIds }
     val found = registered.mapNotNull { (id, result) ->
       (result as? EventResult.Found)?.let { id to it }
     }
     return ChosenEventsResult.Events(
         events =
-            (found.map { (id, result) -> result.event.copy(id = id) } + readable).sortedWith(
+            (found.map { (id, result) -> result.event.copy(id = id) } + direct).sortedWith(
                 compareBy({ it.startTime }, { it.id })
             ),
         unavailableIds = registered.filterValues { it == EventResult.NotFound }.keys.toSet(),
         notCachedIds = registered.filterValues { it == EventResult.NotCached }.keys.toSet(),
-        pendingIds = ids - readableIds - answers.keys,
+        pendingIds = ids - directIds - answers.keys,
         fromCache =
             registrationsFromCache ||
                 (private as? PrivateEventsResult.Events)?.fromCache == true ||
+                (organized as? OwnEventsResult.Events)?.fromCache == true ||
                 found.any { (_, result) -> result.fromCache },
-        waiting = (!registrationsAnswered && !registrationsFailed) || private == null,
-        failed = registrationsFailed || privateFailed,
+        waiting =
+            (!registrationsAnswered && !registrationsFailed) ||
+                private == null ||
+                organized == null,
+        failed = registrationsFailed || privateFailed || organizedFailed,
     )
   }
 }

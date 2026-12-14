@@ -10,6 +10,7 @@ import com.polysocial.model.event.Event
 import com.polysocial.model.event.EventRepository
 import com.polysocial.model.event.EventResult
 import com.polysocial.model.event.FakeEventRepository
+import com.polysocial.model.event.OwnEventsResult
 import com.polysocial.model.event.PrivateEventsResult
 import com.polysocial.model.event.TEST_NOW
 import com.polysocial.model.network.snapshotNetworkMonitor
@@ -55,6 +56,7 @@ class MyEventsViewModelTest {
   private val silentIds = mutableSetOf<String>()
   private val lateEvents = mutableMapOf<String, MutableStateFlow<EventResult?>>()
   private var privateEvents: Flow<PrivateEventsResult>? = null
+  private var organizedPublicEvents: Flow<OwnEventsResult>? = null
   private val events =
       object : EventRepository by fakeEvents {
         override fun getEvent(id: String): Flow<EventResult> =
@@ -63,6 +65,9 @@ class MyEventsViewModelTest {
 
         override fun getReadablePrivateEvents(): Flow<PrivateEventsResult> =
             privateEvents ?: fakeEvents.getReadablePrivateEvents()
+
+        override fun getOrganizedPublicEvents(): Flow<OwnEventsResult> =
+            organizedPublicEvents ?: fakeEvents.getOrganizedPublicEvents()
       }
 
   /** The fake registrations, except that they come from [lateRegistrations] when it is set. */
@@ -79,6 +84,21 @@ class MyEventsViewModelTest {
   private val network = snapshotNetworkMonitor { online }
 
   private fun readable(id: String, startsIn: Duration) = readableChosenEvent(id, startsIn, STUDENT)
+
+  private fun organizedPublic(
+      id: String,
+      startsIn: Duration,
+      endsAfterStart: Duration? = null,
+      organizers: List<String> = listOf(STUDENT),
+  ) =
+      event(id, startsIn)
+          .copy(
+              isPrivate = false,
+              endTime = endsAfterStart?.let { TEST_NOW.plus(startsIn).plus(it) },
+              createdBy = organizers.first(),
+              organizerIds = organizers,
+              allowedUids = organizers,
+          )
 
   private fun choose(vararg chosen: Event) {
     fakeEvents.seed(*chosen)
@@ -543,6 +563,7 @@ class MyEventsViewModelTest {
 
     lateRegistrations = flow { awaitCancellation() }
     privateEvents = flow { awaitCancellation() }
+    organizedPublicEvents = flow { awaitCancellation() }
     viewModel.retry()
     scheduler.advanceTimeBy(MyEventsViewModel.LOAD_TIMEOUT.inWholeMilliseconds + 1)
 
@@ -563,9 +584,10 @@ class MyEventsViewModelTest {
   }
 
   @Test
-  fun bothReadsFailing_isAnError() {
+  fun allReadsFailing_isAnError() {
     registrations.readFailure = true
     fakeEvents.privateEventsFailure = true
+    fakeEvents.organizedPublicEventsFailure = true
 
     assertEquals(MyEventsList.Error, createViewModel().list)
   }
@@ -667,6 +689,66 @@ class MyEventsViewModelTest {
 
     assertEquals(listOf(organized), viewModel.events.upcoming)
     assertEquals(true, viewModel.events.isOffline)
+  }
+
+  @Test
+  fun organizedPublicEvents_splitIntoLiveUpcomingAndPast_andCountOnceWithRegistration() {
+    val past = organizedPublic("past", Duration.ofDays(-3))
+    val live =
+        organizedPublic(
+            "live",
+            Duration.ofMinutes(-30),
+            endsAfterStart = Duration.ofHours(2),
+            organizers = listOf("creator", STUDENT),
+        )
+    val farAhead = organizedPublic("farAhead", Duration.ofDays(40))
+    // Co-organizer is also registered for the live event: must appear and be counted once.
+    choose(live)
+    fakeEvents.seed(past, farAhead)
+
+    val viewModel = createViewModel()
+
+    assertEquals(listOf(live, farAhead), viewModel.events.upcoming)
+    assertEquals(listOf(past), viewModel.events.past)
+    assertEquals(2, viewModel.state.value.upcomingCount)
+    assertEquals(false, viewModel.events.incomplete)
+  }
+
+  @Test
+  fun failedOrganizedPublicEvents_marksIncomplete_omitsCount_andRetryRecovers() {
+    choose(tomorrow)
+    fakeEvents.organizedPublicEventsFailure = true
+    val viewModel = createViewModel()
+
+    assertEquals(listOf(tomorrow), viewModel.events.upcoming)
+    assertEquals(true, viewModel.events.incomplete)
+    assertNull(viewModel.state.value.upcomingCount)
+
+    val organized = organizedPublic("organized", Duration.ofDays(3))
+    fakeEvents.organizedPublicEventsFailure = false
+    fakeEvents.seed(organized)
+    viewModel.retry()
+    runPending()
+
+    assertEquals(listOf(tomorrow, organized), viewModel.events.upcoming)
+    assertEquals(false, viewModel.events.incomplete)
+    assertEquals(2, viewModel.state.value.upcomingCount)
+  }
+
+  @Test
+  fun creatingAndDeletingOrganizedPublicEvent_updatesListWithoutUnavailableRow() {
+    val viewModel = createViewModel()
+    assertEquals(MyEventsList.Empty, viewModel.list)
+
+    val created = organizedPublic("created", Duration.ofDays(5))
+    fakeEvents.seed(created)
+    runPending()
+    assertEquals(listOf(created), viewModel.events.upcoming)
+    assertEquals(1, viewModel.state.value.upcomingCount)
+
+    fakeEvents.remove(created.id)
+    runPending()
+    assertEquals(MyEventsList.Empty, viewModel.list)
   }
 
   /** A view model whose registrations never answer, like a server that stays silent. */

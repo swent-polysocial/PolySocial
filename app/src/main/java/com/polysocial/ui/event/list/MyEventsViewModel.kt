@@ -3,6 +3,8 @@
 // ones, with partial failures, Retry and the omitted count, #320.
 // Contributors: Claude (Opus 5.5, Anthropic) (no count while an event is missing, #378); Ayoub
 // Fechtane (directed and owns it).
+// Contributors: Gemini 4 Neon (high; updated KDoc for organized public events in My events, #678,
+// under Lucas Pinto Ricardo's supervision and approval).
 package com.polysocial.ui.event.list
 
 import androidx.lifecycle.ViewModel
@@ -111,7 +113,8 @@ data class MyEventsUiState(
 
 /**
  * Observes the signed-in student's chosen events ([ChosenEventsRepository]) for My events (#204):
- * the events they registered for and the private events they may read (#320).
+ * the events they registered for, the private events they may read (#320), and the public events
+ * they organize or co-organize (#678).
  *
  * The list updates by itself when the student registers or cancels, when a chosen event is edited
  * or deleted, and when a private event they may read is added or removed. It is split again every

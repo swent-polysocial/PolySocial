@@ -6,6 +6,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) added organizer changes to updateEvent, #370.
 // Contributors: Claude (Sonnet 5.5, Anthropic) (the upcoming events open to the student's section,
 // #369).
+// Contributors: Gemini 4 Neon (high; added getOrganizedPublicEvents for My events, #678, under
+// Lucas Pinto Ricardo's supervision and approval).
 package com.polysocial.model.event
 
 import kotlinx.coroutines.flow.Flow
@@ -99,10 +101,14 @@ sealed interface PublicEventsResult {
   data object Error : PublicEventsResult
 }
 
-/** What [EventRepository.getOwnAssociationEvents] emits. */
+/**
+ * What [EventRepository.getOwnAssociationEvents] and [EventRepository.getOrganizedPublicEvents]
+ * emit.
+ */
 sealed interface OwnEventsResult {
   /**
-   * Every event the signed-in association published, past and upcoming, sorted by start time.
+   * Every event owned or organized by the signed-in account for the query, past and upcoming,
+   * sorted by start time (then ID for [EventRepository.getOrganizedPublicEvents]).
    *
    * @property fromCache true when the list comes from Firestore's offline cache, like
    *   [PublicEventsResult.Events].
@@ -110,8 +116,8 @@ sealed interface OwnEventsResult {
   data class Events(val events: List<Event>, val fromCache: Boolean) : OwnEventsResult
 
   /**
-   * The events couldn't be read: nobody is signed in, or the Security Rules denied the query (only
-   * a verified association may read its own association events).
+   * The events couldn't be read: nobody is signed in, the Security Rules denied the query, or its
+   * index is missing.
    */
   data object Error : OwnEventsResult
 }
@@ -265,6 +271,18 @@ interface EventRepository {
    * first. The student is read when collection starts, so a new account needs a new collection.
    */
   fun getReadablePrivateEvents(): Flow<PrivateEventsResult>
+
+  /**
+   * Observes the public events whose [Event.organizerIds] list the signed-in student (creator and
+   * co-organizers), for My events (#678). Private events are never returned, and there is no time
+   * window, so past, live, and far-ahead events stay reachable for Entrance QR, editing/cancelling,
+   * and the Event album.
+   *
+   * Like [getReadablePrivateEvents], the flow emits on every change, including from the offline
+   * cache, is conflated, and ends after an [OwnEventsResult.Error], which is always delivered
+   * first. The student is read when collection starts, so a new account needs a new collection.
+   */
+  fun getOrganizedPublicEvents(): Flow<OwnEventsResult>
 
   /**
    * Observes the event `events/[id]`, for its detail screen.
