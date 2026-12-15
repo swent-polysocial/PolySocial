@@ -7,6 +7,7 @@ import com.polysocial.model.event.Event
 import com.polysocial.model.event.FakeEventRepository
 import com.polysocial.model.event.validEvent
 import com.polysocial.model.network.FakeNetworkMonitor
+import com.polysocial.model.photo.AlbumPhotos
 import com.polysocial.model.photo.CachedPhotoReader
 import com.polysocial.model.photo.FakePhotoCache
 import com.polysocial.model.photo.FakePhotoRepository
@@ -37,6 +38,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -138,6 +140,7 @@ class MemoriesViewModelTest {
         assertArrayEquals(byteArrayOf(2), (first.tiles[0].thumbnail as AlbumThumbnail.Shown).bytes)
         assertEquals("Satellite quiz night", state.events[1].title)
         assertFalse(state.offline)
+        assertFalse(state.partlyFailed)
       }
 
   @Test
@@ -152,18 +155,89 @@ class MemoriesViewModelTest {
       }
 
   @Test
-  fun whenTheRegistrationsCantBeRead_andNothingIsShown_itOffersTryAgain() =
+  fun whenTheRegistrationsCantBeRead_andNothingIsShown_itCouldntLoad() =
       runTest(main.dispatcher) {
         // Not "No memories yet": the events the student went to may be among those not read.
         went("climbing", "Climbing night", daysAgo = 3)
         registrations.delegate.readFailure = true
-        val vm = viewModel()
-        assertEquals(MemoriesUiState.Loading, vm.uiState.value)
 
-        advanceTimeBy(MemoriesViewModel.LOAD_TIMEOUT_MILLIS)
+        assertEquals(MemoriesUiState.Failed, viewModel().uiState.value)
+      }
+
+  @Test
+  fun whenSomeAlbumsFailToLoad_theOthersAreShown_withARetryNote() =
+      runTest(main.dispatcher) {
+        val climbing = went("climbing", "Climbing night", daysAgo = 3)
+        val quiz = went("quiz", "Satellite quiz night", daysAgo = 20)
+        seed(climbing, 0, hoursAgo = 70)
+        seed(quiz, 0, hoursAgo = 400)
+        val albums = FailingAlbums(photos, failing = mutableSetOf("climbing"))
+
+        val state = loaded(viewModel(albums))
+
+        assertEquals(listOf("quiz"), state.events.map { it.eventId })
+        assertTrue(state.partlyFailed)
+      }
+
+  @Test
+  fun whenEveryAlbumFailsToLoad_itCouldntLoad_notNoMemoriesYet() =
+      runTest(main.dispatcher) {
+        val climbing = went("climbing", "Climbing night", daysAgo = 3)
+        seed(climbing, 0, hoursAgo = 70)
+        val albums = FailingAlbums(photos, failing = mutableSetOf("climbing"))
+
+        assertEquals(MemoriesUiState.Failed, viewModel(albums).uiState.value)
+      }
+
+  @Test
+  fun anAlbumTheStudentCanNoLongerRead_isLeftOutWithoutANote() =
+      runTest(main.dispatcher) {
+        val climbing = went("climbing", "Climbing night", daysAgo = 3)
+        val quiz = went("quiz", "Satellite quiz night", daysAgo = 20)
+        seed(climbing, 0, hoursAgo = 70)
+        seed(quiz, 0, hoursAgo = 400)
+        val albums = FailingAlbums(photos, refused = setOf("climbing"))
+
+        val state = loaded(viewModel(albums))
+
+        assertEquals(listOf("quiz"), state.events.map { it.eventId })
+        assertFalse(state.partlyFailed)
+      }
+
+  @Test
+  fun tryAgain_afterAnAlbumFailed_readsItAgain() =
+      runTest(main.dispatcher) {
+        val climbing = went("climbing", "Climbing night", daysAgo = 3)
+        val quiz = went("quiz", "Satellite quiz night", daysAgo = 20)
+        seed(climbing, 0, hoursAgo = 70)
+        seed(quiz, 0, hoursAgo = 400)
+        val albums = FailingAlbums(photos, failing = mutableSetOf("climbing"))
+        val vm = viewModel(albums)
+        assertTrue(loaded(vm).partlyFailed)
+
+        albums.failing.clear()
+        vm.retry()
         runCurrent()
 
-        assertEquals(MemoriesUiState.Failed, vm.uiState.value)
+        assertEquals(listOf("climbing", "quiz"), loaded(vm).events.map { it.eventId })
+        assertFalse(loaded(vm).partlyFailed)
+      }
+
+  @Test
+  fun aTryAgainThatFailsEntirely_keepsTheLastPhotos_withTheRetryNote() =
+      runTest(main.dispatcher) {
+        val climbing = went("climbing", "Climbing night", daysAgo = 3)
+        seed(climbing, 0, hoursAgo = 70)
+        val albums = FailingAlbums(photos)
+        val vm = viewModel(albums)
+        assertFalse(loaded(vm).partlyFailed)
+
+        albums.failing += "climbing"
+        vm.retry()
+        runCurrent()
+
+        assertEquals(listOf("climbing"), loaded(vm).events.map { it.eventId })
+        assertTrue(loaded(vm).partlyFailed)
       }
 
   @Test
@@ -406,6 +480,23 @@ class MemoriesViewModelTest {
             loaded(vm).events.single().tiles.map { it.photo.id },
         )
       }
+
+  /**
+   * [delegate]'s albums, where the [failing] ones fail to load ([AlbumPhotos.Error]) and the
+   * [refused] ones are no longer readable ([AlbumPhotos.NotAllowed]).
+   */
+  private class FailingAlbums(
+      val delegate: PhotoRepository,
+      val failing: MutableSet<String> = mutableSetOf(),
+      val refused: Set<String> = emptySet(),
+  ) : PhotoRepository by delegate {
+    override fun observePhotos(eventId: String): Flow<AlbumPhotos> =
+        when (eventId) {
+          in refused -> flowOf(AlbumPhotos.NotAllowed)
+          in failing -> flowOf(AlbumPhotos.Error)
+          else -> delegate.observePhotos(eventId)
+        }
+  }
 
   /** [delegate]'s registrations, held back while [held] (set before collecting) until [release]. */
   private class GatedRegistrations(val delegate: FakeRegistrationRepository) :
