@@ -54,6 +54,8 @@
 // Chats graph ViewModel owner, #646), under Lucas Pinto Ricardo's supervision and approval.
 // Contributors: Claude (Opus 5.5, Anthropic) (the dot on the Chats icon, from #586's Figma
 // section 28, #458).
+// Contributors: Claude (Opus 5.5, Anthropic) (the Memories route below the Profile tab, #394);
+// Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.navigation
 
 import androidx.compose.foundation.background
@@ -149,6 +151,7 @@ import com.polysocial.ui.group.FindGroupRoute
 import com.polysocial.ui.group.YourGroupRoute
 import com.polysocial.ui.map.MapRoute
 import com.polysocial.ui.map.mapViewModel
+import com.polysocial.ui.memories.MemoriesRoute
 import com.polysocial.ui.profile.EditProfileRoute
 import com.polysocial.ui.profile.FriendCodeRoute
 import com.polysocial.ui.profile.FullPrivacyNoticeRoute
@@ -219,6 +222,16 @@ data class FriendsNavigation(
     val onOpenProfile: (uid: String) -> Unit,
     val onScan: () -> Unit,
     val onOpenChat: (pairId: String) -> Unit,
+)
+
+/**
+ * Where Memories leaves to (#394): [onBack] to the Profile tab, [onOpenAlbum] to an event's album
+ * and [onOpenPhoto] to one of its photos, full screen.
+ */
+data class MemoriesNavigation(
+    val onBack: () -> Unit,
+    val onOpenAlbum: (eventId: String) -> Unit,
+    val onOpenPhoto: (eventId: String, photoId: String) -> Unit,
 )
 
 /**
@@ -332,6 +345,7 @@ fun AppShell(
               dropUnlessResumed { navController.navigate(Tab.PROFILE.friendCodeRoute) },
           onOpenMyProfile =
               dropUnlessResumed { navController.navigate(Tab.PROFILE.myProfileRoute) },
+          onOpenMemories = dropUnlessResumed { navController.navigate(Tab.PROFILE.memoriesRoute) },
       )
     },
     yourGroupContent:
@@ -373,6 +387,9 @@ fun AppShell(
           MyProfileRoute(onBack, onEdit)
         },
     editProfileContent: @Composable (onBack: () -> Unit) -> Unit = { EditProfileRoute(it) },
+    memoriesContent: @Composable (MemoriesNavigation) -> Unit = { navigation ->
+      MemoriesRoute(navigation.onBack, navigation.onOpenAlbum, navigation.onOpenPhoto)
+    },
     chatsUnread: @Composable () -> Boolean = { false },
 ) {
   val association = accountType == AccountType.ASSOCIATION
@@ -390,7 +407,8 @@ fun AppShell(
           destination?.route == Tab.PROFILE.privacyNoticeRoute ||
           destination?.route == Tab.PROFILE.friendsRoute ||
           destination?.route == Tab.PROFILE.friendCodeRoute ||
-          destination?.route == Tab.PROFILE.scanFriendRoute
+          destination?.route == Tab.PROFILE.scanFriendRoute ||
+          destination?.route == Tab.PROFILE.memoriesRoute
   val onGroupChat = destination?.route == currentTab.groupChatRoute
   val showBars =
       destination?.route != currentTab.createEventRoute &&
@@ -568,6 +586,24 @@ fun AppShell(
             }
             composable(tab.scanFriendRoute) { entry ->
               ScanFriendRoute(onBack = { if (entry.isResumed) navController.popBackStack() })
+            }
+            // Its ViewModel belongs to this entry, so logging out (which clears the tab's back
+            // stack) never shows the next account the last one's memories.
+            composable(tab.memoriesRoute) { entry ->
+              memoriesContent(
+                  MemoriesNavigation(
+                      onBack = { if (entry.isResumed) navController.popBackStack() },
+                      onOpenAlbum = { eventId ->
+                        if (entry.isResumed) navController.navigate(tab.albumRoute(eventId))
+                      },
+                      // Straight to the photo: Back returns to Memories, not to the album.
+                      onOpenPhoto = { eventId, photoId ->
+                        if (entry.isResumed) {
+                          navController.navigate(tab.albumPhotoRoute(eventId, photoId))
+                        }
+                      },
+                  )
+              )
             }
           }
         }
