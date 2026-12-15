@@ -1,4 +1,6 @@
 // Contributors: OpenAI Codex (removed the deferred Events action for M3, #381).
+// Contributors: Claude (Opus 5.5, Anthropic) (the Memories route, #394); Konstantinos Perdikeas
+// (directed, reviewed and owns it).
 // Contributors: OpenAI Codex (6.2 Sol, high; Friends destination, #360).
 // Contributors: Claude Opus 5.5 (the Scan a friend's code route, #359); Konstantinos Perdikeas
 // (directed, reviewed and owns it).
@@ -132,6 +134,10 @@ enum class Tab(
   /** Scan a friend's code, opened from My friend code (#359). */
   val scanFriendRoute: String
     get() = "$route/friend-code/scan"
+
+  /** The photos of the student's past events, from the Profile tab's Memories row (#394). */
+  val memoriesRoute: String
+    get() = "$route/memories"
 
   /** Test tag of the tab's placeholder detail screen. */
   val detailTag: String
