@@ -3,7 +3,6 @@
 package com.polysocial.ui.memories
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +21,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -210,7 +210,8 @@ private fun EventHeading(event: MemoriesEvent, onOpen: () -> Unit) {
           color = AlbumInk2,
       )
     }
-    Image(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(18.dp))
+    // Figma: Ink, darker than a Profile row's chevron.
+    Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(18.dp), tint = Ink)
   }
 }
 
