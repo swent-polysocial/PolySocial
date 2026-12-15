@@ -9,6 +9,7 @@ import com.polysocial.model.registration.ChosenEventsRepository
 import com.polysocial.model.registration.ChosenEventsResult
 import java.time.Clock
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
@@ -60,16 +61,35 @@ fun hasMemoriesAt(event: Event, now: Instant): Boolean =
  *
  * It adds no access: the album's Security Rules already decide who sees its photos (the students
  * who checked in and the organizers), so an event the student went to without checking in, or can
- * no longer read, has an album that can't be read and is left out like an empty one. Only `ready`
- * photos are shown, never the student's own still being added.
+ * no longer read, has an album that can't be read and is left out like an empty one. A failed album
+ * read looks the same ([AlbumPhotos.Error]), so it is left out too, until the next collection (Try
+ * again). Only `ready` photos are shown, never the student's own still being added.
+ *
+ * Like the album screen, each album listing from the server tells [PhotoCache.keepOnly] which
+ * thumbnails to keep, so a photo deleted, or an album the student can no longer see, leaves no
+ * thumbnail that Memories cached; [pruneCache] does it again after a read the listing overtook.
  */
 class MemoriesRepository
 @Inject
 constructor(
     private val chosen: ChosenEventsRepository,
     private val photos: PhotoRepository,
+    private val cache: PhotoCache,
     private val clock: Clock,
 ) {
+  /** Each album's last listing from the server, by event, for [pruneCache]. */
+  private val serverListings = ConcurrentHashMap<String, List<Photo>>()
+
+  /**
+   * Keeps again, of each album listed from the server, only its listed photos' cached files: a
+   * thumbnail read that finished after its photo left the listing may have stored it after the
+   * listing pruned the cache. A file that can't be removed is removed at a later listing.
+   */
+  suspend fun pruneCache() {
+    val now = clock.instant()
+    serverListings.forEach { (eventId, listed) -> cache.keepOnly(eventId, listed, now) }
+  }
+
   /**
    * Observes the student's memories.
    *
@@ -78,8 +98,10 @@ constructor(
    * [hasMemoriesAt] has one album listener, kept while it stays chosen; whether an event is past is
    * checked each time the chosen events change, so one that ends while this is collected appears at
    * their next change. Offline, everything comes from the cache (`fromCache`). If the chosen events
-   * can't be read, the flow emits [MemoriesResult.Error] and ends. A slow collector gets only the
-   * latest result. Cancelling the collection stops every listener.
+   * can't be read, the flow emits [MemoriesResult.Error] and ends; if only one of their two reads
+   * fails, the result is never `complete`, so a screen with nothing to show keeps waiting and then
+   * offers Try again instead of saying there are no memories. A slow collector gets only the latest
+   * result. Cancelling the collection stops every listener.
    */
   fun observeMemories(): Flow<MemoriesResult> = channelFlow {
     val state = MemoriesState()
@@ -91,6 +113,8 @@ constructor(
           ChosenEventsResult.Error -> {
             listeners.values.forEach { it.cancel() }
             listeners.clear()
+            // A listener that already holds the lock's turn then finds no event to record.
+            state.events(emptyList(), fromCache = false, answered = false)
             send(MemoriesResult.Error)
           }
           is ChosenEventsResult.Events -> {
@@ -102,11 +126,17 @@ constructor(
             state.events(
                 past,
                 fromCache = result.fromCache,
-                answered = !result.waiting && result.pendingIds.isEmpty(),
+                answered = !result.waiting && !result.failed && result.pendingIds.isEmpty(),
             )
             (ids - listeners.keys).forEach { id ->
               listeners[id] = launch {
                 photos.observePhotos(id).collect { album ->
+                  if (album is AlbumPhotos.Photos && !album.fromCache) {
+                    // Only the server's listing is complete: the cache's may lack photos added
+                    // meanwhile, as on the album screen.
+                    serverListings[id] = album.photos
+                    cache.keepOnly(id, album.photos, clock.instant())
+                  }
                   lock.withLock { if (state.album(id, album)) send(state.result()) }
                 }
               }
