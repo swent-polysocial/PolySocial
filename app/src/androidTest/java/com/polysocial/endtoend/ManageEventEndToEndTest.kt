@@ -19,6 +19,7 @@
 // ViewModel, #468); Konstantinos Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (bound the album's fake, #426); Konstantinos
 // Perdikeas (directed, reviewed and owns it).
+// Contributors: OpenAI Codex (checked that unsaved event edits survive activity recreation, #664).
 package com.polysocial.endtoend
 
 import androidx.compose.ui.test.assertTextContains
@@ -291,6 +292,8 @@ class ManageEventEndToEndTest {
     compose.awaitNode(hasTestTag(C.Tag.create_event_title) and hasText(TITLE))
     node(C.Tag.create_event_title).performScrollTo().performTextClearance()
     type(C.Tag.create_event_title, EDITED_TITLE)
+    compose.activityRule.scenario.recreate()
+    compose.awaitNode(hasTestTag(C.Tag.create_event_title) and hasText(EDITED_TITLE))
     node(C.Tag.create_event_submit).performClick()
 
     // Saving closes the form, and the live detail shows the stored change.
