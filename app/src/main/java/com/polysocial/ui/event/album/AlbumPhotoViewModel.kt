@@ -1,6 +1,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the full-screen photo and its Delete, written
 // test-first, #426; Delete bound to its upload and bounded reads, after Lucas's review);
 // Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (a refused album told apart from a failed read,
+// #394); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.event.album
 
 import androidx.lifecycle.SavedStateHandle
@@ -265,6 +267,7 @@ constructor(
           .observePhotos(eventId)
           .map<AlbumPhotos, Listing?> { album ->
             when (album) {
+              AlbumPhotos.NotAllowed,
               AlbumPhotos.Error -> Listing.Unreadable
               is AlbumPhotos.Photos ->
                   Listing.Ready(

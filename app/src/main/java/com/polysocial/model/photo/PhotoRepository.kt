@@ -2,6 +2,9 @@
 // #421's design); Konstantinos Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (upload reports its pending photo, and resumes an
 // unconfirmed create, #388); Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (a refused album told apart from a failed read, from
+// Lucas Pinto Ricardo's #682 review, #394); Konstantinos Perdikeas (directed, reviewed and owns
+// it).
 package com.polysocial.model.photo
 
 import kotlinx.coroutines.flow.Flow
@@ -15,9 +18,12 @@ sealed interface AlbumPhotos {
   data class Photos(val photos: List<Photo>, val fromCache: Boolean) : AlbumPhotos
 
   /**
-   * The album can't be read: nobody is signed in, an invalid ID, the Security Rules refuse it (not,
-   * or no longer, among the people who were there) or the read failed.
+   * The student may not read the album: nobody is signed in, an invalid ID, or the Security Rules
+   * refuse it (not, or no longer, among the people who were there). Reading it again won't help.
    */
+  data object NotAllowed : AlbumPhotos
+
+  /** The read failed for another reason: reading it again may work (#394 review). */
   data object Error : AlbumPhotos
 }
 
@@ -110,8 +116,9 @@ interface PhotoRepository {
    * list that could return someone else's pending photo.
    *
    * The flow emits on every change, including from the offline cache while the device is offline. A
-   * slow collector gets only the latest album. It ends after an [AlbumPhotos.Error], which is
-   * always delivered first. Cancelling the collection stops listening.
+   * slow collector gets only the latest album. It ends after an [AlbumPhotos.NotAllowed] or an
+   * [AlbumPhotos.Error], which is always delivered first. Cancelling the collection stops
+   * listening.
    */
   fun observePhotos(eventId: String): Flow<AlbumPhotos>
 

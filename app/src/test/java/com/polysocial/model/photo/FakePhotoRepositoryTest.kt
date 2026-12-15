@@ -3,6 +3,8 @@
 // Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (upload reports its pending photo, and resumes an
 // unconfirmed create, #388); Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (a refused album told apart from a failed read,
+// #394); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.photo
 
 import java.time.Duration
@@ -323,12 +325,19 @@ class FakePhotoRepositoryTest {
   }
 
   @Test
-  fun observePhotos_isAnError_signedOutForABlankIdOrWhenRefused() = runTest {
-    assertEquals(AlbumPhotos.Error, repository.observePhotos(" ").first())
+  fun observePhotos_isNotAllowed_signedOutForABlankIdOrWhenRefused() = runTest {
+    assertEquals(AlbumPhotos.NotAllowed, repository.observePhotos(" ").first())
     repository.observeFailure = true
-    assertEquals(listOf(AlbumPhotos.Error), repository.observePhotos("e1").toList())
+    assertEquals(listOf(AlbumPhotos.NotAllowed), repository.observePhotos("e1").toList())
     repository.observeFailure = false
     repository.currentUid = null
+    assertEquals(listOf(AlbumPhotos.NotAllowed), repository.observePhotos("e1").toList())
+  }
+
+  @Test
+  fun observePhotos_isAnError_whenTheReadFails() = runTest {
+    repository.observeError = true
+
     assertEquals(listOf(AlbumPhotos.Error), repository.observePhotos("e1").toList())
   }
 

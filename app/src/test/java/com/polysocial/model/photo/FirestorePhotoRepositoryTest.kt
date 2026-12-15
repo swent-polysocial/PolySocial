@@ -3,6 +3,8 @@
 // Konstantinos Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (upload reports its pending photo, #388); Konstantinos
 // Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (a refused album told apart from a failed read,
+// #394); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.photo
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -1058,7 +1060,7 @@ class FirestorePhotoRepositoryTest {
       }
 
   @Test
-  fun observePhotos_endsWithAnError_whenAListenerFails() =
+  fun observePhotos_endsNotAllowed_whenTheRulesRefuseAListener() =
       runTest(UnconfinedTestDispatcher()) {
         stubListeners()
         val emitted = mutableListOf<AlbumPhotos>()
@@ -1066,10 +1068,24 @@ class FirestorePhotoRepositoryTest {
 
         ownListener.captured.onEvent(null, failed(PERMISSION_DENIED))
 
-        assertEquals(listOf(AlbumPhotos.Error), emitted)
+        assertEquals(listOf(AlbumPhotos.NotAllowed), emitted)
         assertTrue(job.isCompleted)
         verify { readyRegistration.remove() }
         verify { ownRegistration.remove() }
+      }
+
+  @Test
+  fun observePhotos_endsWithAnError_whenAListenerFailsForAnotherReason() =
+      runTest(UnconfinedTestDispatcher()) {
+        stubListeners()
+        val emitted = mutableListOf<AlbumPhotos>()
+        val job = launch { repository.observePhotos("e1").toList(emitted) }
+
+        readyListener.captured.onEvent(null, failed(UNAVAILABLE))
+
+        // Not a refusal, so reading again may work: Memories offers Retry (#394).
+        assertEquals(listOf(AlbumPhotos.Error), emitted)
+        assertTrue(job.isCompleted)
       }
 
   @Test
@@ -1087,14 +1103,15 @@ class FirestorePhotoRepositoryTest {
       }
 
   @Test
-  fun observePhotos_isAnError_signedOut_forAnInvalidId_orWhenListeningThrows() = runTest {
-    every { readyQuery.addSnapshotListener(any<MetadataChanges>(), any()) } throws
-        IllegalStateException("terminated")
-    assertEquals(listOf(AlbumPhotos.Error), repository.observePhotos("e1").toList())
-    assertEquals(listOf(AlbumPhotos.Error), repository.observePhotos("a/b").toList())
-    auth.user = null
-    assertEquals(listOf(AlbumPhotos.Error), repository.observePhotos("e1").toList())
-  }
+  fun observePhotos_isAnError_whenListeningThrows_andNotAllowed_signedOutOrForAnInvalidId() =
+      runTest {
+        every { readyQuery.addSnapshotListener(any<MetadataChanges>(), any()) } throws
+            IllegalStateException("terminated")
+        assertEquals(listOf(AlbumPhotos.Error), repository.observePhotos("e1").toList())
+        assertEquals(listOf(AlbumPhotos.NotAllowed), repository.observePhotos("a/b").toList())
+        auth.user = null
+        assertEquals(listOf(AlbumPhotos.NotAllowed), repository.observePhotos("e1").toList())
+      }
 
   @Test
   fun aSlotAndItsExpiry_areReadFromTheServerNotTheCache() = runTest {
