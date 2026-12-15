@@ -224,7 +224,7 @@ class MemoriesViewModelTest {
       }
 
   @Test
-  fun aTryAgainThatFailsEntirely_keepsTheLastPhotos_withTheRetryNote() =
+  fun aTryAgainThatFailsEntirely_couldntLoad_withoutTheLastPhotos() =
       runTest(main.dispatcher) {
         val climbing = went("climbing", "Climbing night", daysAgo = 3)
         seed(climbing, 0, hoursAgo = 70)
@@ -236,8 +236,31 @@ class MemoriesViewModelTest {
         vm.retry()
         runCurrent()
 
+        assertEquals(MemoriesUiState.Failed, vm.uiState.value)
+      }
+
+  @Test
+  fun aPhotoDeletedWhileAnotherAlbumFails_isGone_andItCouldntLoad() =
+      runTest(main.dispatcher) {
+        // Lucas's sequence on #682: Climbing night shows its one photo, Quiz night fails.
+        val climbing = went("climbing", "Climbing night", daysAgo = 3)
+        went("quiz", "Satellite quiz night", daysAgo = 20)
+        val photo = seed(climbing, 0, hoursAgo = 70)
+        val albums = FailingAlbums(photos, failing = mutableSetOf("quiz"))
+        val vm = viewModel(albums)
         assertEquals(listOf("climbing"), loaded(vm).events.map { it.eventId })
         assertTrue(loaded(vm).partlyFailed)
+
+        // The uploader deletes it; Climbing night's listener confirms the album is empty.
+        photos.currentUid = "someone"
+        photos.delete(photo)
+        runCurrent()
+
+        assertEquals(MemoriesUiState.Failed, vm.uiState.value)
+        // Try again doesn't bring it back while the new read is under way.
+        vm.retry()
+        runCurrent()
+        assertEquals(MemoriesUiState.Failed, vm.uiState.value)
       }
 
   @Test
