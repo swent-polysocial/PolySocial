@@ -35,6 +35,7 @@
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the Storage emulator in the repository tests' command, #424); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the read markers deleted with the account, and unread chats marked done, #458). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the M3 docs refresh: end-to-end tests, stale setup and verification notes); Konstantinos Perdikeas (directed, reviewed and owns it). -->
+<!-- Contributors: Claude (Opus 5.5, Anthropic) (the demo seed's presenters, picnic album, chats, friendships and Storage files, and the generated images in firebase/functions/scripts/demoAssets, #663); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 
 # PolySocial
 
@@ -364,9 +365,25 @@ Each deploy also stores the function's image in Artifact Registry. `europe-west6
 
 ## Seeding demo data
 
-For demos such as the M2 review (#243), `firebase/functions/scripts/seedDemo.js` fills the project with **fictional** data, so a demo never depends on whatever is in the database: a verified association ("Campus Sounds"), 8 public events over the next week around EPFL (2 of them the association's), 6 fictional students' public profiles and 3 open groups whose members are going. Nobody can sign in as any of them: demo with your own account. Only the venues are real places.
+For demos such as the M2 review (#243) and BOTA (#663), `firebase/functions/scripts/seedDemo.js` fills the project with **fictional** data, so a demo never depends on whatever is in the database:
+- a verified association ("Campus Sounds") and 8 public events over the next week around EPFL (2 of them the association's);
+- 6 fictional students, with public profiles, bios and profile photos, some of them friends;
+- groups with their group chats, 3 of them open;
+- a "Lakeside picnic" 4 days ago that they checked in to, whose album has 6 photos, so it shows in Memories (#394).
 
-Every document it writes has an ID starting with `demo-`. Removing (and seeding, which first removes) deletes those, and each demo event **with everything under it, whoever wrote it**: a teammate's "I'm going" or group on a demo event goes too, since it only exists because of a fictional event. Nothing else in the project is read or changed. Dates are relative to when it runs (tomorrow to 6 days ahead, Zurich time), so seed again shortly before a demo; that also resets the scenario, so a demo can start with nobody going.
+Nobody can sign in as any of them: demo with your own account. With `--presenter <uid>` (at most twice, since the groups they join hold 4), that real account is linked to the demo:
+- 4 demo students are its friends, and 1 has sent it a pending request to accept on stage;
+- 2 of those friends have one-to-one chats with it;
+- it joins the film night's group and its chat, and went to the picnic, so the picnic's photos are in its Memories.
+
+The script never writes a message as a presenter, and never writes the presenter's own profile. The UID is the account's **User UID** in the Firebase console (Authentication → Users). Only the venues are real places. The images in `firebase/functions/scripts/demoAssets` are generated drawings (by Claude), not photos of anyone.
+
+Every document it writes has an ID starting with `demo-`, or names a demo student (a friendship, a chat or a friend-list row). Removing (and seeding, which first removes) deletes those:
+- each demo event and demo profile **with everything under it, whoever wrote it**: a teammate's "I'm going", group, check-in or photo on a demo event goes too, since it only exists because of a fictional event;
+- every friendship and one-to-one chat with a demo student, with their friend-list rows and the other student's read and delete-for-me markers on those chats and on the demo group chats. It finds them from the demo side, so `--remove` needs no `--presenter`;
+- every Storage file under a demo event's album (`albums/demo-…`), and the demo students' profile photos.
+
+Nothing else in the project is read or changed. Dates are relative to when it runs (tomorrow to 6 days ahead, and the picnic 4 days ago, Zurich time), so seed again shortly before a demo. That also resets the scenario, so a demo can start with nobody going.
 
 It uses the Admin SDK, which bypasses the Security Rules, with **your own Google sign-in**, never a key file. Run it yourself (never from CI or an agent), from the repository root, with an account that can edit the project:
 
@@ -374,18 +391,22 @@ It uses the Admin SDK, which bypasses the Security Rules, with **your own Google
 npm ci --prefix firebase/functions                     # once
 gcloud auth application-default login                  # once; needs the Google Cloud CLI
 node firebase/functions/scripts/seedDemo.js --project <project-id> --yes            # write or refresh
+node firebase/functions/scripts/seedDemo.js --project <project-id> --presenter <uid> --yes   # linked to your account
 node firebase/functions/scripts/seedDemo.js --project <project-id> --remove --yes   # delete it all
 ```
 
-`<project-id>` is the `project_id` in your `app/google-services.json`. The script refuses to run without an explicit `--project` and `--yes`, and refuses a `demo-` project outside the emulator. If Google reports a missing quota project, run `gcloud auth application-default set-quota-project <project-id>` once.
+`<project-id>` is the `project_id` in your `app/google-services.json`. The files go to its default bucket, `<project-id>.firebasestorage.app`. The script refuses to run without an explicit `--project` and `--yes`, and refuses a `demo-` project outside the emulator. It also refuses to run with only one of Firestore and Storage in the emulator. If Google reports a missing quota project, run `gcloud auth application-default set-quota-project <project-id>` once.
 
 Tests (CI doesn't run them, like the Cloud Functions tests; paste their output in a PR that changes the scripts). The emulator test needs the npm Firebase CLI, as in [Cloud Functions](#cloud-functions):
 
 ```bash
 node firebase/functions/scripts/demoData.test.js
 node firebase/functions/scripts/seedDemo.test.js
-firebase emulators:exec --project demo-polysocial --only firestore "node firebase/functions/scripts/seedDemo.emulator.test.js"
+npm ci --prefix firebase                                # once, for the rules test below
+firebase emulators:exec --project demo-polysocial --only firestore,storage "node firebase/functions/scripts/seedDemo.emulator.test.js && node firebase/functions/scripts/seedDemo.rules.emulator.test.js"
 ```
+
+The second emulator test reads the seeded demo as the presenter under the real Firestore and Storage rules, so a demo can't fail on a permission it lacks.
 
 The `scripts` folder is excluded from the Cloud Functions deploy in `firebase.json`.
 
