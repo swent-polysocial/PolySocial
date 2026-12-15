@@ -6,9 +6,12 @@
 // failure notice, #440).
 // Contributors: Claude (Opus 5.5, Anthropic) (pending and Not sent messages, #642).
 // Contributors: Claude (Opus 5.5, Anthropic) (the sync note, #643).
+// Contributors: Gemini 4 Neon (high), under @LucasPintoRicardo's supervision and approval
+// (tapping the group chat event header opens Event detail, #689).
 package com.polysocial.ui.chat
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,7 +21,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,9 +31,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -47,11 +56,13 @@ import java.time.format.DateTimeFormatter
 internal object GroupChatTags {
   const val SCREEN = "group_chat_screen"
   const val BACK = "group_chat_back"
+  const val EVENT_HEADER = "group_chat_event_header"
 }
 
 @Composable
 internal fun GroupChatRoute(
     onBack: () -> Unit,
+    onOpenEvent: (() -> Unit)? = null,
     viewModel: GroupChatViewModel = hiltViewModel(),
     syncViewModel: ChatSyncViewModel = hiltViewModel(),
 ) {
@@ -60,7 +71,7 @@ internal fun GroupChatRoute(
   val today by viewModel.today.collectAsStateWithLifecycle()
   val ready = state.history as? ChatHistory.Ready
   Column(Modifier.fillMaxSize().background(Surface).imePadding().testTag(GroupChatTags.SCREEN)) {
-    ChatHeader(state, onBack)
+    ChatHeader(state, onBack, onOpenEvent)
     Box(Modifier.weight(1f).fillMaxWidth()) {
       when (val history = state.history) {
         ChatHistory.Loading -> LoadingState(stringResource(R.string.chat_loading))
@@ -110,19 +121,32 @@ internal fun GroupChatRoute(
 }
 
 @Composable
-private fun ChatHeader(state: ChatState, onBack: () -> Unit) {
+private fun ChatHeader(state: ChatState, onBack: () -> Unit, onOpenEvent: (() -> Unit)?) {
   Column(Modifier.background(Bg)) {
     SubpageHeader(GroupChatTags.BACK, onBack) {
       val details = state.event
+      val openEvent = if (details != null) onOpenEvent else null
       Row(
+          modifier =
+              Modifier.fillMaxWidth()
+                  .clip(RoundedCornerShape(12.dp))
+                  .then(
+                      if (openEvent != null)
+                          Modifier.clickable(role = Role.Button, onClick = openEvent)
+                      else Modifier
+                  )
+                  .padding(horizontal = 4.dp, vertical = 4.dp)
+                  .testTag(GroupChatTags.EVENT_HEADER),
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           verticalAlignment = Alignment.CenterVertically,
       ) {
         if (details != null) GroupCategoryTile(details)
-        Column {
+        Column(Modifier.weight(1f)) {
           Text(
               details?.event?.title ?: stringResource(R.string.group_chat_title),
               style = MaterialTheme.typography.titleSmall,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
           )
           val count = (state.history as? ChatHistory.Ready)?.members?.size
           if (count != null) {
@@ -136,8 +160,22 @@ private fun ChatHeader(state: ChatState, onBack: () -> Unit) {
                         details.date.format(CHAT_DAY),
                         details.startTime.format(CHAT_TIME),
                     )
-            Text(summary, color = Ink2, style = MaterialTheme.typography.bodySmall)
+            Text(
+                summary,
+                color = Ink2,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
           }
+        }
+        if (openEvent != null) {
+          Icon(
+              painterResource(R.drawable.ic_chevron_right),
+              contentDescription = stringResource(R.string.chat_open_event),
+              tint = Ink2,
+              modifier = Modifier.size(18.dp),
+          )
         }
       }
     }

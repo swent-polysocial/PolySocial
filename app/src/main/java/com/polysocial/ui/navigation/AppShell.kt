@@ -56,6 +56,8 @@
 // section 28, #458).
 // Contributors: Claude (Opus 5.5, Anthropic) (the Memories route below the Profile tab, #394);
 // Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Gemini 4 Neon (high), under @LucasPintoRicardo's supervision and approval
+// (opening Event detail from the group chat event header, #689).
 package com.polysocial.ui.navigation
 
 import androidx.compose.foundation.background
@@ -354,7 +356,10 @@ fun AppShell(
         { onBack, onLeft, onOpenChat, onOpenMember ->
           YourGroupRoute(onBack, onLeft, onOpenChat = onOpenChat, onOpenMember = onOpenMember)
         },
-    groupChatContent: @Composable (() -> Unit) -> Unit = { GroupChatRoute(it) },
+    groupChatContent: @Composable (onBack: () -> Unit, onOpenEvent: () -> Unit) -> Unit =
+        { onBack, onOpenEvent ->
+          GroupChatRoute(onBack, onOpenEvent)
+        },
     oneToOneChatContent: @Composable (() -> Unit) -> Unit = { OneToOneChatRoute(it) },
     chatsContent:
         @Composable
@@ -777,7 +782,26 @@ fun AppShell(
                       navArgument(GroupChatViewModel.GROUP_ID_ARG) { type = NavType.StringType },
                   ),
           ) { entry ->
-            groupChatContent { if (entry.isResumed) navController.popBackStack() }
+            groupChatContent(
+                { if (entry.isResumed) navController.popBackStack() },
+                {
+                  val eventId = entry.arguments?.getString(EventDetailViewModel.EVENT_ID_ARG)
+                  if (entry.isResumed && eventId != null) {
+                    val existingDetail =
+                        runCatching { navController.getBackStackEntry(tab.eventDetailRoute) }
+                            .getOrNull()
+                            ?.arguments
+                            ?.getString(EventDetailViewModel.EVENT_ID_ARG) == eventId
+                    if (existingDetail) {
+                      navController.popBackStack(tab.eventDetailRoute, inclusive = false)
+                    } else {
+                      navController.navigate(tab.eventDetailRoute(eventId)) {
+                        launchSingleTop = true
+                      }
+                    }
+                  }
+                },
+            )
           }
           // Students only: an association's graph has no one-to-one chat (#365).
           composable(

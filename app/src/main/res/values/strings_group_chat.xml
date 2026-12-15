@@ -8,8 +8,11 @@
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (Unsend's shared copy, from #430's Figma section
      25, #436; the group chat's confirmation, #440). -->
 <!-- Contributors: Gemini 4 Neon (high; reworded send/unsend NetworkError messages to "Couldn't connect", #659, under Lucas Pinto Ricardo's supervision and approval). -->
+<!-- Contributors: Gemini 4 Neon (high), under @LucasPintoRicardo's supervision and approval
+     (accessibility label for opening event details from the group chat header, #689). -->
 <resources>
     <string name="chat_header_summary">%1$s · %2$s · %3$s</string>
+    <string name="chat_open_event">Open event details</string>
     <plurals name="chat_members">
         <item quantity="one">%d member</item>
         <item quantity="other">%d members</item>
