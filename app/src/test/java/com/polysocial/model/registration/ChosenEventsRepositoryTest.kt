@@ -587,17 +587,46 @@ class ChosenEventsRepositoryTest {
         val (results, _) = startCollecting()
 
         val created = organizedPublic("created", Duration.ofDays(1))
-        events.delegate.seed(created)
+        val toDelete = organizedPublic("toDelete", Duration.ofDays(2))
+        events.delegate.seed(created, toDelete)
         runCurrent()
-        assertEquals(listOf(created), results.latest.events)
+        assertEquals(listOf(created, toDelete), results.latest.events)
 
         // Removed as co-organizer without a registration: leaves with no unavailable row.
         events.delegate.events[0] = created.copy(organizerIds = listOf("other"))
         events.delegate.seed()
         runCurrent()
+        assertEquals(listOf(toDelete), results.latest.events)
+        assertEquals(emptySet<String>(), results.latest.unavailableIds)
+
+        // Deleted without a registration: leaves with no unavailable row.
+        events.delegate.remove(toDelete.id)
+        runCurrent()
         assertEquals(emptyList<Event>(), results.latest.events)
         assertEquals(emptySet<String>(), results.latest.unavailableIds)
       }
+
+  @Test
+  fun registeredCoOrganizerRemoved_staysListedThroughRegistration() = runTest {
+    val coOrganized =
+        organizedPublic(
+            "coOrganized",
+            Duration.ofDays(1),
+            organizers = listOf("other-creator", STUDENT),
+        )
+    choose(coOrganized)
+    val (results, _) = startCollecting()
+    assertEquals(listOf(coOrganized), results.latest.events)
+
+    // Removed from organizerIds while still registered: falls back to the registration listener.
+    val withoutMe = coOrganized.copy(organizerIds = listOf("other-creator"))
+    events.delegate.events[0] = withoutMe
+    events.delegate.seed()
+    runCurrent()
+
+    assertEquals(listOf(withoutMe), results.latest.events)
+    assertEquals(emptySet<String>(), results.latest.unavailableIds)
+  }
 
   @Test
   fun failedOrganizedPublicEvents_stillShowsRegisteredAndPrivate_asFailed() = runTest {

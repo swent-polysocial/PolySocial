@@ -88,20 +88,22 @@ constructor(
   /**
    * Observes the signed-in student's chosen events.
    *
-   * It emits a [ChosenEventsResult.Events] as soon as either read answers, then on every change: a
+   * It emits a [ChosenEventsResult.Events] as soon as any read answers, then on every change: a
    * registration added ("I'm going") or removed (cancelled), a chosen event edited, deleted or
-   * becoming unreadable, or a private event the student may read added or removed. Each registered
-   * event has exactly one listener, kept while it stays registered and stopped when the
-   * registration goes away. Offline, everything comes from the cache (`fromCache`), and a
-   * registered event that was never read on this device is in `notCachedIds`, so a caller can end
-   * its loading state instead of waiting forever.
+   * becoming unreadable, a private event the student may read added or removed, or a public event
+   * the student organizes added, deleted or no longer organized by them. Each registered event has
+   * exactly one listener, kept while it stays registered and stopped when the registration goes
+   * away. Offline, everything comes from the cache (`fromCache`), and a registered event that was
+   * never read on this device is in `notCachedIds`, so a caller can end its loading state instead
+   * of waiting forever.
    *
-   * The registrations and the private events are read separately: if one fails, the other's events
-   * are still listed, with `failed`. If both fail, the flow emits [ChosenEventsResult.Error],
-   * always delivered last, and ends. A slow collector gets only the latest result. The student is
-   * the one signed in when collection starts (see [RegistrationRepository.observeMyRegistrations]
-   * and [EventRepository.getReadablePrivateEvents]), so a new account needs a new collection;
-   * cancelling the collection stops every listener.
+   * The registrations, the private events, and the organized public events are read separately: if
+   * one or two fail, the remaining reads' events are still listed, with `failed`. If all three
+   * fail, the flow emits [ChosenEventsResult.Error], always delivered last, and ends. A slow
+   * collector gets only the latest result. The student is the one signed in when collection starts
+   * (see [RegistrationRepository.observeMyRegistrations],
+   * [EventRepository.getReadablePrivateEvents] and [EventRepository.getOrganizedPublicEvents]), so
+   * a new account needs a new collection; cancelling the collection stops every listener.
    */
   fun observeChosenEvents(): Flow<ChosenEventsResult> = channelFlow {
     val state = ChosenEvents()
