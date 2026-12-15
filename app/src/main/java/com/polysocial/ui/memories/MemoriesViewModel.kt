@@ -83,7 +83,8 @@ sealed interface MemoriesUiState {
  * still loading; offline, it is the empty state. An empty listing where something failed to load is
  * [MemoriesUiState.Failed], never "No memories yet"; with photos, they are shown with a Retry note.
  * Once a listing was shown, the screen shows it again at once when it comes back or retries, until
- * the new read finds something; if that read fails, the last photos stay, with the note.
+ * the new read answers; from then on only the new read's photos are shown, so a photo deleted
+ * meanwhile never comes back, and if it found none because a read failed, it is Failed.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -145,15 +146,18 @@ constructor(
       combine(
               memories
                   .observeMemories()
-                  // A new read that has found nothing yet doesn't hide the last listing (Try
-                  // again, or the screen coming back).
+                  // A new read that hasn't answered yet doesn't hide the last listing (Try
+                  // again, or the screen coming back). Once it has answered, its listing is
+                  // shown as is, even if a read failed: a photo its album no longer has never
+                  // comes back from the last listing.
                   .map { result ->
-                    if (result is MemoriesResult.Memories && result.findsNothingYet())
+                    if (result is MemoriesResult.Memories && result.waitsForAnAnswer())
                         lastListing?.copy(failed = result.failed) ?: result
                     else result
                   }
                   .onEach {
-                    if (it is MemoriesResult.Memories && !it.findsNothingYet()) lastListing = it
+                    if (it is MemoriesResult.Memories && !it.waitsForAnAnswer())
+                        lastListing = it.takeUnless { listing -> listing.couldntLoad() }
                   }
                   .onStart<MemoriesResult?> { emit(lastListing) },
               network.observeOnline().distinctUntilChanged(),
@@ -166,8 +170,11 @@ constructor(
           .combine(thumbnails.thumbnails, ::stateOf)
           .distinctUntilChanged()
 
-  /** A listing with nothing to show yet: still incomplete, or a read failed. */
-  private fun MemoriesResult.Memories.findsNothingYet() = events.isEmpty() && (!complete || failed)
+  /** A listing with nothing to show yet because a read hasn't answered. */
+  private fun MemoriesResult.Memories.waitsForAnAnswer() = events.isEmpty() && !complete
+
+  /** A listing with nothing to show because a read failed: "Couldn't load", not "No memories". */
+  private fun MemoriesResult.Memories.couldntLoad() = events.isEmpty() && complete && failed
 
   private data class Snapshot(val result: MemoriesResult?, val online: Boolean)
 
@@ -179,7 +186,7 @@ constructor(
         null -> MemoriesUiState.Loading
         MemoriesResult.Error -> MemoriesUiState.Failed
         is MemoriesResult.Memories ->
-            if (result.events.isEmpty() && result.complete && result.failed) MemoriesUiState.Failed
+            if (result.couldntLoad()) MemoriesUiState.Failed
             else if (
                 result.events.isEmpty() &&
                     (!result.complete || (result.fromCache && snapshot.online))
