@@ -36,7 +36,9 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (who views the event, for its album entry, #426);
 // Konstantinos Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) ("✓ Going" asks to cancel, also outside a group, and
-// the cancellation runs in its sheet, #390); Ayoub Fechtane (directed, reviewed and owns it).
+// the cancellation runs in its sheet, #390; a group joined while the sheet shows is warned about
+// first, and each Snackbar Retry rechecks before acting, after Mehdi's review); Ayoub Fechtane
+// (directed, reviewed and owns it).
 package com.polysocial.ui.event.detail
 
 import androidx.lifecycle.SavedStateHandle
@@ -179,7 +181,8 @@ enum class Attendance {
 /**
  * Why the last "I'm going" or cancellation didn't go through, shown once with Retry. A cancellation
  * outside a group reports its failure in its sheet instead (#390), so [CANCEL_OFFLINE] and
- * [CANCEL_FAILED] come only from a student who already left their group (#318).
+ * [CANCEL_FAILED] come only from a student who already left their group (#318); their Retry is
+ * [EventDetailViewModel.onRetryCancelRegistration].
  */
 enum class AttendanceMessage {
   REGISTER_OFFLINE,
@@ -189,8 +192,8 @@ enum class AttendanceMessage {
 
   /**
    * The registration itself was cancelled, but [ReminderScheduler.cancel] then failed: the reminder
-   * may still fire. Retry re-runs [EventDetailViewModel.onRetryCancelRegistration], whose
-   * registration side is idempotent, so it only retries the reminder cleanup.
+   * may still fire. Retry is [EventDetailViewModel.onRetryReminderCleanup], which retries only the
+   * cleanup.
    */
   REMINDER_CLEANUP_FAILED,
 }
@@ -1001,10 +1004,43 @@ constructor(
 
   /**
    * The Snackbar's Retry after a cancellation that failed once the student had already left their
-   * group (#318), or whose reminder cleanup failed: they already confirmed, so it cancels at once.
+   * group (#318). They confirmed it outside a group, so it cancels at once while a read still says
+   * they are in none. If they are in a group again (rejoined while the Snackbar showed), or the
+   * read can't say, it asks again as [onCancelRegistration] does, so a Retry never cancels the
+   * registration of a student left in a group.
    */
   fun onRetryCancelRegistration() {
-    saveAttendance(going = false)
+    val loaded = uiState.value as? EventDetailUiState.Loaded ?: return
+    if (loaded.yourGroup == null && !loaded.isGroupUnknown()) saveAttendance(going = false)
+    else onCancelRegistration()
+  }
+
+  /**
+   * The Snackbar's Retry after [AttendanceMessage.REMINDER_CLEANUP_FAILED]: retries only the
+   * reminder cleanup, never the cancellation, so an old Snackbar can't cancel a registration made
+   * since. Skipped unless the student is known not to be going (once registered again, the reminder
+   * belongs to that registration), and while a save runs, which it also blocks meanwhile.
+   */
+  fun onRetryReminderCleanup() {
+    val loaded = uiState.value as? EventDetailUiState.Loaded ?: return
+    if (loaded.attendance != Attendance.NOT_GOING) return
+    if (!savingAttendance.compareAndSet(expect = false, update = true)) return
+    _attendanceFeedback.value = null
+    viewModelScope.launch {
+      try {
+        if (reminders.cancel(eventId) == CancelReminderResult.Cancelled) {
+          reminderOn.value = false
+        } else {
+          _attendanceFeedback.value =
+              AttendanceFeedback(
+                  AttendanceMessage.REMINDER_CLEANUP_FAILED,
+                  nextAttendanceFeedbackId++,
+              )
+        }
+      } finally {
+        savingAttendance.value = false
+      }
+    }
   }
 
   /** True when the student's membership is unknown, so cancelling must wait for a read. */
@@ -1037,7 +1073,9 @@ constructor(
    * registration is cancelled straight away, also when retrying after a failure.
    *
    * Outside a group, the sheet cancels the registration itself and stays until it is done; a
-   * failure shows in the sheet with Try again, with nothing changed (#390).
+   * failure shows in the sheet with Try again, with nothing changed (#390). If a group appeared
+   * since the sheet opened (joined from another device), nothing is left or cancelled: the sheet
+   * shows the group's warning instead and waits for a fresh confirmation.
    *
    * While the group can't be read, nothing is cancelled: the sheet fails and the read restarts.
    */
@@ -1057,6 +1095,11 @@ constructor(
             CancelRegistrationState.Failed(loaded.groupUnknownReason(), current.inGroup),
         )
       }
+      group != null && !current.inGroup ->
+          _registrationSheet.compareAndSet(
+              current,
+              CancelRegistrationState.Confirming(inGroup = true),
+          )
       group == null && !current.inGroup -> cancelInSheet(current)
       _registrationSheet.compareAndSet(current, CancelRegistrationState.Leaving) ->
           viewModelScope.launch {

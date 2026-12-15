@@ -4,6 +4,8 @@
 // a user action, #123's second PR review).
 // Contributors: Claude Opus 5.5 (fixed GatedReminderScheduler to capture a true stale snapshot,
 // and covered cancelling registration racing the initial read, #123's second PR, Mehdi's review).
+// Contributors: Claude (Opus 5.5, Anthropic) (the reminder cleanup's own Retry, #390, Mehdi's
+// review); Ayoub Fechtane (directed, reviewed and owns it).
 // Contributors: Claude Sonnet 5.5 (tests that a reminder follows its event's time, title and place,
 // #485).
 // Contributors: Claude (Opus 5.5, Anthropic) (cancelling goes through the "✓ Going" sheet, #390);
@@ -38,6 +40,8 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -429,14 +433,49 @@ class EventDetailReminderTest {
     assertTrue(EVENT_ID in reminders.scheduled)
     assertEquals(AttendanceMessage.REMINDER_CLEANUP_FAILED, vm.attendanceFeedback.value?.message)
 
-    // The Snackbar's Retry (onRetryCancelRegistration, idempotent on the registration side) can
-    // still fix it.
+    // The Snackbar's Retry retries only the cleanup, and can fail again with a fresh message.
+    val first = vm.attendanceFeedback.value
+    vm.onRetryReminderCleanup()
+    runCurrent()
+    assertTrue(vm.loaded.reminderOn)
+    assertEquals(AttendanceMessage.REMINDER_CLEANUP_FAILED, vm.attendanceFeedback.value?.message)
+    assertNotEquals(first, vm.attendanceFeedback.value)
+
     reminders.fail = false
-    vm.onRetryCancelRegistration()
+    vm.onRetryReminderCleanup()
     runCurrent()
     assertFalse(vm.loaded.reminderOn)
     assertTrue(EVENT_ID !in reminders.scheduled)
+    assertNull(vm.attendanceFeedback.value)
   }
+
+  @Test
+  fun anOldReminderCleanupRetry_afterRegisteringAgain_cancelsNeitherTheRegistrationNorItsReminder() =
+      runTest {
+        reminders.scheduled[EVENT_ID] =
+            EventReminder(EVENT_ID, event.title, event.startTime, STUDENT)
+        reminders.fail = true
+        val vm = open()
+        runCurrent()
+        vm.cancelThroughTheSheet()
+        runCurrent()
+        assertEquals(
+            AttendanceMessage.REMINDER_CLEANUP_FAILED,
+            vm.attendanceFeedback.value?.message,
+        )
+
+        // Going again before tapping the old Snackbar's Retry.
+        reminders.fail = false
+        vm.onImGoing()
+        runCurrent()
+        assertEquals(Attendance.GOING, vm.loaded.attendance)
+        vm.onRetryReminderCleanup()
+        runCurrent()
+
+        assertEquals(Attendance.GOING, vm.loaded.attendance)
+        assertTrue(EVENT_ID in reminders.scheduled)
+        assertTrue(vm.loaded.reminderOn)
+      }
 
   @Test
   fun aStaleInitialRead_neverOverwritesAUserActionThatCameFirst() = runTest {
