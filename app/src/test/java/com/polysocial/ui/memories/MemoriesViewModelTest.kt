@@ -268,6 +268,7 @@ class MemoriesViewModelTest {
       runTest(main.dispatcher) {
         registrations.delegate.readFailure = true
         events.privateEventsFailure = true
+        events.organizedPublicEventsFailure = true
 
         assertEquals(MemoriesUiState.Failed, viewModel().uiState.value)
       }

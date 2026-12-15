@@ -307,6 +307,7 @@ class MemoriesRepositoryTest {
   fun isAnErrorWhenTheChosenEventsCantBeRead() = runTest {
     registrations.readFailure = true
     events.delegate.privateEventsFailure = true
+    events.delegate.organizedPublicEventsFailure = true
 
     assertEquals(MemoriesResult.Error, collect().first.last())
   }
