@@ -25,7 +25,6 @@ import com.polysocial.model.photo.AlbumPhotos
 import com.polysocial.model.photo.CachedPhotoReader
 import com.polysocial.model.photo.LocalUpload
 import com.polysocial.model.photo.Photo
-import com.polysocial.model.photo.PhotoBytesResult
 import com.polysocial.model.photo.PhotoCache
 import com.polysocial.model.photo.PhotoRepository
 import com.polysocial.model.photo.PhotoStatus
@@ -53,10 +52,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 
 /** A tile's thumbnail (Figma "Album / Photo tile"). */
 sealed interface AlbumThumbnail {
@@ -146,9 +142,11 @@ constructor(
   private val eventId = savedStateHandle.get<String>(EventDetailViewModel.EVENT_ID_ARG).orEmpty()
   private val attempts = MutableStateFlow(0)
 
-  /** The thumbnails read or being read, by photo and upload ([keyOf]). */
-  private val thumbnails = MutableStateFlow<Map<Pair<String, String>, AlbumThumbnail>>(emptyMap())
-  private val reads = Semaphore(PARALLEL_READS)
+  // A read that finished for a photo deleted meanwhile prunes the cache again.
+  private val thumbnails =
+      ThumbnailReads(viewModelScope, reader, PARALLEL_READS) {
+        serverListing?.let { cache.keepOnly(eventId, it, clock.instant()) }
+      }
 
   // The last values seen, so the screen comes back without loading again (Back from a photo,
   // the app in the background for more than STOP_TIMEOUT_MILLIS, or Retry).
@@ -158,11 +156,6 @@ constructor(
 
   /** The last server listing, to prune the cache again after a read it overtook. */
   private var serverListing: List<Photo>? = null
-
-  /** What the last [readThumbnails] saw, to read a missing thumbnail again only when it changes. */
-  private var lastReady: List<Photo>? = null
-  private var lastOnline = false
-  private var retryMissing = false
 
   /** Whether the device was online at the last listing, for [addPhotos] and [retryUpload]. */
   private var online = true
@@ -198,7 +191,7 @@ constructor(
 
   /** Retry: reads the album again, and the thumbnails that couldn't be read while online. */
   fun retry() {
-    retryMissing = true
+    thumbnails.retryMissing()
     attempts.value++
   }
 
@@ -317,7 +310,7 @@ constructor(
           )
           .onEach { online = it.online }
           .onEach(::readThumbnails)
-          .combine(thumbnails, ::stateOf)
+          .combine(thumbnails.thumbnails, ::stateOf)
           .distinctUntilChanged()
 
   /** What the screen shows, before the thumbnails. [album] is null until the first listing. */
@@ -383,41 +376,7 @@ constructor(
    */
   private fun readThumbnails(snapshot: Snapshot) {
     if (snapshot.album !is AlbumPhotos.Photos) return
-    val listed = snapshot.ready
-    val keys = listed.map(::keyOf).toSet()
-    val rereadMissing = snapshot.online && (retryMissing || !lastOnline || listed != lastReady)
-    retryMissing = false
-    lastOnline = snapshot.online
-    lastReady = listed
-    val toRead = mutableListOf<Photo>()
-    thumbnails.update { current ->
-      toRead.clear()
-      val kept = current.filterKeys { it in keys }.toMutableMap()
-      for (photo in listed) {
-        val thumbnail = kept[keyOf(photo)]
-        if (thumbnail == null || (thumbnail is AlbumThumbnail.Missing && rereadMissing)) {
-          kept[keyOf(photo)] = AlbumThumbnail.Loading
-          toRead += photo
-        }
-      }
-      kept
-    }
-    for (photo in toRead) viewModelScope.launch { read(photo) }
-  }
-
-  private suspend fun read(photo: Photo) {
-    val result = reads.withPermit { reader.thumbnail(photo) }
-    val thumbnail =
-        if (result is PhotoBytesResult.Bytes) AlbumThumbnail.Shown(result.bytes)
-        else AlbumThumbnail.Missing
-    var stillListed = false
-    thumbnails.update {
-      stillListed = keyOf(photo) in it
-      if (stillListed) it + (keyOf(photo) to thumbnail) else it
-    }
-    // Deleted while it was read: the listing that removed it may have pruned the cache before this
-    // read stored its thumbnail, so prune it again.
-    if (!stillListed) serverListing?.let { cache.keepOnly(eventId, it, clock.instant()) }
+    thumbnails.show(snapshot.ready, snapshot.online)
   }
 
   private fun stateOf(
@@ -438,10 +397,7 @@ constructor(
                     title = snapshot.header?.title,
                     date = snapshot.header?.date,
                     wereThere = snapshot.wereThere,
-                    tiles =
-                        snapshot.ready.map {
-                          AlbumTile(it, thumbnails[keyOf(it)] ?: AlbumThumbnail.Loading)
-                        },
+                    tiles = snapshot.ready.map { AlbumTile(it, thumbnailOf(thumbnails, it)) },
                     offline = album.fromCache && !snapshot.online,
                     adding = addingOf(snapshot, album.photos),
                     uploads = uploadTilesOf(auth.currentUser()?.uid, album.photos, snapshot.local),
@@ -461,8 +417,6 @@ constructor(
         zone = clock.zone,
     )
   }
-
-  private fun keyOf(photo: Photo) = photo.id to photo.uploadId
 
   companion object {
     /** How long the first listing may take before the album says it couldn't load (#194). */
