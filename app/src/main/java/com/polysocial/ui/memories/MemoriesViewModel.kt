@@ -86,7 +86,11 @@ constructor(
     private val clock: Clock,
 ) : ViewModel() {
   private val attempts = MutableStateFlow(0)
-  private val thumbnails = ThumbnailReads(viewModelScope, reader, AlbumViewModel.PARALLEL_READS)
+  // A read that finished for a photo deleted meanwhile prunes the cache again.
+  private val thumbnails =
+      ThumbnailReads(viewModelScope, reader, AlbumViewModel.PARALLEL_READS) {
+        memories.pruneCache()
+      }
 
   /** The last listing, so the screen comes back without loading again. */
   private var lastListing: MemoriesResult.Memories? = null

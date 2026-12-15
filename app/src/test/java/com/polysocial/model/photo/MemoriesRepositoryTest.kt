@@ -41,9 +41,10 @@ class MemoriesRepositoryTest {
   private val registrations = FakeRegistrationRepository(currentUid = STUDENT)
   private val events = GatedEvents(FakeEventRepository(currentUid = STUDENT, now = NOW))
   private val photos = RecordingPhotos(FakePhotoRepository(currentUid = STUDENT, now = NOW))
+  private val cache = FakePhotoCache()
   private val clock = Clock.fixed(NOW, ZoneOffset.UTC)
   private val repository =
-      MemoriesRepository(ChosenEventsRepository(registrations, events), photos, clock)
+      MemoriesRepository(ChosenEventsRepository(registrations, events), photos, cache, clock)
 
   /** A public event [id] that started [startedAgo] before [NOW] and lasted [length]. */
   private fun event(id: String, startedAgo: Duration, length: Duration? = Duration.ofHours(3)) =
@@ -195,6 +196,70 @@ class MemoriesRepositoryTest {
     seed(photo(private, 0, Duration.ofHours(20)))
 
     assertEquals(listOf("private"), collect().first.lastMemories().ids())
+  }
+
+  @Test
+  fun isNeverComplete_whenOneOfTheChosenEventsReadsFails() = runTest {
+    // The registrations can't be read; the private events the student organizes still can.
+    val private =
+        event("private", startedAgo = Duration.ofDays(1))
+            .copy(isPrivate = true, organizerIds = listOf(STUDENT), allowedUids = listOf(STUDENT))
+    events.delegate.seed(private)
+    seed(photo(private, 0, Duration.ofHours(20)))
+    registrations.readFailure = true
+
+    val memories = collect().first.lastMemories()
+
+    assertEquals(listOf("private"), memories.ids())
+    assertFalse(memories.complete)
+  }
+
+  @Test
+  fun aServerListing_removesTheCachedThumbnailsOfPhotosNoLongerInIt() = runTest {
+    val past = event("past", startedAgo = Duration.ofDays(1))
+    choose(past)
+    val kept = photo(past, 0, Duration.ofHours(20))
+    val deleted = photo(past, 1, Duration.ofHours(19))
+    seed(kept)
+    cache.store(kept, PhotoFile.THUMBNAIL, byteArrayOf(1), cache.session)
+    cache.store(deleted, PhotoFile.THUMBNAIL, byteArrayOf(2), cache.session)
+
+    collect()
+
+    assertTrue(cache.contains(kept, PhotoFile.THUMBNAIL))
+    assertFalse(cache.contains(deleted, PhotoFile.THUMBNAIL))
+  }
+
+  @Test
+  fun aListingFromTheCache_removesNothing() = runTest {
+    // The cache's listing may lack photos added meanwhile, so only the server's prunes.
+    val past = event("past", startedAgo = Duration.ofDays(1))
+    choose(past)
+    val listed = photo(past, 0, Duration.ofHours(20))
+    val notListed = photo(past, 1, Duration.ofHours(19))
+    seed(listed)
+    photos.delegate.fromCache = true
+    cache.store(notListed, PhotoFile.THUMBNAIL, byteArrayOf(2), cache.session)
+
+    collect()
+
+    assertTrue(cache.contains(notListed, PhotoFile.THUMBNAIL))
+  }
+
+  @Test
+  fun pruneCache_removesAThumbnailStoredAfterItsPhotoLeftTheListing() = runTest {
+    val past = event("past", startedAgo = Duration.ofDays(1))
+    choose(past)
+    val listed = photo(past, 0, Duration.ofHours(20))
+    seed(listed)
+    collect()
+    // A read that started before the photo was deleted stores its thumbnail after the listing.
+    val late = photo(past, 1, Duration.ofHours(19))
+    cache.store(late, PhotoFile.THUMBNAIL, byteArrayOf(2), cache.session)
+
+    repository.pruneCache()
+
+    assertFalse(cache.contains(late, PhotoFile.THUMBNAIL))
   }
 
   @Test

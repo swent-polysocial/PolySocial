@@ -13,6 +13,8 @@ import com.polysocial.model.photo.FakePhotoRepository
 import com.polysocial.model.photo.MemoriesRepository
 import com.polysocial.model.photo.Photo
 import com.polysocial.model.photo.PhotoBytesResult
+import com.polysocial.model.photo.PhotoFile
+import com.polysocial.model.photo.PhotoRepository
 import com.polysocial.model.photo.PhotoStatus
 import com.polysocial.model.photo.PreparedPhoto
 import com.polysocial.model.photo.photoId
@@ -28,6 +30,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -69,11 +72,16 @@ class MemoriesViewModelTest {
   private val cache = FakePhotoCache()
   private val network = FakeNetworkMonitor(online = true)
 
-  private fun TestScope.viewModel(): MemoriesViewModel {
+  private fun TestScope.viewModel(repository: PhotoRepository = photos): MemoriesViewModel {
     val vm =
         MemoriesViewModel(
-            MemoriesRepository(ChosenEventsRepository(registrations, events), photos, clock),
-            CachedPhotoReader(photos, cache, clock),
+            MemoriesRepository(
+                ChosenEventsRepository(registrations, events),
+                repository,
+                cache,
+                clock,
+            ),
+            CachedPhotoReader(repository, cache, clock),
             network,
             clock,
         )
@@ -141,6 +149,21 @@ class MemoriesViewModelTest {
 
         assertTrue(state.events.isEmpty())
         assertFalse(state.offline)
+      }
+
+  @Test
+  fun whenTheRegistrationsCantBeRead_andNothingIsShown_itOffersTryAgain() =
+      runTest(main.dispatcher) {
+        // Not "No memories yet": the events the student went to may be among those not read.
+        went("climbing", "Climbing night", daysAgo = 3)
+        registrations.delegate.readFailure = true
+        val vm = viewModel()
+        assertEquals(MemoriesUiState.Loading, vm.uiState.value)
+
+        advanceTimeBy(MemoriesViewModel.LOAD_TIMEOUT_MILLIS)
+        runCurrent()
+
+        assertEquals(MemoriesUiState.Failed, vm.uiState.value)
       }
 
   @Test
@@ -339,6 +362,33 @@ class MemoriesViewModelTest {
         runCurrent()
 
         assertTrue(loaded(vm).events.single().tiles.single().thumbnail is AlbumThumbnail.Shown)
+      }
+
+  @Test
+  fun aPhotoDeletedWhileItsThumbnailIsRead_isNeitherShownNorKeptOnThePhone() =
+      runTest(main.dispatcher) {
+        val climbing = went("climbing", "Climbing night", daysAgo = 3)
+        val photo = seed(climbing, 0, hoursAgo = 70)
+        val gate = CompletableDeferred<Unit>()
+        // Like Storage, whose files outlive their document until deletePhotoFiles runs.
+        val lagging =
+            object : PhotoRepository by photos {
+              override suspend fun readThumbnail(photo: Photo): PhotoBytesResult {
+                gate.await()
+                return PhotoBytesResult.Bytes(byteArrayOf(1))
+              }
+            }
+        val vm = viewModel(lagging)
+        assertEquals(AlbumThumbnail.Loading, loaded(vm).events.single().tiles.single().thumbnail)
+
+        photos.currentUid = "someone"
+        photos.delete(photo)
+        runCurrent()
+        gate.complete(Unit)
+        runCurrent()
+
+        assertTrue(loaded(vm).events.isEmpty())
+        assertFalse(cache.contains(photo, PhotoFile.THUMBNAIL))
       }
 
   @Test
