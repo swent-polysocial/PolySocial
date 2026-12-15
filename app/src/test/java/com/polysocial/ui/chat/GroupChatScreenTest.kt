@@ -9,10 +9,13 @@
 // Contributors: OpenAI Codex (group outbox handoff and online fallback tests, #641).
 // Contributors: Claude (Opus 5.5, Anthropic) (pending and Not sent messages on screen, #642).
 // Contributors: Claude (Opus 5.5, Anthropic) (the sync note, #643).
+// Contributors: Gemini 4 Neon (high), under @LucasPintoRicardo's supervision and approval
+// (tests for tapping the group chat event header to open Event detail, #689).
 package com.polysocial.ui.chat
 
 import android.content.Context
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -22,6 +25,7 @@ import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -914,6 +918,38 @@ class GroupChatScreenTest {
     assertEquals("", viewModel.state.value.draft.text)
   }
 
+  @Test
+  fun tappingTheEventHeaderOpensTheEventWhenLoaded() {
+    var opened = 0
+    show(onOpenEvent = { opened++ })
+
+    compose
+        .onNodeWithContentDescription(
+            context.getString(R.string.chat_open_event),
+            useUnmergedTree = true,
+        )
+        .assertIsDisplayed()
+    tap(GroupChatTags.EVENT_HEADER)
+
+    assertEquals(1, opened)
+  }
+
+  @Test
+  fun eventHeaderIsNotClickableWhenTheEventIsUnavailable() {
+    var opened = 0
+    events.remove(EVENT)
+    show(onOpenEvent = { opened++ })
+
+    compose
+        .onNodeWithContentDescription(
+            context.getString(R.string.chat_open_event),
+            useUnmergedTree = true,
+        )
+        .assertDoesNotExist()
+    compose.onNodeWithTag(GroupChatTags.EVENT_HEADER).assertHasNoClickAction()
+    assertEquals(0, opened)
+  }
+
   private fun show(
       repository: MessageRepository = messages,
       groupRepository: GroupRepository = groups,
@@ -921,6 +957,7 @@ class GroupChatScreenTest {
       profileRepository: PublicProfileRepository = profiles,
       chatOutbox: ChatOutbox = emptyChatOutbox(),
       syncOutbox: ChatOutbox = emptyChatOutbox(),
+      onOpenEvent: (() -> Unit)? = null,
   ): GroupChatViewModel {
     val viewModel =
         GroupChatViewModel(
@@ -944,6 +981,7 @@ class GroupChatScreenTest {
       PolySocialTheme {
         GroupChatRoute(
             onBack = {},
+            onOpenEvent = onOpenEvent,
             viewModel = viewModel,
             syncViewModel = syncViewModel,
         )

@@ -1,4 +1,6 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, #364; a one-to-one row, #432).
+// Contributors: Gemini 4 Neon (high), under @LucasPintoRicardo's supervision and approval
+// (opening Event detail from a group chat in the Chats tab, #689).
 package com.polysocial.ui.navigation
 
 import androidx.activity.ComponentActivity
@@ -56,8 +58,14 @@ class ChatsNavigationTest {
                 }
               }
             },
-            groupChatContent = { onBack ->
-              TextButton(onBack, Modifier.testTag(CHAT)) { Text("Group chat") }
+            eventDetailContent = { nav ->
+              TextButton(nav.onBack, Modifier.testTag(EVENT_DETAIL)) { Text("Event detail") }
+            },
+            groupChatContent = { onBack, onOpenEvent ->
+              Column {
+                TextButton(onBack, Modifier.testTag(CHAT)) { Text("Group chat") }
+                TextButton(onOpenEvent, Modifier.testTag(OPEN_EVENT)) { Text("Open event") }
+              }
             },
             oneToOneChatContent = { onBack ->
               TextButton(onBack, Modifier.testTag(ONE_TO_ONE_CHAT)) { Text("Chat with Léa") }
@@ -107,8 +115,34 @@ class ChatsNavigationTest {
     composeTestRule.onNodeWithTag(Tab.CHATS.navItemTag).assertIsSelected()
   }
 
+  @Test
+  fun aGroupChatsEventHeader_opensItsEventDetailInChatsTab_andBackReturnsToChat() {
+    composeTestRule.onNodeWithTag(Tab.CHATS.navItemTag).performClick()
+    composeTestRule.onNodeWithTag(OPEN_CHAT).performClick()
+    composeTestRule.onNodeWithTag(OPEN_EVENT).performClick()
+
+    composeTestRule.onNodeWithTag(EVENT_DETAIL).assertIsDisplayed()
+    composeTestRule.runOnIdle {
+      val entry = navController.currentBackStackEntry!!
+      assertEquals(Tab.CHATS.eventDetailRoute, entry.destination.route)
+      assertEquals("party", entry.arguments?.getString(EventDetailViewModel.EVENT_ID_ARG))
+    }
+
+    composeTestRule.onNodeWithTag(EVENT_DETAIL).performClick()
+
+    composeTestRule.onNodeWithTag(CHAT).assertIsDisplayed()
+    composeTestRule.runOnIdle {
+      assertEquals(
+          Tab.CHATS.groupChatRoute,
+          navController.currentBackStackEntry?.destination?.route,
+      )
+    }
+  }
+
   private companion object {
     const val OPEN_CHAT = "open_chat"
+    const val OPEN_EVENT = "open_event"
+    const val EVENT_DETAIL = "event_detail"
     const val OPEN_ONE_TO_ONE = "open_one_to_one"
     const val ONE_TO_ONE_CHAT = "one_to_one_chat"
     const val PAIR = "lea~me"

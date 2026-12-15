@@ -74,7 +74,9 @@ class AppBarActionTest {
                 }
               }
             },
-            groupChatContent = { Text("Group chat", Modifier.testTag(GROUP_CHAT_STUB_TAG)) },
+            groupChatContent = { _, _ ->
+              Text("Group chat", Modifier.testTag(GROUP_CHAT_STUB_TAG))
+            },
             oneToOneChatContent = { Text("Direct chat", Modifier.testTag(ONE_TO_ONE_STUB_TAG)) },
             mapContent = { _, _ -> TabRootScreen(Tab.MAP) },
         )

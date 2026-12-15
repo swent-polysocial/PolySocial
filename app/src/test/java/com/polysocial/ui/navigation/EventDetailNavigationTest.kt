@@ -13,6 +13,8 @@
 // Contributors: OpenAI Codex (updated the roster navigation seam for chat, #238).
 // Contributors: Claude (Opus 5.5, Anthropic) (tested opening and leaving the Entrance QR, #468);
 // Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Gemini 4 Neon (high), under @LucasPintoRicardo's supervision and approval
+// (tested popping back to existing Event detail from group chat header, #689).
 package com.polysocial.ui.navigation
 
 import androidx.activity.ComponentActivity
@@ -237,9 +239,14 @@ class EventDetailNavigationTest {
             myProfileContent = { onBack, _ ->
               Button(onClick = onBack, modifier = Modifier.testTag("my_profile_back")) {}
             },
-            groupChatContent = { onBack ->
-              Button(onClick = onBack, modifier = Modifier.testTag("chat_back")) {
-                Text(navController.currentBackStackEntry?.arguments?.getString("groupId").orEmpty())
+            groupChatContent = { onBack, onOpenEvent ->
+              Column {
+                Button(onClick = onBack, modifier = Modifier.testTag("chat_back")) {
+                  Text(
+                      navController.currentBackStackEntry?.arguments?.getString("groupId").orEmpty()
+                  )
+                }
+                Button(onClick = onOpenEvent, modifier = Modifier.testTag("chat_open_event")) {}
               }
             },
         )
@@ -262,6 +269,19 @@ class EventDetailNavigationTest {
     composeTestRule.onNodeWithTag("finish_leave_group").performClick()
 
     composeTestRule.onNodeWithTag(DETAIL_ID, useUnmergedTree = true).assertTextEquals(trickyId)
+  }
+
+  @Test
+  fun tappingEventHeaderFromRosterChat_returnsToExistingEventDetail() {
+    composeTestRule.onNodeWithTag(EventsTags.card(trickyId)).performClick()
+    composeTestRule.onNodeWithTag("open_group_roster").performClick()
+    composeTestRule.onNodeWithTag("open_chat").performClick()
+
+    composeTestRule.onNodeWithTag("chat_open_event").performClick()
+
+    composeTestRule.onNodeWithTag(DETAIL_ID, useUnmergedTree = true).assertTextEquals(trickyId)
+    composeTestRule.onNodeWithTag(DETAIL).performClick()
+    composeTestRule.onNodeWithTag(EventsTags.card(trickyId)).assertIsDisplayed()
   }
 
   @Test
