@@ -1,6 +1,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests of the entrance QR scan, #470;
 // read the camera-off text from its resource, #470 review); Ayoub Fechtane (directed and owns
 // them).
+// Contributors: OpenAI Codex (covered unavailable scanner Settings, #664).
 package com.polysocial.ui.event.checkin
 
 import android.Manifest
@@ -72,6 +73,7 @@ class EntranceScanScreenTest {
   private val scanner = FakeQrScanner()
   private val calls = mutableListOf<String>()
   private val tags = EntranceScanTags.scanner
+  private var settingsAvailable = true
 
   private fun show(state: EntranceScanState, access: CameraAccess = CameraAccess.GRANTED) {
     compose.setContent {
@@ -84,7 +86,10 @@ class EntranceScanScreenTest {
             onCode = { calls += "code" },
             onCameraError = { calls += "camera error" },
             onSheetAction = { calls += "action" },
-            onOpenSettings = { calls += "settings" },
+            onOpenSettings = {
+              calls += "settings"
+              settingsAvailable
+            },
         )
       }
     }
@@ -121,7 +126,7 @@ class EntranceScanScreenTest {
             onCode = {},
             onCameraError = {},
             onSheetAction = { calls += "action" },
-            onOpenSettings = {},
+            onOpenSettings = { true },
         )
       }
     }
@@ -144,6 +149,20 @@ class EntranceScanScreenTest {
 
     assertEquals(List(sheets.size) { listOf("action", "close") }.flatten(), calls)
     assertEquals("The camera is paused under a sheet", false, scanner.scanning)
+  }
+
+  @Test
+  fun unavailableSettings_leavesTheScannerClosedAndLetsTheStudentRetry() {
+    settingsAvailable = false
+    show(EntranceScanState.Scanning, CameraAccess.DENIED)
+
+    compose.onNodeWithTag(tags.openSettings).performClick()
+    compose.onNodeWithText("Couldn’t open Settings.").assertIsDisplayed()
+    compose.onNodeWithTag(tags.camera).assertDoesNotExist()
+
+    compose.runOnIdle { settingsAvailable = true }
+    compose.onNodeWithTag(tags.openSettings).performClick()
+    compose.onNodeWithText("Couldn’t open Settings.").assertDoesNotExist()
   }
 
   @Test

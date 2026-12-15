@@ -1,5 +1,6 @@
 // Contributors: Claude Opus 5.5 (the shared "Open settings" intent, #359); Konstantinos Perdikeas
 // (directed, reviewed and owns it).
+// Contributors: OpenAI Codex (handled restricted Settings launches, #664).
 package com.polysocial.ui.common
 
 import android.content.ActivityNotFoundException
@@ -23,5 +24,7 @@ fun Context.openAppSettings(): Boolean =
       )
       true
     } catch (e: ActivityNotFoundException) {
+      false
+    } catch (e: SecurityException) {
       false
     }

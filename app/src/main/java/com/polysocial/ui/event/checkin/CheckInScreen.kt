@@ -4,6 +4,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (Scan entrance QR opens the scanner, #470; one
 // shared set of the screens offering it, #470 review; its time format shared with the group
 // screen, #471); Ayoub Fechtane (directed and owns it).
+// Contributors: OpenAI Codex (reused the shared Settings failure string, #664).
 package com.polysocial.ui.event.checkin
 
 import androidx.annotation.DrawableRes
@@ -123,7 +124,7 @@ internal fun CheckInScreen(
       }.takeUnless { showingWindow }
   val snackbar = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
-  val settingsUnavailable = stringResource(R.string.check_in_settings_unavailable)
+  val settingsUnavailable = stringResource(R.string.settings_unavailable)
   fun showMessage(message: String) {
     snackbar.currentSnackbarData?.dismiss()
     scope.launch { snackbar.showSnackbar(message) }

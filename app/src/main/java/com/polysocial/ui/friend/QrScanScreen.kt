@@ -3,6 +3,7 @@
 // states, which this file holds); Konstantinos Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (shared it with the entrance QR scan, #470); Ayoub
 // Fechtane (directed and owns that change).
+// Contributors: OpenAI Codex (made unavailable Settings visible to both QR scanners, #664).
 package com.polysocial.ui.friend
 
 import android.Manifest
@@ -167,7 +168,7 @@ fun QrScanContent(
     onCode: (String) -> Unit,
     onCameraError: () -> Unit,
     onSheetAction: () -> Unit,
-    onOpenSettings: () -> Unit,
+    onOpenSettings: () -> Boolean,
 ) {
   Box(Modifier.fillMaxSize()) {
     if (access == CameraAccess.DENIED) {
@@ -413,8 +414,9 @@ private fun CameraOff(
     texts: QrScanTexts,
     tags: QrScanTags,
     onClose: () -> Unit,
-    onOpenSettings: () -> Unit,
+    onOpenSettings: () -> Boolean,
 ) {
+  var settingsUnavailable by rememberSaveable { mutableStateOf(false) }
   Column(Modifier.fillMaxSize().background(Bg).testTag(tags.cameraOff)) {
     ScanHeader(texts.title, tags, onClose, dark = false)
     Column(
@@ -439,11 +441,15 @@ private fun CameraOff(
       Title(R.string.scan_friend_camera_off_title, TextAlign.Center)
       Spacer(Modifier.height(12.dp))
       Body(stringResource(texts.cameraOffBody), TextAlign.Center)
+      if (settingsUnavailable) {
+        Spacer(Modifier.height(12.dp))
+        Body(stringResource(R.string.settings_unavailable), TextAlign.Center)
+      }
     }
     Actions(
         primary = R.string.scan_friend_open_settings,
         primaryTag = tags.openSettings,
-        onPrimary = onOpenSettings,
+        onPrimary = { settingsUnavailable = !onOpenSettings() },
         back = texts.back,
         backTag = tags.back,
         onBack = onClose,

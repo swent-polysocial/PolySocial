@@ -1,5 +1,6 @@
 // Contributors: Claude Opus 5.5 (wrote these tests, #359); Konstantinos Perdikeas (directed,
 // reviewed and owns them).
+// Contributors: OpenAI Codex (covered Settings blocked by device policy, #664).
 package com.polysocial.ui.common
 
 import android.content.ActivityNotFoundException
@@ -38,6 +39,17 @@ class AppSettingsTest {
         mockk<Context> {
           every { packageName } returns "com.polysocial"
           every { startActivity(any()) } throws ActivityNotFoundException()
+        }
+
+    assertFalse(context.openAppSettings())
+  }
+
+  @Test
+  fun whenTheDeviceDisallowsSettings_returnsFalseInsteadOfCrashing() {
+    val context =
+        mockk<Context> {
+          every { packageName } returns "com.polysocial"
+          every { startActivity(any()) } throws SecurityException()
         }
 
     assertFalse(context.openAppSettings())

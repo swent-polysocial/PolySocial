@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Contributors: OpenAI Codex (GPT-6.2 Sol, high; adapted Figma copy for #469 under Lucas Pinto Ricardo’s supervision and approval). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the entrance QR scan's texts, #470, to check against Figma section 20, frames 07 to 10; matched the camera-off and expired texts to frames 08 and 10, #470 review); Ayoub Fechtane (directed and owns them). -->
+<!-- Contributors: OpenAI Codex (moved the Settings failure string to shared resources, #664). -->
 <resources>
     <string name="check_in_title">Check in</string>
     <string name="check_in_entry_body">Arrived? Check in so your group knows.</string>
@@ -62,5 +63,4 @@
     <string name="check_in_back_to_event">Back to event</string>
     <string name="check_in_try_again">Try again</string>
     <string name="check_in_open_settings">Open settings</string>
-    <string name="check_in_settings_unavailable">Couldn’t open Settings.</string>
 </resources>

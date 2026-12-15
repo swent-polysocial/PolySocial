@@ -1,6 +1,7 @@
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared test doubles, #502).
 // Contributors: Claude Opus 5.5 (wrote these tests, #359); Konstantinos Perdikeas (directed,
 // reviewed and owns them).
+// Contributors: OpenAI Codex (provided the Settings launch result for the scanner fixture, #664).
 package com.polysocial.ui.friend
 
 import androidx.activity.ComponentActivity
@@ -42,7 +43,7 @@ class ScanFriendViewfinderTest {
             {},
             {},
             {},
-            {},
+            { true },
             {},
         )
       }

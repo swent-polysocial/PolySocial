@@ -1,5 +1,6 @@
 // Contributors: Claude (wrote these tests for the location picker screen, #111; pin tip and
 // small-window results after review).
+// Contributors: OpenAI Codex (covered failure and recovery opening Settings, #664).
 package com.polysocial.ui.event.create
 
 import android.app.Application
@@ -51,6 +52,7 @@ class LocationPickerScreenTest {
   @get:Rule val composeTestRule = createAndroidComposeRule<ComponentActivity>()
 
   private val calls = mutableListOf<String>()
+  private var settingsAvailable = true
   private var selected: Place? = null
   private var query: String? = null
   private var mapCamera: CameraRequest? = null
@@ -63,7 +65,10 @@ class LocationPickerScreenTest {
           onQueryChange = { query = it },
           onSearch = { calls += "search" },
           onResultSelect = { selected = it },
-          onAllowInSettings = { calls += "settings" },
+          onAllowInSettings = {
+            calls += "settings"
+            settingsAvailable
+          },
           onMyLocation = { calls += "my location" },
           onUseLocation = { calls += "use" },
           onCenterSettled = { calls += "settled $it" },
@@ -121,6 +126,21 @@ class LocationPickerScreenTest {
     node(LocationPickerTags.MY_LOCATION).assertDoesNotExist()
     composeTestRule.onNodeWithText(text(R.string.location_picker_allow_in_settings)).performClick()
     assertEquals(listOf("settings"), calls)
+  }
+
+  @Test
+  fun unavailableSettings_showsAnErrorAndAllowsAnotherAttempt() {
+    settingsAvailable = false
+    show(LocationPickerUiState(hasLocationAccess = false))
+
+    node(LocationPickerTags.BANNER_ACTION).performClick()
+    assertShown(text(R.string.settings_unavailable))
+    node(LocationPickerTags.USE).assertIsDisplayed()
+
+    composeTestRule.runOnIdle { settingsAvailable = true }
+    node(LocationPickerTags.BANNER_ACTION).performClick()
+    assertNotShown(text(R.string.settings_unavailable))
+    assertShown(text(R.string.location_picker_access_off_body))
   }
 
   // ---------- Search ----------

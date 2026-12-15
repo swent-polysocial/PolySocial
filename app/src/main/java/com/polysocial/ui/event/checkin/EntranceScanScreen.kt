@@ -1,5 +1,6 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the entrance QR scan on #359's shared scanner, #470);
 // Ayoub Fechtane (directed and owns it).
+// Contributors: OpenAI Codex (forwarded Settings launch results, #664).
 package com.polysocial.ui.event.checkin
 
 import androidx.compose.foundation.layout.Box
@@ -48,7 +49,7 @@ internal fun EntranceScanScreen(
     onCode: (String) -> Unit,
     onCameraError: () -> Unit,
     onSheetAction: () -> Unit,
-    onOpenSettings: () -> Unit,
+    onOpenSettings: () -> Boolean,
 ) {
   val problem = (state as? EntranceScanState.Problem)?.problem
   Box(Modifier.fillMaxSize().testTag(EntranceScanTags.SCREEN)) {

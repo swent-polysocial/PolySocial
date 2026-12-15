@@ -5,6 +5,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (its card moved to the shared FriendCardScreen, #452).
 // Contributors: Claude (Opus 5.5, Anthropic) (its camera, sheets and permission moved to the shared
 // QrScanScreen.kt, #470); Ayoub Fechtane (directed and owns that change).
+// Contributors: OpenAI Codex (forwarded Settings launch results, #664).
 package com.polysocial.ui.friend
 
 import androidx.activity.compose.BackHandler
@@ -63,7 +64,7 @@ fun ScanFriendScreen(
     onCode: (String) -> Unit,
     onScanAgain: () -> Unit,
     onButton: () -> Unit,
-    onOpenSettings: () -> Unit,
+    onOpenSettings: () -> Boolean,
     onCameraError: () -> Unit,
 ) {
   Box(Modifier.fillMaxSize().testTag(C.Tag.scan_friend_screen)) {

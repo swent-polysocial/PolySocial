@@ -2,11 +2,9 @@
 // Contributors: Claude (location picker screen from the Figma "Pick location" frames, section 04,
 // #111; pin tip on the map center and scrollable results after review; the shared primary button,
 // #251).
+// Contributors: OpenAI Codex (handled unavailable Settings in the location picker, #664).
 package com.polysocial.ui.event.create
 
-import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -47,7 +45,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,6 +85,7 @@ import com.polysocial.R
 import com.polysocial.model.event.Coordinates
 import com.polysocial.model.geocoding.Place
 import com.polysocial.ui.common.PrimaryButton
+import com.polysocial.ui.common.openAppSettings
 import com.polysocial.ui.map.mapboxTokenConfigured
 import com.polysocial.ui.theme.AccentSoft
 import com.polysocial.ui.theme.AccentText
@@ -135,7 +136,7 @@ data class LocationPickerActions(
     val onQueryChange: (String) -> Unit,
     val onSearch: () -> Unit,
     val onResultSelect: (Place) -> Unit,
-    val onAllowInSettings: () -> Unit,
+    val onAllowInSettings: () -> Boolean,
     val onMyLocation: () -> Unit,
     val onUseLocation: () -> Unit,
     val onCenterSettled: (Coordinates) -> Unit,
@@ -186,15 +187,7 @@ fun LocationPickerRoute(
               onQueryChange = viewModel::onQueryChange,
               onSearch = viewModel::onSearch,
               onResultSelect = viewModel::onResultSelect,
-              onAllowInSettings = {
-                context.startActivity(
-                    Intent(
-                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            Uri.fromParts("package", context.packageName, null),
-                        )
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-              },
+              onAllowInSettings = { context.openAppSettings() },
               onMyLocation = viewModel::onMyLocation,
               onUseLocation = viewModel::onUseLocation,
               onCenterSettled = viewModel::onPinMove,
@@ -385,11 +378,19 @@ private fun TopPanel(
         )
     PlaceSearchState.Idle ->
         if (!state.hasLocationAccess) {
+          var settingsUnavailable by rememberSaveable { mutableStateOf(false) }
           Banner(
               R.drawable.ic_location_access_off,
               stringResource(R.string.location_picker_access_off_title),
-              stringResource(R.string.location_picker_access_off_body),
-              action = R.string.location_picker_allow_in_settings to actions.onAllowInSettings,
+              stringResource(
+                  if (settingsUnavailable) R.string.settings_unavailable
+                  else R.string.location_picker_access_off_body
+              ),
+              action =
+                  R.string.location_picker_allow_in_settings to
+                      {
+                        settingsUnavailable = !actions.onAllowInSettings()
+                      },
           )
         } else {
           Box(

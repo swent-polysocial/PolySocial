@@ -44,6 +44,7 @@
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (unsending a one-to-one message in the privacy notice, #436). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (unsending a group chat message in the privacy notice, #440). -->
 <!-- Contributors: OpenAI Codex (GPT-6.2 Sol, high, removed obsolete verification copy). -->
+<!-- Contributors: OpenAI Codex (shared the Settings launch failure string, #664). -->
 <resources>
     <string name="app_start_loading">Loading your profile…</string>
     <string name="app_start_error_title">Couldn\'t load your profile</string>
@@ -430,4 +431,5 @@
     <string name="organization_loading">Loading your organization…</string>
     <string name="organization_error_title">Couldn’t load your organization</string>
     <string name="organization_error_message">Try again, or sign out and reopen your account.</string>
+    <string name="settings_unavailable">Couldn’t open Settings.</string>
 </resources>

@@ -4,6 +4,7 @@
 // them).
 // Contributors: Claude (Opus 5.5, Anthropic) (the "Couldn't connect" wording, #652); Konstantinos
 // Perdikeas (directed, reviewed and owns it).
+// Contributors: OpenAI Codex (updated scanner fixtures to report the Settings launch result, #664).
 package com.polysocial.ui.friend
 
 import androidx.activity.ComponentActivity
@@ -52,7 +53,10 @@ class ScanFriendScreenTest {
             onCode = { calls += "code:$it" },
             onScanAgain = { calls += "again" },
             onButton = { calls += "button" },
-            onOpenSettings = { calls += "settings" },
+            onOpenSettings = {
+              calls += "settings"
+              true
+            },
             onCameraError = { calls += "camera error" },
         )
       }
@@ -82,7 +86,7 @@ class ScanFriendScreenTest {
     var state by mutableStateOf<ScanFriendUiState>(ScanFriendUiState.Loading)
     compose.setContent {
       PolySocialTheme {
-        ScanFriendScreen(state, CameraAccess.GRANTED, scanner, {}, {}, {}, {}, {}, {})
+        ScanFriendScreen(state, CameraAccess.GRANTED, scanner, {}, {}, {}, {}, { true }, {})
       }
     }
     compose.onNodeWithTag(C.Tag.scan_friend_loading).assertIsDisplayed()
@@ -203,7 +207,7 @@ class ScanFriendScreenTest {
             {},
             { calls += "again" },
             {},
-            {},
+            { true },
             {},
         )
       }
@@ -266,7 +270,7 @@ class ScanFriendScreenTest {
     var state by mutableStateOf<ScanFriendUiState>(card(FriendButton.ADD))
     compose.setContent {
       PolySocialTheme {
-        ScanFriendScreen(state, CameraAccess.GRANTED, scanner, {}, {}, {}, {}, {}, {})
+        ScanFriendScreen(state, CameraAccess.GRANTED, scanner, {}, {}, {}, {}, { true }, {})
       }
     }
     for ((button, label, note) in expected) {
@@ -287,7 +291,7 @@ class ScanFriendScreenTest {
         mutableStateOf<ScanFriendUiState>(card(FriendButton.ADD, error = FriendActionError.OFFLINE))
     compose.setContent {
       PolySocialTheme {
-        ScanFriendScreen(state, CameraAccess.GRANTED, scanner, {}, {}, {}, {}, {}, {})
+        ScanFriendScreen(state, CameraAccess.GRANTED, scanner, {}, {}, {}, {}, { true }, {})
       }
     }
     compose.onNodeWithTag(C.Tag.scan_friend_note).assertTextEquals("Couldn’t connect. Try again.")
@@ -320,7 +324,7 @@ class ScanFriendScreenTest {
             {},
             {},
             {},
-            {},
+            { true },
             {},
         )
       }
