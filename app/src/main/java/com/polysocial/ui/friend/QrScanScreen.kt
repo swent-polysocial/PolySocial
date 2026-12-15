@@ -3,6 +3,8 @@
 // states, which this file holds); Konstantinos Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (shared it with the entrance QR scan, #470); Ayoub
 // Fechtane (directed and owns that change).
+// Contributors: Gemini 4 Neon (high), under @LucasPintoRicardo's supervision and approval
+// (full-screen camera preview with translucent viewfinder scrim overlay, #687).
 package com.polysocial.ui.friend
 
 import android.Manifest
@@ -37,15 +39,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -137,6 +148,7 @@ data class QrScanTags(
     val sheetTitle: String,
     val sheetAction: String,
     val back: String,
+    val viewfinder: String = "${camera}_viewfinder",
 )
 
 /** A sheet over the paused camera: why a scan did nothing, and its [action] (Scan again). */
@@ -189,7 +201,10 @@ fun QrScanContent(
   }
 }
 
-/** Figma "Scan a friend's code · Camera": the dark scanner with its frame and torch. */
+/**
+ * Figma "Scan a friend's code · Camera": full-screen live camera behind a translucent dark scrim
+ * with a clear rounded viewfinder window, white corner guides, and torch (#687).
+ */
 @Composable
 private fun CameraView(
     texts: QrScanTexts,
@@ -203,52 +218,90 @@ private fun CameraView(
     onCameraError: () -> Unit,
 ) {
   var torchOn by rememberSaveable { mutableStateOf(false) }
-  Column(
-      Modifier.fillMaxSize().background(Ink),
-      horizontalAlignment = Alignment.CenterHorizontally,
-  ) {
-    ScanHeader(texts.title, tags, onClose, dark = true)
-    // Scrolls in a short window (landscape), so the torch below always stays on screen.
-    Column(
-        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-      Spacer(Modifier.height(128.dp))
-      Box(Modifier.size(240.dp), contentAlignment = Alignment.Center) {
-        if (showCamera) {
-          scanner.Camera(
-              scanning = scanning,
-              torchOn = torchOn,
-              onCode = onCode,
-              onError = onCameraError,
-              modifier =
-                  Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp)).testTag(tags.camera),
-          )
-        } else {
-          Box(Modifier.fillMaxSize().background(CameraSurface, RoundedCornerShape(24.dp)))
-        }
-        ViewfinderCorners()
-        if (loading) LoadingOverlay(texts.loading, tags.loading)
+  var containerPosition by remember { mutableStateOf(Offset.Zero) }
+  var viewfinderInRoot by remember { mutableStateOf<Rect?>(null) }
+  val viewfinderCutout = viewfinderInRoot?.translate(-containerPosition.x, -containerPosition.y)
+  Box(
+      Modifier.fillMaxSize().background(Ink).onGloballyPositioned {
+        containerPosition = it.positionInRoot()
       }
-      Spacer(Modifier.height(27.dp))
-      Text(
-          stringResource(texts.heading),
-          color = Bg,
-          style = screenTextStyle(20, 25.2f, FontWeight.ExtraBold),
-          modifier = Modifier.semantics { heading() },
+  ) {
+    if (showCamera) {
+      scanner.Camera(
+          scanning = scanning,
+          torchOn = torchOn,
+          onCode = onCode,
+          onError = onCameraError,
+          modifier = Modifier.fillMaxSize().testTag(tags.camera),
       )
-      Spacer(Modifier.height(12.dp))
-      Text(
-          stringResource(texts.hint),
-          color = CameraHint,
-          textAlign = TextAlign.Center,
-          style = screenTextStyle(14, 21f),
-          modifier = Modifier.padding(horizontal = 30.dp),
-      )
+      CameraScrimOverlay(viewfinderCutout)
     }
-    Spacer(Modifier.height(16.dp))
-    TorchButton(torchOn, tags.torch) { torchOn = !torchOn }
-    Spacer(Modifier.height(31.dp))
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+      ScanHeader(texts.title, tags, onClose, dark = true)
+      // Scrolls in a short window (landscape), so the torch below always stays on screen.
+      Column(
+          Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+          horizontalAlignment = Alignment.CenterHorizontally,
+      ) {
+        Spacer(Modifier.height(128.dp))
+        Box(
+            Modifier.size(240.dp).testTag(tags.viewfinder).onGloballyPositioned {
+              viewfinderInRoot = it.boundsInRoot()
+            },
+            contentAlignment = Alignment.Center,
+        ) {
+          if (!showCamera) {
+            Box(
+                Modifier.fillMaxSize()
+                    .background(CameraSurface, RoundedCornerShape(ViewfinderRadius))
+            )
+          }
+          ViewfinderCorners()
+          if (loading) LoadingOverlay(texts.loading, tags.loading)
+        }
+        Spacer(Modifier.height(27.dp))
+        Text(
+            stringResource(texts.heading),
+            color = Bg,
+            style = screenTextStyle(20, 25.2f, FontWeight.ExtraBold),
+            modifier = Modifier.semantics { heading() },
+        )
+        Spacer(Modifier.height(12.dp))
+        Text(
+            stringResource(texts.hint),
+            color = CameraHint,
+            textAlign = TextAlign.Center,
+            style = screenTextStyle(14, 21f),
+            modifier = Modifier.padding(horizontal = 30.dp),
+        )
+      }
+      Spacer(Modifier.height(16.dp))
+      TorchButton(torchOn, tags.torch) { torchOn = !torchOn }
+      Spacer(Modifier.height(31.dp))
+    }
+  }
+}
+
+/**
+ * Dims the full-screen camera preview outside the rounded [cutout] window, leaving the viewfinder
+ * area completely clear. Uses a path difference rather than a clear blend mode so it renders
+ * reliably over both SurfaceView and TextureView camera previews.
+ */
+@Composable
+private fun CameraScrimOverlay(cutout: Rect?) {
+  Canvas(Modifier.fillMaxSize()) {
+    val fullScreen = Path().apply { addRect(Rect(Offset.Zero, size)) }
+    val scrimPath =
+        if (cutout != null && !cutout.isEmpty) {
+          val window =
+              Path().apply {
+                addRoundRect(RoundRect(cutout, CornerRadius(ViewfinderRadius.toPx())))
+              }
+          Path.combine(PathOperation.Difference, fullScreen, window)
+        } else {
+          fullScreen
+        }
+    drawPath(scrimPath, color = CameraScrim)
   }
 }
 
@@ -258,7 +311,7 @@ private fun BoxScope.ViewfinderCorners() {
   Canvas(Modifier.matchParentSize()) {
     val stroke = 3.dp.toPx()
     val arm = 46.dp.toPx()
-    val radius = 24.dp.toPx()
+    val radius = ViewfinderRadius.toPx()
     val inset = -stroke / 2
     val right = size.width - inset
     val bottom = size.height - inset
@@ -351,7 +404,7 @@ private fun BoxScope.LoadingOverlay(@StringRes text: Int, tag: String) {
   val description = stringResource(text)
   Box(
       Modifier.matchParentSize()
-          .background(Ink.copy(alpha = 0.6f), RoundedCornerShape(24.dp))
+          .background(Ink.copy(alpha = 0.6f), RoundedCornerShape(ViewfinderRadius))
           .testTag(tag)
           .semantics { contentDescription = description },
       contentAlignment = Alignment.Center,
@@ -539,3 +592,9 @@ private val CameraHint = Color(0xFFC9C9D1)
 
 /** Figma's red scan line. */
 private val ScanLine = Color(0xFFFF6B72)
+
+/** Translucent veil over the full-screen camera outside the viewfinder square (#687). */
+private val CameraScrim = Ink.copy(alpha = 0.68f)
+
+/** Shared corner radius of the viewfinder cutout, loading overlay, and corner arcs. */
+private val ViewfinderRadius = 24.dp
