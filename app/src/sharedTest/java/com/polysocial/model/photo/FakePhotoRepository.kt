@@ -2,6 +2,8 @@
 // Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (upload reports its pending photo, and resumes an
 // unconfirmed create, #388); Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (a refused album told apart from a failed read, #394);
+// Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.model.photo
 
 import com.polysocial.model.firebase.newRandomToken
@@ -18,10 +20,11 @@ import kotlinx.coroutines.flow.map
  * In-memory [PhotoRepository] for tests, following its contracts: [upload] checks the signed-in
  * user, then the files' limits, then [uploadFailure], then a free slot; a stored photo gets [now]
  * as its time and expires [PHOTO_LIFETIME] later. Like the other fakes, it doesn't check who may
- * see an album: set [observeFailure], [uploadFailure], [readFailure] or [deleteFailure] for what
- * the rules or the network refuse. Like the real repository, a stale photo, whose slot now holds
- * another upload (a different upload ID), never reads, finishes or deletes the replacement. An
- * upload reports its progress as 0 once the document is written, then after the thumbnail, then 1.
+ * see an album: set [observeFailure] (or [observeError]), [uploadFailure], [readFailure] or
+ * [deleteFailure] for what the rules or the network refuse. Like the real repository, a stale
+ * photo, whose slot now holds another upload (a different upload ID), never reads, finishes or
+ * deletes the replacement. An upload reports its progress as 0 once the document is written, then
+ * after the thumbnail, then 1.
  *
  * @property currentUid the signed-in student, or null when nobody is signed in.
  * @property now the time the fake uses as the server's, and to hide expired photos.
@@ -36,8 +39,11 @@ class FakePhotoRepository(
   /** The stored files, by event ID and photo ID. */
   private val files = mutableMapOf<Pair<String, String>, PreparedPhoto>()
 
-  /** When true, [observePhotos] emits [AlbumPhotos.Error], like a refused read. */
+  /** When true, [observePhotos] emits [AlbumPhotos.NotAllowed], like a refused read. */
   var observeFailure = false
+
+  /** When true, [observePhotos] emits [AlbumPhotos.Error], like a read that failed (#394). */
+  var observeError = false
 
   /** The `fromCache` flag [observePhotos] reports, to simulate being offline. */
   var fromCache = false
@@ -89,7 +95,8 @@ class FakePhotoRepository(
 
   override fun observePhotos(eventId: String): Flow<AlbumPhotos> {
     val uid = currentUid
-    if (uid == null || eventId.isBlank() || observeFailure) return flowOf(AlbumPhotos.Error)
+    if (uid == null || eventId.isBlank() || observeFailure) return flowOf(AlbumPhotos.NotAllowed)
+    if (observeError) return flowOf(AlbumPhotos.Error)
     return photos
         .map { stored ->
           val album = stored.values.filter { it.eventId == eventId }

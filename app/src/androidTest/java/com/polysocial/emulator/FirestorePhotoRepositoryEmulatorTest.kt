@@ -1,6 +1,8 @@
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude (Opus 5.5, Anthropic) (the album repository's tests against the rules,
 // #424); Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (a refused album told apart from a failed read,
+// #394); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.emulator
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -247,13 +249,13 @@ class FirestorePhotoRepositoryEmulatorTest {
   }
 
   @Test
-  fun theAlbum_isAnError_forAStudentWhoWasntThere() = runBlocking {
+  fun theAlbum_isNotAllowed_forAStudentWhoWasntThere() = runBlocking {
     seedEvent()
     seedPhoto(OTHER_UID, 0, ready = true)
     emulator.signInVerifiedUser(STUDENT_EMAIL)
 
     assertEquals(
-        AlbumPhotos.Error,
+        AlbumPhotos.NotAllowed,
         withTimeout(TIMEOUT_MS) { repository().observePhotos("live").first() },
     )
   }

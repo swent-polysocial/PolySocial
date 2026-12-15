@@ -1,5 +1,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (registration, check-in and the album together on the
 // emulators, #654); Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (a refused album told apart from a failed read,
+// #394); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.emulator
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -83,7 +85,7 @@ class AlbumAcrossFeaturesEmulatorTest {
     suspend fun album(condition: (List<Photo>) -> Boolean = { true }): AlbumPhotos =
         withTimeout(TIMEOUT_MS) {
           photos.observePhotos(EVENT).first {
-            it is AlbumPhotos.Error ||
+            it is AlbumPhotos.NotAllowed ||
                 (it is AlbumPhotos.Photos && !it.fromCache && condition(it.photos))
           }
         }
@@ -144,7 +146,7 @@ class AlbumAcrossFeaturesEmulatorTest {
 
     assertEquals(listOf(added), friend.album { it.isNotEmpty() }.ids())
     // Registered isn't enough: the album is for the people who were there.
-    assertEquals(AlbumPhotos.Error, onlyRegistered.album())
+    assertEquals(AlbumPhotos.NotAllowed, onlyRegistered.album())
   }
 
   @Test
@@ -171,7 +173,7 @@ class AlbumAcrossFeaturesEmulatorTest {
         // Cancelling deletes the check-in (#467), so the uploader is no longer in the circle.
         assertEquals(CancelRegistrationResult.Cancelled, uploader.registrations.cancel(EVENT))
 
-        assertEquals(AlbumPhotos.Error, uploader.album())
+        assertEquals(AlbumPhotos.NotAllowed, uploader.album())
         assertEquals(UploadPhotoResult.NotAllowed, uploader.photos.upload(EVENT, prepared))
         // What they added while they were there stays for the others...
         assertEquals(listOf(photo.id), friend.album { it.isNotEmpty() }.ids())

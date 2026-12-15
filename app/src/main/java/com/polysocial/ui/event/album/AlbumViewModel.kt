@@ -6,6 +6,8 @@
 // Ricardo's #618 review); Konstantinos Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (adding photos: the bar, the upload tiles, the notices
 // and the picker, #388); Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (a refused album told apart from a failed read,
+// #394); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.event.album
 
 import android.net.Uri
@@ -385,6 +387,7 @@ constructor(
   ): AlbumUiState =
       when (val album = snapshot.album) {
         null -> AlbumUiState.Loading(snapshot.header?.title)
+        AlbumPhotos.NotAllowed,
         AlbumPhotos.Error -> AlbumUiState.Failed
         is AlbumPhotos.Photos ->
             // A first visit can get an empty listing from an empty cache before the server's:

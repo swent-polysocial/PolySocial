@@ -4,6 +4,9 @@
 // Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (upload reports its pending photo, and resumes an
 // unconfirmed create, #388); Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (a refused album told apart from a failed read, from
+// Lucas Pinto Ricardo's #682 review, #394); Konstantinos Perdikeas (directed, reviewed and owns
+// it).
 package com.polysocial.model.photo
 
 import com.google.firebase.FirebaseException
@@ -74,16 +77,23 @@ class FirestorePhotoRepository(
   /**
    * Listens to the album's two queries, `status == "ready"` and `uploaderId == <UID>`, including
    * metadata changes so the album learns when it shows only the cache, and emits [albumOf] of both
-   * once each has answered. A malformed document is left out. Any failure (nobody signed in, an
-   * invalid ID, a refused read, a listener error) ends the flow with [AlbumPhotos.Error].
+   * once each has answered. A malformed document is left out. Nobody signed in, an invalid ID or a
+   * read the rules refuse (`PERMISSION_DENIED`) ends the flow with [AlbumPhotos.NotAllowed]; any
+   * other failure (another listener error, a snapshot that can't be read) with [AlbumPhotos.Error].
    */
   override fun observePhotos(eventId: String): Flow<AlbumPhotos> = callbackFlow {
     var ready: Answer? = null
     var own: Answer? = null
-    fun fail() {
-      trySend(AlbumPhotos.Error)
+    fun fail(result: AlbumPhotos = AlbumPhotos.Error) {
+      trySend(result)
       close()
     }
+    fun failWith(failure: FirebaseFirestoreException?) =
+        fail(
+            if (failure?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED)
+                AlbumPhotos.NotAllowed
+            else AlbumPhotos.Error
+        )
     fun publish() {
       val readyAnswer = ready ?: return
       val ownAnswer = own ?: return
@@ -104,7 +114,7 @@ class FirestorePhotoRepository(
         try {
           val uid = auth.currentUser()?.uid
           if (uid == null || !isReadableEventId(eventId)) {
-            fail()
+            fail(AlbumPhotos.NotAllowed)
             emptyList()
           } else {
             val album = photos(eventId)
@@ -112,7 +122,7 @@ class FirestorePhotoRepository(
                 album.whereEqualTo(STATUS_FIELD, READY_STATUS).addSnapshotListener(
                     MetadataChanges.INCLUDE
                 ) { snapshot, failure ->
-                  if (failure != null || snapshot == null) fail()
+                  if (failure != null || snapshot == null) failWith(failure)
                   else
                       try {
                         ready = answerOf(snapshot)
@@ -125,7 +135,7 @@ class FirestorePhotoRepository(
                 album.whereEqualTo(UPLOADER_ID_FIELD, uid).addSnapshotListener(
                     MetadataChanges.INCLUDE
                 ) { snapshot, failure ->
-                  if (failure != null || snapshot == null) fail()
+                  if (failure != null || snapshot == null) failWith(failure)
                   else
                       try {
                         own = answerOf(snapshot)
