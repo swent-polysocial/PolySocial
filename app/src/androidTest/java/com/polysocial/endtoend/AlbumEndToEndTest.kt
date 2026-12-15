@@ -2,6 +2,8 @@
 // Konstantinos Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (the step that adds a photo, #388); Konstantinos
 // Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (a past event's photos in Memories, #394);
+// Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.endtoend
 
 import android.Manifest.permission.ACCESS_COARSE_LOCATION
@@ -115,6 +117,7 @@ import com.polysocial.model.user.UserProfileModule
 import com.polysocial.model.user.UserProfileRepository
 import com.polysocial.model.user.UsernameModule
 import com.polysocial.model.user.UsernameRepository
+import com.polysocial.resources.C
 import com.polysocial.ui.event.album.AlbumAddTags
 import com.polysocial.ui.event.album.AlbumEntryTags
 import com.polysocial.ui.event.album.AlbumPhotoTags
@@ -123,6 +126,7 @@ import com.polysocial.ui.event.album.DAY_FORMAT
 import com.polysocial.ui.event.checkin.CheckInTags
 import com.polysocial.ui.event.list.EventsTags
 import com.polysocial.ui.map.localMapHttpRule
+import com.polysocial.ui.memories.MemoriesTags
 import dagger.hilt.android.testing.BindValue
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -146,7 +150,8 @@ import org.junit.runner.RunWith
  * this phone's photo cache. The picker is answered by an [Instrumentation.ActivityMonitor] with a
  * real JPEG file, so the real photo preparation runs; CI's emulator has no camera or gallery. The
  * real MainActivity, navigation, Hilt ViewModels and on-disk photo cache run against the shared
- * fakes and a fixed clock; no Firebase or live network is used.
+ * fakes and a fixed clock; no Firebase or live network is used. A past event the student went to
+ * shows its photos in Memories (#394), from the Profile tab.
  */
 @HiltAndroidTest
 @UninstallModules(
@@ -176,11 +181,17 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class AlbumEndToEndTest {
   private val fakeNetwork = FakeNetworkMonitor()
-  private val fakeEvents = FakeEventRepository(currentUid = UID, now = NOW).apply { seed(EVENT) }
+  private val fakeEvents =
+      FakeEventRepository(currentUid = UID, now = NOW).apply {
+        seed(EVENT)
+        seed(PAST_EVENT)
+      }
   private val fakeRegistrations =
       FakeRegistrationRepository(currentUid = UID).apply {
-        readableEventIds += EVENT.id
-        seedRegistration(EVENT.id, UID)
+        for (event in listOf(EVENT, PAST_EVENT)) {
+          readableEventIds += event.id
+          seedRegistration(event.id, UID)
+        }
       }
   private val fakeCheckIns =
       FakeCheckInRepository(currentUid = UID, now = NOW).apply {
@@ -190,6 +201,7 @@ class AlbumEndToEndTest {
   private val fakePhotos =
       FakePhotoRepository(currentUid = UID, now = NOW).apply {
         for (id in PHOTO_IDS) seedPhoto(photo(id), PreparedPhoto(jpeg(), jpeg()))
+        seedPhoto(photo(PAST_PHOTO, PAST_EVENT.id), PreparedPhoto(jpeg(), jpeg()))
       }
 
   @BindValue @JvmField val network: NetworkMonitor = fakeNetwork
@@ -310,6 +322,33 @@ class AlbumEndToEndTest {
     openPhotoAndClose(PHOTO_IDS.first())
   }
 
+  @Test
+  fun studentSeesAPastEventsPhotosInMemories_andOpensAPhotoAndTheAlbum() {
+    compose.awaitNode(hasTestTag(C.Tag.nav_item_profile), TIMEOUT_MS).performClick()
+    compose.awaitNode(hasTestTag(MemoriesTags.ENTRY), TIMEOUT_MS).performClick()
+
+    // Only the past event is a memory: the upcoming one isn't listed.
+    compose.awaitNode(hasTestTag(MemoriesTags.event(PAST_EVENT.id)), TIMEOUT_MS)
+    compose.awaitNode(hasText(PAST_EVENT.title), TIMEOUT_MS)
+    compose.awaitNode(hasTestTag(AlbumTags.photo(PAST_PHOTO)), TIMEOUT_MS)
+    node(MemoriesTags.event(EVENT.id)).assertDoesNotExist()
+    node(AlbumTags.OFFLINE_BANNER).assertDoesNotExist()
+
+    // A photo opens full screen, and closing it returns to Memories.
+    node(AlbumTags.photo(PAST_PHOTO)).performClick()
+    compose.awaitNode(hasTestTag(AlbumPhotoTags.photo(PAST_PHOTO)), TIMEOUT_MS)
+    node(AlbumPhotoTags.CLOSE).performClick()
+    compose.awaitNode(hasTestTag(MemoriesTags.GRID), TIMEOUT_MS)
+
+    // The event's heading opens its album; Back returns to Memories.
+    node(MemoriesTags.event(PAST_EVENT.id)).performClick()
+    compose.awaitNode(hasTestTag(AlbumTags.GRID), TIMEOUT_MS)
+    node(AlbumTags.TITLE).assertTextEquals(PAST_EVENT.title)
+    compose.awaitNode(hasTestTag(AlbumTags.photo(PAST_PHOTO)), TIMEOUT_MS)
+    node(AlbumTags.BACK).performClick()
+    compose.awaitNode(hasTestTag(MemoriesTags.GRID), TIMEOUT_MS)
+  }
+
   /**
    * Taps Add photos, answers Android's photo picker with one real JPEG file, and waits for the
    * photo in the student's first slot, then for the bar to count one photo fewer.
@@ -402,6 +441,18 @@ class AlbumEndToEndTest {
             organizerIds = listOf("another-student"),
         )
 
+    /** Ended 10 days ago: past, and its album still kept (30 days). */
+    val PAST_EVENT =
+        EVENT.copy(
+            id = "fictional-past-evening",
+            title = "Fictional past evening",
+            startTime = Instant.parse("2026-02-20T19:00:00Z"),
+            endTime = Instant.parse("2026-02-20T22:00:00Z"),
+        )
+
+    /** Another student's photo of [PAST_EVENT]. */
+    const val PAST_PHOTO = "peer-c_0"
+
     /** The student's own photo, in their first slot, once added. */
     const val OWN_PHOTO = "${UID}_0"
 
@@ -411,9 +462,9 @@ class AlbumEndToEndTest {
     /** Two other students' photos, already ready. */
     val PHOTO_IDS = listOf("peer-a_0", "peer-b_0")
 
-    fun photo(id: String) =
+    fun photo(id: String, eventId: String = EVENT.id) =
         Photo(
-            EVENT.id,
+            eventId,
             id,
             id.substringBefore('_'),
             "upload-$id",
