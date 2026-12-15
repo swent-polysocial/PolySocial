@@ -10,7 +10,8 @@
     <string name="entrance_qr_caption">%1$s · The code refreshes every minute</string>
     <string name="entrance_qr_caption_no_venue">The code refreshes every minute</string>
     <string name="entrance_qr_description">Entrance QR code for %1$s</string>
-    <string name="entrance_qr_offline">Couldn’t connect. Try again to show a code that works: a code older than 2 minutes can’t be used.</string>
+    <string name="entrance_qr_offline">You’re offline. Reconnect to show a code that works: a code older than 2 minutes can’t be used.</string>
+    <string name="entrance_qr_network_error">Couldn’t connect. Try again to show a code that works: a code older than 2 minutes can’t be used.</string>
     <string name="entrance_qr_waiting">Waiting for a connection…</string>
     <string name="entrance_qr_failed">The entrance code couldn’t be loaded. Try again, or go back to the event.</string>
     <string name="entrance_qr_try_again">Try again</string>

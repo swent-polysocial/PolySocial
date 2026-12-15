@@ -6,6 +6,8 @@
 // and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (an unconfirmed check-in as before, #638 review);
 // Ayoub Fechtane (directed and owns it).
+// Contributors: Gemini 4 Neon (high; split monitor-offline from repository NetworkError on
+// check-in and entrance scan, #659, under Lucas Pinto Ricardo's supervision and approval).
 package com.polysocial.ui.event.checkin
 
 import androidx.lifecycle.ViewModel
@@ -57,6 +59,7 @@ internal sealed interface CheckInState {
     NO_FIX,
     TIMED_OUT,
     OFFLINE,
+    NETWORK_ERROR,
     STATUS_ERROR,
     SAVE_ERROR,
     WINDOW_CHANGED,
@@ -90,6 +93,9 @@ internal enum class EntranceScanProblem {
 
   /** The device is offline: Try again sends the same code again. */
   OFFLINE,
+
+  /** Saving the scanned code hit a repository NetworkError: Try again sends the same code again. */
+  NETWORK_ERROR,
 
   /** Any other failure of the check-in. */
   FAILED,
@@ -190,6 +196,7 @@ constructor(
       CheckInState.Stage.NO_FIX,
       CheckInState.Stage.TIMED_OUT,
       CheckInState.Stage.OFFLINE,
+      CheckInState.Stage.NETWORK_ERROR,
       CheckInState.Stage.SAVE_ERROR,
       CheckInState.Stage.WINDOW_CHANGED -> Unit
       else -> return false
@@ -253,7 +260,10 @@ constructor(
     val target = target ?: return
     val problem = (scan.value as? EntranceScanState.Problem)?.problem ?: return
     val token = scannedToken
-    if (problem == EntranceScanProblem.OFFLINE && token != null) {
+    if (
+        (problem == EntranceScanProblem.OFFLINE || problem == EntranceScanProblem.NETWORK_ERROR) &&
+            token != null
+    ) {
       saveScannedCode(target, token)
     } else {
       scannedToken = null
@@ -296,7 +306,7 @@ constructor(
               null
             }
             CheckInResult.CodeExpired -> EntranceScanProblem.EXPIRED
-            CheckInResult.NetworkError -> EntranceScanProblem.OFFLINE
+            CheckInResult.NetworkError -> EntranceScanProblem.NETWORK_ERROR
             CheckInResult.UnexpectedError -> EntranceScanProblem.FAILED
             CheckInResult.OutsideWindow -> leaveScanFor(CheckInState.Stage.WINDOW_CHANGED)
             CheckInResult.NotRegistered -> leaveScanFor(CheckInState.Stage.REGISTRATION_REQUIRED)
@@ -363,7 +373,7 @@ constructor(
       // optimistic timestamp while the server is still deciding.
       CheckInResult.CheckedIn -> statusOf(target, afterWrite = true)
       CheckInResult.OutsideWindow -> CheckInState.Stage.WINDOW_CHANGED
-      CheckInResult.NetworkError -> CheckInState.Stage.OFFLINE
+      CheckInResult.NetworkError -> CheckInState.Stage.NETWORK_ERROR
       CheckInResult.NotRegistered -> CheckInState.Stage.REGISTRATION_REQUIRED
       CheckInResult.NotFound -> CheckInState.Stage.EVENT_UNAVAILABLE
       CheckInResult.NotSignedIn -> CheckInState.Stage.SESSION_ENDED

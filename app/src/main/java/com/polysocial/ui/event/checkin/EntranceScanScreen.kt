@@ -107,6 +107,12 @@ private val EntranceScanProblem.sheet: QrScanSheet
                 R.string.check_in_scan_offline_body,
                 R.string.check_in_try_again,
             )
+        EntranceScanProblem.NETWORK_ERROR ->
+            QrScanSheet(
+                R.string.check_in_network_error,
+                R.string.check_in_scan_network_error_body,
+                R.string.check_in_try_again,
+            )
         EntranceScanProblem.FAILED ->
             QrScanSheet(
                 R.string.check_in_save_error,

@@ -189,10 +189,10 @@ class EntranceQrViewModelTest {
       }
 
   @Test
-  fun theFirstCodeNotCreated_isOffline_orFailed() =
+  fun theFirstCodeNotCreated_isNetworkError_orFailed() =
       runTest(main.dispatcher) {
         fake.rotateFailure = RotateCodeResult.NetworkError
-        assertEquals(EntranceQrUiState.Offline("Balélec warm-up"), viewModel().uiState.value)
+        assertEquals(EntranceQrUiState.NetworkError("Balélec warm-up"), viewModel().uiState.value)
 
         fake.rotateFailure = RotateCodeResult.UnexpectedError
         assertEquals(EntranceQrUiState.Failed("Balélec warm-up"), viewModel().uiState.value)

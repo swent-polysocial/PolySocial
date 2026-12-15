@@ -88,8 +88,23 @@ class CancelRegistrationSheetTest {
   }
 
   @Test
-  fun anOfflineFailure_saysNothingChanged_andOffersTryAgain() {
+  fun anOfflineFailure_saysOffline_andOffersTryAgain() {
     show(CancelRegistrationState.Failed(CancelRegistrationState.Failed.Reason.OFFLINE))
+
+    composeTestRule
+        .onNodeWithText(
+            "You're offline, so you're still in your group and registered. Try again once you're back online."
+        )
+        .assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.create_event_try_again))
+        .performClick()
+    assertEquals(listOf("confirm"), calls)
+  }
+
+  @Test
+  fun aNetworkErrorFailure_saysCouldntConnect_andOffersTryAgain() {
+    show(CancelRegistrationState.Failed(CancelRegistrationState.Failed.Reason.NETWORK_ERROR))
 
     composeTestRule
         .onNodeWithText(

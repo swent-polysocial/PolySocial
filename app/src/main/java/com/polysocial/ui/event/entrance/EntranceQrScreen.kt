@@ -109,6 +109,12 @@ fun EntranceQrScreen(state: EntranceQrUiState, onBack: () -> Unit, onTryAgain: (
             CodeCard { Box(Modifier.size(QR_SIDE).testTag(EntranceQrTags.EMPTY_CARD)) }
             Caption(stringResource(R.string.entrance_qr_waiting))
           }
+      is EntranceQrUiState.NetworkError ->
+          CodeLayout(onBack, onTryAgain) {
+            Title(state.title)
+            Message(R.string.entrance_qr_network_error)
+            CodeCard { Box(Modifier.size(QR_SIDE).testTag(EntranceQrTags.EMPTY_CARD)) }
+          }
       is EntranceQrUiState.Failed ->
           CodeLayout(onBack, onTryAgain) {
             state.title?.let { Title(it) }

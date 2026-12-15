@@ -4,6 +4,8 @@
 // schedule, #538 review); Konstantinos Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (a bounded wait for the first code, #538 review);
 // Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Gemini 4 Neon (high; split cache-offline from RotateCodeResult.NetworkError, #659,
+// under Lucas Pinto Ricardo's supervision and approval).
 package com.polysocial.ui.event.entrance
 
 import androidx.lifecycle.SavedStateHandle
@@ -56,10 +58,13 @@ sealed interface EntranceQrUiState {
   data class Shown(val title: String, val venue: String, val code: QrCode) : EntranceQrUiState
 
   /**
-   * Frame 16: offline (the code comes only from the cache) or the shown code is too old to scan: no
-   * code is drawn, so the screen never shows one the rules would refuse.
+   * Frame 16: offline (the code comes only from the cache): no code is drawn, so the screen never
+   * shows one the rules would refuse, and shows "Waiting for a connection…".
    */
   data class Offline(val title: String) : EntranceQrUiState
+
+  /** Creating the first code failed with a repository NetworkError: offers Try again. */
+  data class NetworkError(val title: String) : EntranceQrUiState
 
   /** Frame 18: before the check-in window; [opensAt] is its opening time, as "19:30". */
   data class NotOpenYet(val title: String, val venue: String, val opensAt: String) :
@@ -201,7 +206,7 @@ constructor(
     when (withTimeoutOrNull(wait) { checkIns.rotateEntranceCode(eventId, null) }) {
       null -> if (!closed(event, window)) emit(EntranceQrUiState.Failed(event.title))
       RotateCodeResult.Done -> Unit
-      RotateCodeResult.NetworkError -> emit(EntranceQrUiState.Offline(event.title))
+      RotateCodeResult.NetworkError -> emit(EntranceQrUiState.NetworkError(event.title))
       RotateCodeResult.UnexpectedError -> emit(EntranceQrUiState.Failed(event.title))
     }
   }

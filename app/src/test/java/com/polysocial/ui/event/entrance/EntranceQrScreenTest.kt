@@ -74,13 +74,29 @@ class EntranceQrScreenTest {
     rule
         .onNodeWithTag(EntranceQrTags.MESSAGE)
         .assertTextEquals(
-            "Couldn’t connect. Try again to show a code that works: a code older than 2 minutes can’t be used."
+            "You’re offline. Reconnect to show a code that works: a code older than 2 minutes can’t be used."
         )
     absent(EntranceQrTags.CODE)
     rule.onNodeWithTag(EntranceQrTags.EMPTY_CARD).assertIsDisplayed()
     rule
         .onNodeWithTag(EntranceQrTags.CAPTION)
         .assertTextEquals(string(R.string.entrance_qr_waiting))
+    rule.onNodeWithTag(EntranceQrTags.TRY_AGAIN).performClick()
+    assertEquals(1, retries)
+  }
+
+  @Test
+  fun networkError_saysCouldntConnect_withoutWaitingCaption_andOffersTryAgain() {
+    show(EntranceQrUiState.NetworkError("Balélec warm-up"))
+
+    rule
+        .onNodeWithTag(EntranceQrTags.MESSAGE)
+        .assertTextEquals(
+            "Couldn’t connect. Try again to show a code that works: a code older than 2 minutes can’t be used."
+        )
+    absent(EntranceQrTags.CODE)
+    rule.onNodeWithTag(EntranceQrTags.EMPTY_CARD).assertIsDisplayed()
+    absent(EntranceQrTags.CAPTION)
     rule.onNodeWithTag(EntranceQrTags.TRY_AGAIN).performClick()
     assertEquals(1, retries)
   }

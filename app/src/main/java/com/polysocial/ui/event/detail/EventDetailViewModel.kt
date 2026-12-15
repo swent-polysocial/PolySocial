@@ -422,6 +422,7 @@ sealed interface CancelRegistrationState {
   data class Failed(val reason: Reason) : CancelRegistrationState {
     enum class Reason {
       OFFLINE,
+      NETWORK_ERROR,
       UNEXPECTED,
     }
   }
@@ -1029,7 +1030,7 @@ constructor(
       try {
         when (groups.leaveGroup(eventId, groupId)) {
           is GroupWriteResult.Success -> null
-          GroupWriteResult.NetworkError -> CancelRegistrationState.Failed.Reason.OFFLINE
+          GroupWriteResult.NetworkError -> CancelRegistrationState.Failed.Reason.NETWORK_ERROR
           else -> CancelRegistrationState.Failed.Reason.UNEXPECTED
         }
       } catch (cancelled: CancellationException) {
