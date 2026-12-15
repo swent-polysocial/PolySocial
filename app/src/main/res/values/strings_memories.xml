@@ -16,4 +16,5 @@
     <string name="memories_error_title">Couldn’t load your memories</string>
     <string name="memories_error_body">Couldn’t connect. Check your connection and try again.</string>
     <string name="memories_try_again">Try again</string>
+    <string name="memories_partly_failed">Some photos couldn’t load.</string>
 </resources>

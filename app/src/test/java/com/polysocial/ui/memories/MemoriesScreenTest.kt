@@ -9,6 +9,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -120,6 +121,7 @@ class MemoriesScreenTest {
     // Online, a thumbnail that couldn't be read is the placeholder, as in the album.
     rule.onAllNodesWithTag(AlbumTags.PLACEHOLDER_TILE).assertCountEquals(3)
     absent(AlbumTags.OFFLINE_BANNER)
+    absent(MemoriesTags.PARTLY_FAILED)
     val titles = rule.onAllNodesWithText("night", substring = true).fetchSemanticsNodes()
     assertEquals(
         listOf("Climbing night", "Quiz night"),
@@ -187,6 +189,32 @@ class MemoriesScreenTest {
     rule.onNodeWithText(string(R.string.memories_empty_offline_title)).assertIsDisplayed()
     rule.onNodeWithText(string(R.string.memories_empty_offline_body)).assertIsDisplayed()
     absentText(string(R.string.memories_empty_title))
+  }
+
+  @Test
+  fun someAlbumsFailing_showsTheOthers_belowARetryNote() {
+    show(MemoriesUiState.Loaded(listOf(climbing), offline = false, partlyFailed = true))
+
+    rule.onNodeWithTag(MemoriesTags.PARTLY_FAILED).assertIsDisplayed()
+    rule.onNodeWithText(string(R.string.memories_partly_failed)).assertIsDisplayed()
+    rule.onNodeWithText("Climbing night").assertIsDisplayed()
+    // The note comes before the first event, as in Figma.
+    assertTrue(
+        rule.onNodeWithTag(MemoriesTags.PARTLY_FAILED).fetchSemanticsNode().boundsInRoot.bottom <=
+            rule.onNodeWithText("Climbing night").fetchSemanticsNode().boundsInRoot.top
+    )
+    rule.onNodeWithTag(MemoriesTags.PARTLY_FAILED_RETRY).assertTextEquals(string(R.string.retry))
+    rule.onNodeWithTag(MemoriesTags.PARTLY_FAILED_RETRY).performClick()
+
+    assertEquals(1, retries)
+  }
+
+  @Test
+  fun someAlbumsFailing_offline_showsBothNotes() {
+    show(MemoriesUiState.Loaded(listOf(climbing), offline = true, partlyFailed = true))
+
+    rule.onNodeWithTag(AlbumTags.OFFLINE_BANNER).assertIsDisplayed()
+    rule.onNodeWithTag(MemoriesTags.PARTLY_FAILED).assertIsDisplayed()
   }
 
   @Test
