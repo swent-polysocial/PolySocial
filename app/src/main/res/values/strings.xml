@@ -50,6 +50,7 @@
     <string name="app_start_error_title">Couldn\'t load your profile</string>
     <string name="app_start_error_message">Check your connection and try again.</string>
     <string name="app_start_log_out">Log out</string>
+    <!-- Copy rule (#647): "Retry" reloads what couldn't load; "Try again" repeats a failed action (Figma M3). -->
     <string name="retry">Retry</string>
     <string name="try_again">Try again</string>
     <string name="app_name">PolySocial</string>
