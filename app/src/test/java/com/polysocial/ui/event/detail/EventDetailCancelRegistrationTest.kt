@@ -1,6 +1,8 @@
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; shared connectivity test doubles, #502).
 // Contributors: Claude (Sonnet 5.5, Anthropic) wrote these tests of cancelling a registration from
 // a group, and of the sheet that asks first, #318.
+// Contributors: Gemini 4 Neon (high), under @LucasPintoRicardo's supervision and approval (split
+// offline vs network-error cancel-registration reason tests, #659).
 package com.polysocial.ui.event.detail
 
 import androidx.lifecycle.SavedStateHandle
@@ -56,13 +58,14 @@ class EventDetailCancelRegistrationTest {
   private fun TestScope.open(
       groupRepository: GroupRepository = groups,
       online: Boolean = true,
+      isOnline: () -> Boolean = { online },
   ): EventDetailViewModel {
     events.seed(validEvent().copy(id = EVENT, title = "Balélec warm-up"))
     val vm =
         EventDetailViewModel(
             SavedStateHandle(mapOf(EventDetailViewModel.EVENT_ID_ARG to EVENT)),
             events,
-            snapshotNetworkMonitor { online },
+            snapshotNetworkMonitor(isOnline),
             FakeAuthRepository(AuthUser(ME, "fictional.student@epfl.ch", true)),
             clock,
             FakeAssociationNames(),
@@ -147,7 +150,7 @@ class EventDetailCancelRegistrationTest {
   }
 
   @Test
-  fun offline_theGroupIsntLeft_nothingChanges_andTryAgainWorks() = runTest {
+  fun networkError_theGroupIsntLeft_nothingChanges_andTryAgainWorks() = runTest {
     groups.seedGroup(EVENT, listOf("lea", ME))
     groups.writeFailure = GroupWriteResult.NetworkError
     val vm = open()
@@ -157,7 +160,7 @@ class EventDetailCancelRegistrationTest {
     runCurrent()
 
     assertEquals(
-        CancelRegistrationState.Failed(CancelRegistrationState.Failed.Reason.OFFLINE),
+        CancelRegistrationState.Failed(CancelRegistrationState.Failed.Reason.NETWORK_ERROR),
         vm.registrationSheet.value,
     )
     assertEquals(Attendance.GOING, vm.loaded.attendance)
@@ -169,6 +172,29 @@ class EventDetailCancelRegistrationTest {
 
     assertEquals(CancelRegistrationState.Hidden, vm.registrationSheet.value)
     assertEquals(Attendance.NOT_GOING, vm.loaded.attendance)
+  }
+
+  @Test
+  fun offlineWithUnknownGroup_failsWithOfflineReason() = runTest {
+    var online = true
+    groups.seedGroup(EVENT, listOf("lea", ME))
+    groups.readFailure = FakeGroupRepository.ReadFailure.UNEXPECTED
+    val vm = open(isOnline = { online })
+    vm.onCancelRegistration()
+    runCurrent()
+
+    online = false
+    events.readFromCache = true
+    events.seed(validEvent().copy(id = EVENT, title = "Balélec warm-up"))
+    runCurrent()
+    vm.onConfirmCancelRegistration()
+    runCurrent()
+
+    assertEquals(
+        CancelRegistrationState.Failed(CancelRegistrationState.Failed.Reason.OFFLINE),
+        vm.registrationSheet.value,
+    )
+    assertEquals(Attendance.GOING, vm.loaded.attendance)
   }
 
   @Test
@@ -292,7 +318,7 @@ class EventDetailCancelRegistrationTest {
     vm.onConfirmCancelRegistration()
     runCurrent()
     assertEquals(
-        CancelRegistrationState.Failed(CancelRegistrationState.Failed.Reason.OFFLINE),
+        CancelRegistrationState.Failed(CancelRegistrationState.Failed.Reason.NETWORK_ERROR),
         vm.registrationSheet.value,
     )
 

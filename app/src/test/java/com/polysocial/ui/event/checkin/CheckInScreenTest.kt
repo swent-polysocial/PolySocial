@@ -142,7 +142,8 @@ class CheckInScreenTest {
     }
     for ((stage, text) in
         listOf(
-            Stage.OFFLINE to "Couldn’t connect",
+            Stage.OFFLINE to "You’re offline",
+            Stage.NETWORK_ERROR to "Couldn’t connect",
             Stage.STATUS_ERROR to "Couldn’t load your check-in",
             Stage.SAVE_ERROR to "Couldn’t confirm your check-in",
             Stage.WINDOW_CHANGED to "The check-in window changed",
@@ -150,6 +151,10 @@ class CheckInScreenTest {
       compose.runOnIdle { state.value = stage }
       compose.onNodeWithText(text).assertIsDisplayed()
       if (stage == Stage.OFFLINE) {
+        compose
+            .onNodeWithText("Reconnect and try again to confirm your check-in.")
+            .assertIsDisplayed()
+      } else if (stage == Stage.NETWORK_ERROR) {
         compose.onNodeWithText("Try again to confirm your check-in.").assertIsDisplayed()
       }
       compose.onNodeWithTag(CheckInTags.RETRY).performClick()
@@ -165,6 +170,6 @@ class CheckInScreenTest {
       compose.onNodeWithText("Back to event").assertIsDisplayed()
       compose.onNodeWithTag(CheckInTags.RETRY).assertDoesNotExist()
     }
-    assertEquals(4, retries)
+    assertEquals(5, retries)
   }
 }

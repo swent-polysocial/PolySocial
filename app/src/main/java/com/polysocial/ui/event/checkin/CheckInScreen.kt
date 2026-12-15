@@ -182,7 +182,7 @@ private fun CheckInContent(
       when {
         prompt -> 0.18f
         state is CheckInState.Confirmed -> 0.245f
-        state == Stage.OFFLINE -> 0.35f
+        state == Stage.OFFLINE || state == Stage.NETWORK_ERROR -> 0.35f
         else -> 0.293f
       }
   BoxWithConstraints(modifier.fillMaxWidth()) {
@@ -227,7 +227,8 @@ private fun CheckInContent(
         state is Stage -> {
           val (title, body) = problem(state)
           val icon =
-              if (state == Stage.OFFLINE) R.drawable.ic_check_in_offline
+              if (state == Stage.OFFLINE || state == Stage.NETWORK_ERROR)
+                  R.drawable.ic_check_in_offline
               else R.drawable.ic_check_in_pin
           Badge(icon)
           Heading(stringResource(title))
@@ -319,6 +320,7 @@ private fun problem(stage: Stage): Pair<Int, Int> =
       Stage.NO_FIX -> R.string.check_in_no_fix to R.string.check_in_no_fix_body
       Stage.TIMED_OUT -> R.string.check_in_timed_out to R.string.check_in_timed_out_body
       Stage.OFFLINE -> R.string.check_in_offline to R.string.check_in_offline_body
+      Stage.NETWORK_ERROR -> R.string.check_in_network_error to R.string.check_in_network_error_body
       Stage.STATUS_ERROR -> R.string.check_in_status_error to R.string.check_in_status_error_body
       Stage.WINDOW_CHANGED ->
           R.string.check_in_window_changed to R.string.check_in_window_changed_body

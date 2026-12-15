@@ -171,13 +171,13 @@ class CheckInScanViewModelTest {
   }
 
   @Test
-  fun theServerUnreachable_isOffline_andTryAgainSendsTheSameCode() = runTest {
+  fun theServerUnreachable_isNetworkError_andTryAgainSendsTheSameCode() = runTest {
     val vm = scanning()
     repository.checkInFailure = CheckInResult.NetworkError
 
     vm.onCodeScanned("polysocial://checkin/venue-event/$TOKEN")
     runCurrent()
-    assertEquals(problem(EntranceScanProblem.OFFLINE), vm.scan.value)
+    assertEquals(problem(EntranceScanProblem.NETWORK_ERROR), vm.scan.value)
 
     repository.checkInFailure = null
     vm.onScanSheetAction()

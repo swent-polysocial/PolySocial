@@ -50,6 +50,8 @@ internal fun CancelRegistrationSheet(
                   when (state.reason) {
                     CancelRegistrationState.Failed.Reason.OFFLINE ->
                         R.string.cancel_registration_offline
+                    CancelRegistrationState.Failed.Reason.NETWORK_ERROR ->
+                        R.string.cancel_registration_network_error
                     CancelRegistrationState.Failed.Reason.UNEXPECTED ->
                         R.string.cancel_registration_unexpected
                   }

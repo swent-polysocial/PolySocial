@@ -177,6 +177,23 @@ class CheckInViewModelTest {
   }
 
   @Test
+  fun networkErrorOnCheckIn_setsNetworkError_andRetryCanCheckIn() = runTest {
+    val vm = viewModel()
+    repository.checkInFailure = CheckInResult.NetworkError
+    vm.open(target)
+    runCurrent()
+
+    vm.onLocationAction(true)
+    runCurrent()
+    assertEquals(Stage.NETWORK_ERROR, vm.state.value)
+
+    repository.checkInFailure = null
+    vm.onLocationAction(true)
+    runCurrent()
+    assertEquals(CheckInState.Confirmed(checkedInAt), vm.state.value)
+  }
+
+  @Test
   fun anOfflineTapDoesNotReadLocationAndRetryCanCheckIn() = runTest {
     val vm = viewModel()
     vm.open(target)
@@ -229,7 +246,7 @@ class CheckInViewModelTest {
   fun everyRepositoryRefusalKeepsTheStudentUnconfirmed() = runTest {
     val failures =
         listOf(
-            CheckInResult.NetworkError to Stage.OFFLINE,
+            CheckInResult.NetworkError to Stage.NETWORK_ERROR,
             CheckInResult.NotRegistered to Stage.REGISTRATION_REQUIRED,
             CheckInResult.OutsideWindow to Stage.WINDOW_CHANGED,
             CheckInResult.UnexpectedError to Stage.SAVE_ERROR,

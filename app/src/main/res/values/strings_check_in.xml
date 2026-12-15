@@ -22,7 +22,8 @@
     <string name="check_in_scan_wrong_event_body">This entrance code is for another event. Scan the code shown at this event’s entrance.</string>
     <string name="check_in_scan_expired">This code has expired</string>
     <string name="check_in_scan_expired_body">The entrance code changes every minute. Scan the code on the organizer’s screen again.</string>
-    <string name="check_in_scan_offline_body">Try again to check in with this code.</string>
+    <string name="check_in_scan_offline_body">Reconnect, then try again to check in with this code.</string>
+    <string name="check_in_scan_network_error_body">Try again to check in with this code.</string>
     <string name="check_in_scan_failed_body">Scan the entrance code again while the check-in window is open.</string>
     <string name="check_in_loading">Loading check-in…</string>
     <string name="check_in_checking">Checking your location…</string>
@@ -42,8 +43,10 @@
     <string name="check_in_no_fix_body">Make sure device location is on and try again, or scan the QR code at the entrance.</string>
     <string name="check_in_timed_out">Location check timed out</string>
     <string name="check_in_timed_out_body">Try again where your phone has a clearer signal, or scan the QR code at the entrance.</string>
-    <string name="check_in_offline">Couldn’t connect</string>
-    <string name="check_in_offline_body">Try again to confirm your check-in.</string>
+    <string name="check_in_offline">You’re offline</string>
+    <string name="check_in_offline_body">Reconnect and try again to confirm your check-in.</string>
+    <string name="check_in_network_error">Couldn’t connect</string>
+    <string name="check_in_network_error_body">Try again to confirm your check-in.</string>
     <string name="check_in_status_error">Couldn’t load your check-in</string>
     <string name="check_in_status_error_body">Reconnect if needed and try loading your check-in again.</string>
     <string name="check_in_save_error">Couldn’t confirm your check-in</string>
