@@ -7,6 +7,8 @@
 // #618 review); Konstantinos Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (adding photos: the bar, the upload tiles, the notice
 // and the picker, #388); Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (the empty state and tiles shared with Memories,
+// #394); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.event.album
 
 import android.graphics.BitmapFactory
@@ -296,35 +298,14 @@ private fun EmptyAlbum(state: AlbumUiState.Loaded) {
         Box(Modifier.padding(top = HEADING_GAP)) { AlbumOfflineBanner() }
       }
     }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-      Column(
-          Modifier.fillMaxWidth()
-              .verticalScroll(rememberScrollState())
-              .heightIn(min = maxHeight)
-              .padding(horizontal = 40.dp)
-              .testTag(AlbumTags.EMPTY),
-          verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
-          horizontalAlignment = Alignment.CenterHorizontally,
-      ) {
-        Box(Modifier.size(64.dp).background(Surface, CircleShape), Alignment.Center) {
-          Icon(
-              painterResource(R.drawable.ic_album_photo),
-              contentDescription = null,
-              tint = Color.Unspecified,
-              modifier = Modifier.size(26.dp),
-          )
-        }
-        // Frame 23: an empty listing offline only says nothing is saved here (#618 review).
-        Text(
+    // Frame 23: an empty listing offline only says nothing is saved here (#618 review).
+    EmptyPhotos(
+        title =
             stringResource(
                 if (state.offline) R.string.album_empty_offline_title
                 else R.string.album_empty_title
             ),
-            style = EMPTY_TITLE_STYLE,
-            color = Ink,
-            modifier = Modifier.semantics { heading() },
-        )
-        Text(
+        body =
             stringResource(
                 when {
                   state.offline -> R.string.album_empty_offline_body
@@ -332,12 +313,45 @@ private fun EmptyAlbum(state: AlbumUiState.Loaded) {
                   else -> R.string.album_empty_body
                 }
             ),
-            style = EMPTY_BODY_STYLE,
-            color = AlbumInk2,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.width(280.dp),
+        tag = AlbumTags.EMPTY,
+    )
+  }
+}
+
+/** Figma's empty state of photos: the photo icon in a circle, [title] and [body], centred. */
+@Composable
+internal fun EmptyPhotos(title: String, body: String, tag: String) {
+  BoxWithConstraints(Modifier.fillMaxSize()) {
+    Column(
+        Modifier.fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .heightIn(min = maxHeight)
+            .padding(horizontal = 40.dp)
+            .testTag(tag),
+        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+      Box(Modifier.size(64.dp).background(Surface, CircleShape), Alignment.Center) {
+        Icon(
+            painterResource(R.drawable.ic_album_photo),
+            contentDescription = null,
+            tint = Color.Unspecified,
+            modifier = Modifier.size(26.dp),
         )
       }
+      Text(
+          title,
+          style = EMPTY_TITLE_STYLE,
+          color = Ink,
+          modifier = Modifier.semantics { heading() },
+      )
+      Text(
+          body,
+          style = EMPTY_BODY_STYLE,
+          color = AlbumInk2,
+          textAlign = TextAlign.Center,
+          modifier = Modifier.width(280.dp),
+      )
     }
   }
 }
@@ -405,7 +419,7 @@ private fun metaOf(count: Int, date: LocalDate?): String =
     else pluralStringResource(R.plurals.album_meta, count, count, date.format(DAY_FORMAT))
 
 @Composable
-private fun AlbumOfflineBanner() {
+internal fun AlbumOfflineBanner() {
   OfflineBanner(
       message = stringResource(R.string.album_offline),
       tag = AlbumTags.OFFLINE_BANNER,
@@ -420,7 +434,7 @@ private fun AlbumOfflineBanner() {
  * online, like one that doesn't decode.
  */
 @Composable
-private fun PhotoTile(
+internal fun PhotoTile(
     tile: AlbumTile,
     index: Int,
     count: Int,
@@ -536,7 +550,7 @@ private fun NotSavedTile(description: String, modifier: Modifier = Modifier) {
 
 /** A square tile of [color] with 8 dp corners, its [content] centred. */
 @Composable
-private fun Tile(
+internal fun Tile(
     color: Color,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit = {},
@@ -549,14 +563,14 @@ private fun Tile(
   }
 }
 
-private const val COLUMNS = 3
+internal const val COLUMNS = 3
 
 /** Figma's loading frame: five rows of grey tiles. */
-private const val LOADING_TILES = 15
+internal const val LOADING_TILES = 15
 
 private val TILE_SHAPE = RoundedCornerShape(8.dp)
 
-private val GRID_SPACING = 4.dp
+internal val GRID_SPACING = 4.dp
 
 /** From the meta row to the banner or the grid (Figma 121 → 136). */
 private val HEADING_GAP = 15.dp
@@ -594,7 +608,7 @@ internal fun jakarta(weight: FontWeight, size: Int, lineHeight: Float? = null) =
         .exact()
 
 private val TITLE_STYLE = jakarta(FontWeight.ExtraBold, 22)
-private val META_STYLE = jakarta(FontWeight.Normal, 13)
+internal val META_STYLE = jakarta(FontWeight.Normal, 13)
 private val PILL_STYLE = jakarta(FontWeight.Bold, 12)
 private val OFFLINE_STYLE = jakarta(FontWeight.SemiBold, 13, 19f)
 private val NOT_SAVED_STYLE = jakarta(FontWeight.SemiBold, 11, 14f)
