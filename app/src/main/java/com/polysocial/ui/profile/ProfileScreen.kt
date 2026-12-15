@@ -8,6 +8,8 @@
 // reviewed and owns it).
 // Contributors: Claude (Sonnet 5.5, Anthropic) (the My profile row, first on the Profile tab,
 // #495).
+// Contributors: Claude (Opus 5.5, Anthropic) (the Memories row after Friends, Figma M3 section 33,
+// #394); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.profile
 
 import androidx.activity.compose.BackHandler
@@ -28,6 +30,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.polysocial.R
 import com.polysocial.resources.C
 import com.polysocial.ui.friend.FriendsTags
+import com.polysocial.ui.memories.MemoriesTags
 import com.polysocial.ui.theme.exact
 
 object ProfileTags {
@@ -47,6 +50,7 @@ fun ProfileRoute(
     onOpenPrivacy: (() -> Unit)? = null,
     onOpenFriends: (() -> Unit)? = null,
     onOpenMyProfile: (() -> Unit)? = null,
+    onOpenMemories: (() -> Unit)? = null,
     onOpenFriendCode: (() -> Unit)? = null,
 ) {
   val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -62,7 +66,8 @@ fun ProfileRoute(
       onOpenPrivacy,
       onOpenFriends,
       onOpenMyProfile,
-      onOpenFriendCode,
+      onOpenMemories = onOpenMemories,
+      onOpenFriendCode = onOpenFriendCode,
   )
 }
 
@@ -83,6 +88,7 @@ fun ProfileScreen(
     onOpenFriends: (() -> Unit)? = null,
     // Before onOpenFriendCode, which callers pass as a trailing lambda.
     onOpenMyProfile: (() -> Unit)? = null,
+    onOpenMemories: (() -> Unit)? = null,
     onOpenFriendCode: (() -> Unit)? = null,
 ) {
   Column(Modifier.fillMaxSize().padding(horizontal = 20.dp).testTag(C.Tag.screen_profile)) {
@@ -113,6 +119,16 @@ fun ProfileScreen(
           R.drawable.ic_friends_profile_people,
           FriendsTags.ENTRY,
           onOpenFriends,
+          Modifier.fillMaxWidth(),
+          dividerAtBottom = true,
+      )
+    }
+    if (onOpenMemories != null) {
+      PrivacyActionRow(
+          R.string.memories_title,
+          R.drawable.ic_memories,
+          MemoriesTags.ENTRY,
+          onOpenMemories,
           Modifier.fillMaxWidth(),
           dividerAtBottom = true,
       )

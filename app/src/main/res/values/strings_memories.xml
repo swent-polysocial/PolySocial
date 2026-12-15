@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Contributors: Claude (Opus 5.5, Anthropic) (the Memories screen and its Profile row, from Figma M3 section 33, #394); Konstantinos Perdikeas (directed, reviewed and owns it). -->
+<resources>
+    <string name="memories_title">Memories</string>
+    <string name="memories_intro">Photos from the events you went to. Each album is kept 30 days after its event.</string>
+    <!-- "Sat 12 Dec · 6 photos": the event's start day, then its photo count. -->
+    <plurals name="memories_meta">
+        <item quantity="one">%1$s · %2$d photo</item>
+        <item quantity="other">%1$s · %2$d photos</item>
+    </plurals>
+    <string name="memories_open_album">Open album</string>
+    <string name="memories_empty_title">No memories yet</string>
+    <string name="memories_empty_body">Photos from the events you go to show here for 30 days after each event.</string>
+    <string name="memories_empty_offline_title">No memories saved on this device</string>
+    <string name="memories_empty_offline_body">Your memories show here once you’re back online.</string>
+    <string name="memories_error_title">Couldn’t load your memories</string>
+    <string name="memories_error_body">Couldn’t connect. Check your connection and try again.</string>
+    <string name="memories_try_again">Try again</string>
+</resources>
