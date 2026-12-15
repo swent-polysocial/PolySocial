@@ -4,7 +4,8 @@
 // Contributors: Gemini 4 Neon (high), under @LucasPintoRicardo's supervision and approval (split
 // offline vs network-error cancel-registration reason tests, #659).
 // Contributors: Claude (Opus 5.5, Anthropic) (the sheet outside a group, which cancels and reports
-// its failures itself, #390); Ayoub Fechtane (directed, reviewed and owns it).
+// its failures itself, #390; a group joined while the sheet shows, and the Snackbar's Retry after
+// rejoining one, after Mehdi's review); Ayoub Fechtane (directed, reviewed and owns it).
 package com.polysocial.ui.event.detail
 
 import androidx.lifecycle.SavedStateHandle
@@ -399,6 +400,75 @@ class EventDetailCancelRegistrationTest {
     runCurrent()
     assertEquals(CancelRegistrationState.Hidden, vm.registrationSheet.value)
     assertEquals(Attendance.NOT_GOING, vm.loaded.attendance)
+  }
+
+  @Test
+  fun retryingAFailedCancellation_afterRejoiningAGroup_asksAgain_andCancelsNothing() = runTest {
+    groups.seedGroup(EVENT, listOf("lea", ME))
+    registrations.cancelFailure = CancelRegistrationResult.NetworkError
+    val vm = open()
+    vm.cancelThroughTheSheet()
+    runCurrent()
+    assertEquals(AttendanceMessage.CANCEL_OFFLINE, vm.attendanceFeedback.value?.message)
+
+    // Back in a group (from another device) while the Snackbar shows.
+    registrations.cancelFailure = null
+    val rejoined = groups.seedGroup(EVENT, listOf("noah", ME))
+    runCurrent()
+    vm.onRetryCancelRegistration()
+    runCurrent()
+
+    assertEquals(CancelRegistrationState.Confirming(inGroup = true), vm.registrationSheet.value)
+    assertEquals(Attendance.GOING, vm.loaded.attendance)
+    assertEquals(setOf(ME), registrations.attendeesOf(EVENT))
+    assertEquals(rejoined.id, vm.loaded.yourGroup?.groupId)
+    assertEquals(listOf("noah", ME), groups.memberUidsOf(EVENT, rejoined.id))
+  }
+
+  @Test
+  fun aGroupJoinedWhileTheNoGroupSheetShows_isNotLeftOnConfirm_theSheetWarnsFirst() = runTest {
+    val vm = open()
+    vm.onCancelRegistration()
+    assertEquals(CancelRegistrationState.Confirming(inGroup = false), vm.registrationSheet.value)
+
+    // Joined from another device while the sheet only warns about the registration.
+    val joined = groups.seedGroup(EVENT, listOf("lea", ME))
+    runCurrent()
+    vm.onConfirmCancelRegistration()
+    runCurrent()
+
+    assertEquals(CancelRegistrationState.Confirming(inGroup = true), vm.registrationSheet.value)
+    assertEquals(listOf("lea", ME), groups.memberUidsOf(EVENT, joined.id))
+    assertEquals(setOf(ME), registrations.attendeesOf(EVENT))
+
+    // A fresh confirmation, with the group's warning shown, leaves it and cancels.
+    vm.onConfirmCancelRegistration()
+    runCurrent()
+    assertEquals(CancelRegistrationState.Hidden, vm.registrationSheet.value)
+    assertEquals(listOf("lea"), groups.memberUidsOf(EVENT, joined.id))
+    assertEquals(Attendance.NOT_GOING, vm.loaded.attendance)
+  }
+
+  @Test
+  fun aGroupJoinedAfterTheNoGroupSheetFailed_isNotLeftOnTryAgain_theSheetWarnsFirst() = runTest {
+    registrations.cancelFailure = CancelRegistrationResult.NetworkError
+    val vm = open()
+    vm.cancelThroughTheSheet()
+    runCurrent()
+    assertEquals(
+        CancelRegistrationState.Failed(CancelRegistrationState.Failed.Reason.NETWORK_ERROR, false),
+        vm.registrationSheet.value,
+    )
+
+    registrations.cancelFailure = null
+    val joined = groups.seedGroup(EVENT, listOf("lea", ME))
+    runCurrent()
+    vm.onConfirmCancelRegistration()
+    runCurrent()
+
+    assertEquals(CancelRegistrationState.Confirming(inGroup = true), vm.registrationSheet.value)
+    assertEquals(listOf("lea", ME), groups.memberUidsOf(EVENT, joined.id))
+    assertEquals(Attendance.GOING, vm.loaded.attendance)
   }
 
   @Test

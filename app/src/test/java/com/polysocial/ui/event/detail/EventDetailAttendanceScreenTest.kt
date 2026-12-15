@@ -107,6 +107,7 @@ class EventDetailAttendanceScreenTest {
           onImGoing = { calls += "going" },
           onCancelRegistration = { calls += "cancel" },
           onRetryCancelRegistration = { calls += "retryCancel" },
+          onRetryReminderCleanup = { calls += "retryReminder" },
           onConfirmCancelRegistration = { calls += "confirmCancel" },
           onKeepRegistration = { calls += "keep" },
           onMessageShown = { calls += "shown ${it.message}" },
@@ -364,7 +365,7 @@ class EventDetailAttendanceScreenTest {
   }
 
   @Test
-  fun aFailedReminderCleanup_showsItsMessage_whoseRetryCancelsRegistrationAgain() {
+  fun aFailedReminderCleanup_showsItsMessage_whoseRetryRetriesOnlyTheCleanup() {
     show(
         loaded(Attendance.GOING),
         AttendanceFeedback(AttendanceMessage.REMINDER_CLEANUP_FAILED, id = 0),
@@ -376,7 +377,7 @@ class EventDetailAttendanceScreenTest {
     composeTestRule.onNodeWithText("Try again").performClick()
     composeTestRule.waitForIdle()
 
-    assertEquals(listOf("shown REMINDER_CLEANUP_FAILED", "retryCancel"), calls)
+    assertEquals(listOf("shown REMINDER_CLEANUP_FAILED", "retryReminder"), calls)
   }
 
   /** The screen with its real ViewModel, reading [registrations]. */

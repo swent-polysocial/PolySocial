@@ -37,8 +37,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the album's row, which opens Check in while it is
 // locked, #426); Konstantinos Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) ("✓ Going" opens the cancel sheet instead of the
-// "Cancel registration" link, also once the event has ended, #390); Ayoub Fechtane (directed,
-// reviewed and owns it).
+// "Cancel registration" link, also once the event has ended, #390; the reminder cleanup's own
+// Retry, after Mehdi's review); Ayoub Fechtane (directed, reviewed and owns it).
 package com.polysocial.ui.event.detail
 
 import android.Manifest
@@ -230,8 +230,8 @@ object EventDetailTags {
 
 /**
  * What a student can do about going to the event (#122): say "I'm going", tap "✓ Going" to cancel
- * it through its sheet (#390), retry a cancellation from its Snackbar, and mark a save failure's
- * Snackbar as shown.
+ * it through its sheet (#390), retry a cancellation or its reminder cleanup from their Snackbar,
+ * and mark a save failure's Snackbar as shown.
  *
  * Reminders (second PR of #123): [onReminderSwitchChange] is called with the switch's new value;
  * the screen decides itself (it owns the permission UI) whether that needs the explanation sheet
@@ -242,6 +242,7 @@ data class EventAttendanceActions(
     val onImGoing: () -> Unit = {},
     val onCancelRegistration: () -> Unit = {},
     val onRetryCancelRegistration: () -> Unit = {},
+    val onRetryReminderCleanup: () -> Unit = {},
     val onConfirmCancelRegistration: () -> Unit = {},
     val onKeepRegistration: () -> Unit = {},
     val onMessageShown: (AttendanceFeedback) -> Unit = {},
@@ -406,6 +407,7 @@ fun EventDetailRoute(
               onImGoing = viewModel::onImGoing,
               onCancelRegistration = viewModel::onCancelRegistration,
               onRetryCancelRegistration = viewModel::onRetryCancelRegistration,
+              onRetryReminderCleanup = viewModel::onRetryReminderCleanup,
               onConfirmCancelRegistration = viewModel::onConfirmCancelRegistration,
               onKeepRegistration = viewModel::onKeepRegistration,
               onMessageShown = viewModel::onAttendanceFeedbackShown,
@@ -844,10 +846,9 @@ private fun AttendanceSnackbar(
         AttendanceMessage.REGISTER_OFFLINE,
         AttendanceMessage.REGISTER_FAILED -> currentActions.onImGoing()
         AttendanceMessage.CANCEL_OFFLINE,
-        AttendanceMessage.CANCEL_FAILED,
-        // The registration is already cancelled; retrying it only retries the reminder cleanup,
-        // which is idempotent.
-        AttendanceMessage.REMINDER_CLEANUP_FAILED -> currentActions.onRetryCancelRegistration()
+        AttendanceMessage.CANCEL_FAILED -> currentActions.onRetryCancelRegistration()
+        // The registration is already cancelled: only the reminder cleanup is retried.
+        AttendanceMessage.REMINDER_CLEANUP_FAILED -> currentActions.onRetryReminderCleanup()
       }
     }
   }
