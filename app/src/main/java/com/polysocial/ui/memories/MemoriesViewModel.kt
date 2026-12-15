@@ -1,5 +1,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the Memories screen's states, written test-first,
 // #394); Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (the Retry note when some albums fail to load, from
+// Lucas Pinto Ricardo's #682 review); Konstantinos Perdikeas (directed, reviewed and owns it).
 package com.polysocial.ui.memories
 
 import androidx.lifecycle.ViewModel
@@ -53,13 +55,19 @@ sealed interface MemoriesUiState {
   /**
    * "Memories · photos": the [events] with photos, the latest first, or none ("Memories · empty").
    * [offline] when they come from this phone's cache and the device is offline (the banner of
-   * "Memories · offline").
+   * "Memories · offline"). [partlyFailed] when some albums or events failed to load, so some photos
+   * may be missing: the note of "Memories · some couldn't load", whose Retry calls
+   * [MemoriesViewModel.retry].
    */
-  data class Loaded(val events: List<MemoriesEvent>, val offline: Boolean) : MemoriesUiState
+  data class Loaded(
+      val events: List<MemoriesEvent>,
+      val offline: Boolean,
+      val partlyFailed: Boolean = false,
+  ) : MemoriesUiState
 
   /**
-   * "Memories · couldn't load": the events couldn't be read, or nothing came within
-   * [MemoriesViewModel.LOAD_TIMEOUT_MILLIS]. Try again calls [MemoriesViewModel.retry].
+   * "Memories · couldn't load": the events couldn't be read, every album failed to load, or nothing
+   * came within [MemoriesViewModel.LOAD_TIMEOUT_MILLIS]. Try again calls [MemoriesViewModel.retry].
    */
   data object Failed : MemoriesUiState
 }
@@ -72,8 +80,10 @@ sealed interface MemoriesUiState {
  * Like the album, a first listing that hasn't come after [LOAD_TIMEOUT_MILLIS] shows
  * [MemoriesUiState.Failed], which only a listing replaces. An empty listing that is still
  * incomplete, or comes from the cache while the device is online (a first visit's empty cache), is
- * still loading; offline, it is the empty state. Once a listing was shown, the screen shows it
- * again at once when it comes back or retries, until the new read finds something.
+ * still loading; offline, it is the empty state. An empty listing where something failed to load is
+ * [MemoriesUiState.Failed], never "No memories yet"; with photos, they are shown with a Retry note.
+ * Once a listing was shown, the screen shows it again at once when it comes back or retries, until
+ * the new read finds something; if that read fails, the last photos stay, with the note.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -137,8 +147,14 @@ constructor(
                   .observeMemories()
                   // A new read that has found nothing yet doesn't hide the last listing (Try
                   // again, or the screen coming back).
-                  .map { if (it.isEmptyAndIncomplete()) lastListing ?: it else it }
-                  .onEach { if (it is MemoriesResult.Memories) lastListing = it }
+                  .map { result ->
+                    if (result is MemoriesResult.Memories && result.findsNothingYet())
+                        lastListing?.copy(failed = result.failed) ?: result
+                    else result
+                  }
+                  .onEach {
+                    if (it is MemoriesResult.Memories && !it.findsNothingYet()) lastListing = it
+                  }
                   .onStart<MemoriesResult?> { emit(lastListing) },
               network.observeOnline().distinctUntilChanged(),
               ::Snapshot,
@@ -150,8 +166,8 @@ constructor(
           .combine(thumbnails.thumbnails, ::stateOf)
           .distinctUntilChanged()
 
-  private fun MemoriesResult.isEmptyAndIncomplete() =
-      this is MemoriesResult.Memories && events.isEmpty() && !complete
+  /** A listing with nothing to show yet: still incomplete, or a read failed. */
+  private fun MemoriesResult.Memories.findsNothingYet() = events.isEmpty() && (!complete || failed)
 
   private data class Snapshot(val result: MemoriesResult?, val online: Boolean)
 
@@ -163,7 +179,8 @@ constructor(
         null -> MemoriesUiState.Loading
         MemoriesResult.Error -> MemoriesUiState.Failed
         is MemoriesResult.Memories ->
-            if (
+            if (result.events.isEmpty() && result.complete && result.failed) MemoriesUiState.Failed
+            else if (
                 result.events.isEmpty() &&
                     (!result.complete || (result.fromCache && snapshot.online))
             )
@@ -183,6 +200,7 @@ constructor(
                           )
                         },
                     offline = result.fromCache && !snapshot.online,
+                    partlyFailed = result.failed,
                 )
       }
 

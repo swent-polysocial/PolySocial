@@ -1,5 +1,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (Memories' events and photos, written test-first,
 // #394); Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (an album that failed to load told apart from one the
+// student can no longer read, from Lucas Pinto Ricardo's #682 review); Konstantinos Perdikeas
+// (directed, reviewed and owns it).
 package com.polysocial.model.photo
 
 import com.polysocial.model.checkin.checkInWindow
@@ -29,17 +32,22 @@ sealed interface MemoriesResult {
    * The student's memories so far.
    *
    * @property events the past events whose album has ready photos the student can see, the latest
-   *   start first (then by ID, so the order is stable). An event whose album is empty or can't be
-   *   read is left out.
+   *   start first (then by ID, so the order is stable). An event whose album is empty, can't be
+   *   read or failed to load is left out.
    * @property fromCache true when the chosen events or an album come from Firestore's offline
    *   cache, so they may be out of date.
    * @property complete false while the chosen events or an album haven't answered yet, so an event
    *   may still be missing.
+   * @property failed true when an album failed to load ([AlbumPhotos.Error]) or one of the chosen
+   *   events' reads failed, so an event with photos may be missing and reading again (Try again)
+   *   may bring it. An album the student may no longer read ([AlbumPhotos.NotAllowed]) is not a
+   *   failure: it is left out like an empty one.
    */
   data class Memories(
       val events: List<EventMemories>,
       val fromCache: Boolean,
       val complete: Boolean,
+      val failed: Boolean,
   ) : MemoriesResult
 
   /** The chosen events can't be read: nobody is signed in, or both of their queries failed. */
@@ -61,9 +69,10 @@ fun hasMemoriesAt(event: Event, now: Instant): Boolean =
  *
  * It adds no access: the album's Security Rules already decide who sees its photos (the students
  * who checked in and the organizers), so an event the student went to without checking in, or can
- * no longer read, has an album that can't be read and is left out like an empty one. A failed album
- * read looks the same ([AlbumPhotos.Error]), so it is left out too, until the next collection (Try
- * again). Only `ready` photos are shown, never the student's own still being added.
+ * no longer read, has an album the rules refuse ([AlbumPhotos.NotAllowed]) and is left out like an
+ * empty one. An album that failed to load for another reason ([AlbumPhotos.Error]) is left out too,
+ * but the result is `failed`, so the screen offers Try again (a new collection) instead of letting
+ * the event look deleted. Only `ready` photos are shown, never the student's own still being added.
  *
  * Like the album screen, each album listing from the server tells [PhotoCache.keepOnly] which
  * thumbnails to keep, so a photo deleted, or an album the student can no longer see, leaves no
@@ -98,10 +107,10 @@ constructor(
    * [hasMemoriesAt] has one album listener, kept while it stays chosen; whether an event is past is
    * checked each time the chosen events change, so one that ends while this is collected appears at
    * their next change. Offline, everything comes from the cache (`fromCache`). If the chosen events
-   * can't be read, the flow emits [MemoriesResult.Error] and ends; if only one of their two reads
-   * fails, the result is never `complete`, so a screen with nothing to show keeps waiting and then
-   * offers Try again instead of saying there are no memories. A slow collector gets only the latest
-   * result. Cancelling the collection stops every listener.
+   * can't be read, the flow emits [MemoriesResult.Error] and ends; if only some of their reads
+   * fail, or an album fails to load, the result is `failed`, so a screen offers Try again instead
+   * of saying there are no memories. A slow collector gets only the latest result. Cancelling the
+   * collection stops every listener.
    */
   fun observeMemories(): Flow<MemoriesResult> = channelFlow {
     val state = MemoriesState()
@@ -114,7 +123,7 @@ constructor(
             listeners.values.forEach { it.cancel() }
             listeners.clear()
             // A listener that already holds the lock's turn then finds no event to record.
-            state.events(emptyList(), fromCache = false, answered = false)
+            state.events(emptyList(), fromCache = false, answered = false, failed = false)
             send(MemoriesResult.Error)
           }
           is ChosenEventsResult.Events -> {
@@ -126,7 +135,8 @@ constructor(
             state.events(
                 past,
                 fromCache = result.fromCache,
-                answered = !result.waiting && !result.failed && result.pendingIds.isEmpty(),
+                answered = !result.waiting && result.pendingIds.isEmpty(),
+                failed = result.failed,
             )
             (ids - listeners.keys).forEach { id ->
               listeners[id] = launch {
@@ -156,12 +166,14 @@ private class MemoriesState {
   private var events: List<Event> = emptyList()
   private var eventsFromCache = false
   private var eventsAnswered = false
+  private var eventsFailed = false
   private val albums = mutableMapOf<String, AlbumPhotos>()
 
-  fun events(past: List<Event>, fromCache: Boolean, answered: Boolean) {
+  fun events(past: List<Event>, fromCache: Boolean, answered: Boolean, failed: Boolean) {
     events = past
     eventsFromCache = fromCache
     eventsAnswered = answered
+    eventsFailed = failed
     albums.keys.retainAll(past.map { it.id }.toSet())
   }
 
@@ -193,6 +205,7 @@ private class MemoriesState {
         fromCache =
             eventsFromCache || albums.values.any { it is AlbumPhotos.Photos && it.fromCache },
         complete = eventsAnswered && events.all { it.id in albums },
+        failed = eventsFailed || albums.values.any { it == AlbumPhotos.Error },
     )
   }
 }

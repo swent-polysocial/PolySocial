@@ -155,13 +155,54 @@ class MemoriesRepositoryTest {
     val refused = event("refused", startedAgo = Duration.ofDays(2))
     val shown = event("shown", startedAgo = Duration.ofDays(3))
     choose(empty, refused, shown)
-    photos.failing += "refused"
+    photos.refused += "refused"
     seed(photo(refused, 0, Duration.ofDays(2)), photo(shown, 0, Duration.ofDays(3)))
 
     val memories = collect().first.lastMemories()
 
     assertEquals(listOf("shown"), memories.ids())
     assertTrue(memories.complete)
+    // No longer readable is not a failure: reading it again won't help (#682 review).
+    assertFalse(memories.failed)
+  }
+
+  @Test
+  fun anAlbumThatFailsToLoad_keepsTheOthers_andIsFailed() = runTest {
+    val failing = event("failing", startedAgo = Duration.ofDays(1))
+    val shown = event("shown", startedAgo = Duration.ofDays(2))
+    choose(failing, shown)
+    photos.failing += "failing"
+    seed(photo(failing, 0, Duration.ofDays(1)), photo(shown, 0, Duration.ofDays(2)))
+
+    val memories = collect().first.lastMemories()
+
+    assertEquals(listOf("shown"), memories.ids())
+    assertTrue(memories.complete)
+    assertTrue(memories.failed)
+  }
+
+  @Test
+  fun everyAlbumFailingToLoad_isFailed_withNothingListed() = runTest {
+    val first = event("first", startedAgo = Duration.ofDays(1))
+    val second = event("second", startedAgo = Duration.ofDays(2))
+    choose(first, second)
+    photos.failing += setOf("first", "second")
+    seed(photo(first, 0, Duration.ofDays(1)), photo(second, 0, Duration.ofDays(2)))
+
+    val memories = collect().first.lastMemories()
+
+    assertEquals(emptyList<String>(), memories.ids())
+    assertTrue(memories.complete)
+    assertTrue(memories.failed)
+  }
+
+  @Test
+  fun isNotFailed_whenEveryAlbumLoads() = runTest {
+    val past = event("past", startedAgo = Duration.ofDays(1))
+    choose(past)
+    seed(photo(past, 0, Duration.ofHours(20)))
+
+    assertFalse(collect().first.lastMemories().failed)
   }
 
   @Test
@@ -199,7 +240,7 @@ class MemoriesRepositoryTest {
   }
 
   @Test
-  fun isNeverComplete_whenOneOfTheChosenEventsReadsFails() = runTest {
+  fun isFailed_whenOneOfTheChosenEventsReadsFails() = runTest {
     // The registrations can't be read; the private events the student organizes still can.
     val private =
         event("private", startedAgo = Duration.ofDays(1))
@@ -211,7 +252,7 @@ class MemoriesRepositoryTest {
     val memories = collect().first.lastMemories()
 
     assertEquals(listOf("private"), memories.ids())
-    assertFalse(memories.complete)
+    assertTrue(memories.failed)
   }
 
   @Test
@@ -361,11 +402,13 @@ class MemoriesRepositoryTest {
 
   /**
    * [delegate]'s albums, recording which events were [observed] and are [active], refusing the
-   * [failing] ones, and holding back the [gated] ones until [open].
+   * [refused] ones ([AlbumPhotos.NotAllowed]), failing to read the [failing] ones
+   * ([AlbumPhotos.Error]), and holding back the [gated] ones until [open].
    */
   private class RecordingPhotos(val delegate: FakePhotoRepository) : PhotoRepository by delegate {
     val observed = mutableSetOf<String>()
     val active = mutableSetOf<String>()
+    val refused = mutableSetOf<String>()
     val failing = mutableSetOf<String>()
     val gated = mutableSetOf<String>()
     private val opened = MutableStateFlow<Set<String>>(emptySet())
@@ -376,6 +419,7 @@ class MemoriesRepositoryTest {
 
     override fun observePhotos(eventId: String): Flow<AlbumPhotos> {
       observed += eventId
+      if (eventId in refused) return flowOf(AlbumPhotos.NotAllowed)
       if (eventId in failing) return flowOf(AlbumPhotos.Error)
       return flow {
         active += eventId
