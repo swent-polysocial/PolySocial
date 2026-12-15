@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Contributors: Claude (Opus 5.5, Anthropic) (the Memories row's photos icon, Figma M3 section 33, #394); Konstantinos Perdikeas (directed, reviewed and owns it). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp" android:height="20dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M18,22H4a2,2 0,0 1,-2 -2V6"
+        android:strokeColor="#17171C" android:strokeWidth="1.8"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M22,13l-1.296,-1.296a2.41,2.41 0,0 0,-3.408 0L11,18"
+        android:strokeColor="#17171C" android:strokeWidth="1.8"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M12,8m-2,0a2,2 0,1 1,4 0a2,2 0,1 1,-4 0"
+        android:strokeColor="#17171C" android:strokeWidth="1.8" />
+    <path android:pathData="M8,2L20,2A2,2 0,0 1,22 4L22,16A2,2 0,0 1,20 18L8,18A2,2 0,0 1,6 16L6,4A2,2 0,0 1,8 2z"
+        android:strokeColor="#17171C" android:strokeWidth="1.8" />
+</vector>
