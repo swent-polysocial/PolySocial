@@ -885,7 +885,7 @@ class GroupChatScreenTest {
         MutableStateFlow(
             ChatOutboxSnapshot(listOf(OutboxMessage(destination, "queued", ME, "Meet at six", NOW)))
         )
-    val syncOutbox = mockk<ChatOutbox> { every { observe(null) } returns pending }
+    val syncOutbox = syncOutboxOf(pending)
     network.online = false
     show(syncOutbox = syncOutbox)
 
