@@ -5,6 +5,8 @@
 // Fechtane (directed and owns that change).
 // Contributors: Gemini 4 Neon (high), under @LucasPintoRicardo's supervision and approval
 // (full-screen camera preview with translucent viewfinder scrim overlay, #687).
+// Contributors: Claude (Opus 5.5, Anthropic) (the camera-denied state on a short screen, #664);
+// Ayoub Fechtane (directed, reviewed and owns it).
 package com.polysocial.ui.friend
 
 import android.Manifest
@@ -18,13 +20,16 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -457,7 +462,11 @@ internal fun ScanHeader(
   )
 }
 
-/** Figma "Scan a friend's code · Camera denied": why scanning can't start, and the way out. */
+/**
+ * Figma "Scan a friend's code · Camera denied": why scanning can't start, and the way out. The
+ * buttons sit at the bottom whenever everything fits; on a short screen (a phone in
+ * landscape, #664) the explanation moves up and the buttons scroll with it, instead of covering it.
+ */
 @Composable
 private fun CameraOff(
     texts: QrScanTexts,
@@ -467,39 +476,61 @@ private fun CameraOff(
 ) {
   Column(Modifier.fillMaxSize().background(Bg).testTag(tags.cameraOff)) {
     ScanHeader(texts.title, tags, onClose, dark = false)
-    Column(
-        Modifier.weight(1f)
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-      Spacer(Modifier.height(150.dp))
-      Box(
-          Modifier.size(64.dp).background(WarningSoft, CircleShape),
-          contentAlignment = Alignment.Center,
+    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+      val topGap = if (maxHeight < COMPACT_HEIGHT) CAMERA_OFF_TOP_COMPACT else CAMERA_OFF_TOP
+      // At least the space left, so the buttons sit at the bottom whenever everything fits.
+      Column(
+          Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight),
+          verticalArrangement = Arrangement.SpaceBetween,
       ) {
-        androidx.compose.foundation.Image(
-            painterResource(R.drawable.ic_camera),
-            null,
-            Modifier.size(28.dp),
+        CameraOffExplanation(texts, topGap)
+        Actions(
+            primary = R.string.scan_friend_open_settings,
+            primaryTag = tags.openSettings,
+            onPrimary = onOpenSettings,
+            back = texts.back,
+            backTag = tags.back,
+            onBack = onClose,
+            top = 24.dp,
         )
       }
-      Spacer(Modifier.height(20.dp))
-      Title(R.string.scan_friend_camera_off_title, TextAlign.Center)
-      Spacer(Modifier.height(12.dp))
-      Body(stringResource(texts.cameraOffBody), TextAlign.Center)
     }
-    Actions(
-        primary = R.string.scan_friend_open_settings,
-        primaryTag = tags.openSettings,
-        onPrimary = onOpenSettings,
-        back = texts.back,
-        backTag = tags.back,
-        onBack = onClose,
-    )
   }
 }
+
+/** The camera icon, the title and why the camera is needed, [topGap] under the header. */
+@Composable
+private fun CameraOffExplanation(texts: QrScanTexts, topGap: Dp) {
+  Column(
+      Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+  ) {
+    Spacer(Modifier.height(topGap))
+    Box(
+        Modifier.size(64.dp).background(WarningSoft, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+      androidx.compose.foundation.Image(
+          painterResource(R.drawable.ic_camera),
+          null,
+          Modifier.size(28.dp),
+      )
+    }
+    Spacer(Modifier.height(20.dp))
+    Title(R.string.scan_friend_camera_off_title, TextAlign.Center)
+    Spacer(Modifier.height(12.dp))
+    Body(stringResource(texts.cameraOffBody), TextAlign.Center)
+  }
+}
+
+/** Figma's 150 dp between the header and the camera icon, on its 800 dp frame. */
+private val CAMERA_OFF_TOP = 150.dp
+
+/** That gap on a short screen, so the explanation starts near the top. */
+private val CAMERA_OFF_TOP_COMPACT = 24.dp
+
+/** Below this height (Material's compact height, a phone in landscape), the screen is short. */
+private val COMPACT_HEIGHT = 480.dp
 
 /** Figma's sheet over the paused camera when a scan does nothing (#336 and #359's states). */
 @Composable
