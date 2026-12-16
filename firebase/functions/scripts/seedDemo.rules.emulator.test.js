@@ -7,7 +7,7 @@
 // real Firestore and Storage rules: what the BOTA demo shows on stage (friends, chats, a group chat,
 // the picnic's album in Memories, profile photos) must be readable, and accepting the pending
 // friend request must be allowed. Needs `npm ci --prefix firebase` and
-// `npm ci --prefix firebase/functions`. Run from the repository root (see the README):
+// `npm ci --prefix firebase/functions`. Run from the repository root (see docs/Operations.md):
 // firebase emulators:exec --project demo-polysocial --only firestore,storage "node firebase/functions/scripts/seedDemo.rules.emulator.test.js"
 const { after, before, test } = require("node:test");
 const assert = require("node:assert/strict");
