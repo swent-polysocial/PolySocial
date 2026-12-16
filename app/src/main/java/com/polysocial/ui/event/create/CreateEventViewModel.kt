@@ -11,6 +11,7 @@
 // Contributors: Claude (Sonnet 5.5, Anthropic) (picking the sections an event is open to, #369).
 // Contributors: Gemini 4 Neon (high; track unsaved edits for discard confirmation, #647, under
 // Lucas Pinto Ricardo's supervision and approval).
+// Contributors: OpenAI Codex (restored account-scoped event drafts after process recreation, #691).
 package com.polysocial.ui.event.create
 
 import androidx.lifecycle.SavedStateHandle
@@ -50,6 +51,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -201,7 +203,8 @@ data class CreateEventUiState(
  * ([CreateEventStatus.OrganizersRefused]).
  *
  * @param clock gives the current time and time zone, so tests can fix them.
- * @param savedStateHandle holds the navigation arguments; without an event ID, it creates an event.
+ * @param savedStateHandle holds navigation arguments and the account-scoped unsaved draft. Without
+ *   an event ID, the form creates an event.
  * @param auth gives the signed-in account, whose organizer row is shown.
  * @param profiles reads that account's profile, to know whether it is a verified association.
  * @param associations reads a verified association's name.
@@ -214,7 +217,7 @@ class CreateEventViewModel
 constructor(
     private val repository: EventRepository,
     private val clock: Clock,
-    savedStateHandle: SavedStateHandle,
+    private val savedStateHandle: SavedStateHandle,
     private val auth: AuthRepository,
     private val profiles: UserProfileRepository,
     private val associations: AssociationRepository,
@@ -224,6 +227,7 @@ constructor(
 
   /** The ID of the event being edited, or null when creating one. */
   private val editedId: String? = savedStateHandle.get<String>(EventDetailViewModel.EVENT_ID_ARG)
+  private val draftOwner = auth.currentUser()?.uid
 
   private val _uiState =
       MutableStateFlow(
@@ -248,6 +252,7 @@ constructor(
 
   /** The event being edited, as read when the screen opened. */
   private var stored: Event? = null
+  private var restoredEditBaseline: Event? = null
 
   /** The form as opened (blank for Create, loaded event for Edit), to detect unsaved edits. */
   private var initialForm: CreateEventForm = CreateEventForm()
@@ -274,9 +279,14 @@ constructor(
   private var sheetJob: Job? = null
 
   init {
+    val draft = EventFormDraft.restore(savedStateHandle, draftOwner, editedId)
     // Edit event shows the event's own organizer once the event is read (#249).
-    if (editedId == null) viewModelScope.launch { showOrganizer { readOrganizer() } }
-    editedId?.let { id -> viewModelScope.launch { load(id) } }
+    if (editedId == null) {
+      if (draft != null) publish(draft.applyTo(CreateEventForm()), CreateEventStatus.Editing)
+      viewModelScope.launch { showOrganizer { readOrganizer() } }
+    } else {
+      viewModelScope.launch { load(editedId, draft) }
+    }
   }
 
   /**
@@ -322,8 +332,9 @@ constructor(
     return if (name.isNullOrBlank()) Organizer.You else Organizer.Association(name)
   }
 
-  private suspend fun load(id: String) {
-    when (val result = repository.getEvent(id).first()) {
+  private suspend fun load(id: String, draft: EventFormDraft?) {
+    val result = if (draft == null) repository.getEvent(id).first() else eventForRestoredDraft(id)
+    when (result) {
       is EventResult.Found -> {
         stored = result.event
         loadedSections = result.event.allowedSections.toSet()
@@ -331,12 +342,27 @@ constructor(
         initialForm = loadedForm
         viewModelScope.launch { showOrganizer { eventOrganizer(result.event) } }
         profilesLoading = !result.event.isAssociationEvent
-        publish(loadedForm, CreateEventStatus.Editing)
-        if (profilesLoading) readOrganizerProfiles(result.event.organizerIds)
+        val restored = draft?.takeIf { draftOwner == auth.currentUser()?.uid }
+        if (restored != null) restoredEditBaseline = loadedForm.toEvent(clock.zone)
+        organizerChanges = restored?.organizers ?: OrganizerChanges.NONE
+        publish(restored?.applyTo(loadedForm) ?: loadedForm, CreateEventStatus.Editing)
+        if (profilesLoading)
+            readOrganizerProfiles(result.event.organizerIds + organizerChanges.added)
       }
       EventResult.NotFound,
       EventResult.NotCached -> _uiState.update { it.copy(status = CreateEventStatus.Unavailable) }
     }
+  }
+
+  /** Prefer server changes when restoring edits, with the usual bounded wait for cached reads. */
+  private suspend fun eventForRestoredDraft(id: String): EventResult {
+    var cached: EventResult = EventResult.NotCached
+    return withTimeoutOrNull(ORGANIZER_TIMEOUT) {
+      repository.getEvent(id).firstOrNull { result ->
+        if (result is EventResult.Found && result.fromCache) cached = result
+        result == EventResult.NotFound || (result is EventResult.Found && !result.fromCache)
+      }
+    } ?: cached
   }
 
   /**
@@ -498,7 +524,10 @@ constructor(
 
   private suspend fun save(event: Event): CreateEventStatus {
     val sectionsEdited = event.allowedSections.toSet() != loadedSections
-    return when (val result = repository.updateEvent(event, organizerChanges, sectionsEdited)) {
+    return when (
+        val result =
+            repository.updateEvent(event, organizerChanges, sectionsEdited, restoredEditBaseline)
+    ) {
       UpdateEventResult.Updated -> CreateEventStatus.Saved
       is UpdateEventResult.Invalid -> refuse(result.errors)
       UpdateEventResult.NetworkError ->
@@ -584,6 +613,18 @@ constructor(
   }
 
   private fun publish(form: CreateEventForm, status: CreateEventStatus) {
+    if (status is CreateEventStatus.Created || status == CreateEventStatus.Saved) {
+      discardDraft()
+    } else {
+      EventFormDraft.save(
+          savedStateHandle,
+          draftOwner.takeIf { it == auth.currentUser()?.uid },
+          editedId,
+          stored?.toForm(clock.zone) ?: CreateEventForm(),
+          form,
+          organizerChanges,
+      )
+    }
     val errors = currentErrors(form) + refused
     val shown = if (submitAttempted) errors else errors.filter { it.field in changedFields }.toSet()
     // update, not a plain set: the organizer read may answer in between, and must be kept.
@@ -603,6 +644,9 @@ constructor(
       )
     }
   }
+
+  /** Removes unfinished input when the form is closed or its save has been confirmed. */
+  fun discardDraft() = EventFormDraft.clear(savedStateHandle)
 
   /** The warning for [form]'s capacity, against the number going when the form opened (#407). */
   private fun capacityWarning(form: CreateEventForm): CapacityWarning? {

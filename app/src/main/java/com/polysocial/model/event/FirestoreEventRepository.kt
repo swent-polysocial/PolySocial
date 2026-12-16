@@ -14,6 +14,7 @@
 // Perdikeas (directed, reviewed and owns it).
 // Contributors: Gemini 4 Neon (high; added getOrganizedPublicEvents query, #678, under Lucas Pinto
 // Ricardo's supervision and approval).
+// Contributors: OpenAI Codex (merged restored draft edits within the organizer transaction, #691).
 package com.polysocial.model.event
 
 import com.google.firebase.FirebaseException
@@ -138,6 +139,7 @@ class FirestoreEventRepository(
       event: Event,
       organizers: OrganizerChanges,
       sectionsEdited: Boolean,
+      draftBaseline: Event?,
   ): UpdateEventResult {
     val now = clock.instant()
     // A start in the past depends on the stored start, so it is checked after the read.
@@ -150,14 +152,15 @@ class FirestoreEventRepository(
     val refusal = AtomicReference<UpdateEventResult>()
     val outcome =
         writeAsOrganizer(event.id, user.uid) { transaction, document, stored ->
+          val requested = draftBaseline?.let { stored.applyDraftEdits(event, it) } ?: event
           refusal.set(
-              writeUpdate(transaction, document, stored, event, organizers, sectionsEdited, now)
+              writeUpdate(transaction, document, stored, requested, organizers, sectionsEdited, now)
           )
           refusal.get() == null
         }
     return when (outcome) {
       OrganizerWrite.DONE -> UpdateEventResult.Updated
-      // Only the start and the organizers are left unchecked before the read.
+      // The merged form and organizers can be refused after the read.
       OrganizerWrite.REFUSED -> refusal.get() ?: UpdateEventResult.UnexpectedError
       OrganizerWrite.NOT_FOUND -> UpdateEventResult.NotFound
       OrganizerWrite.NOT_ORGANIZER -> UpdateEventResult.NotOrganizer
@@ -181,9 +184,8 @@ class FirestoreEventRepository(
       sectionsEdited: Boolean,
       now: Instant,
   ): UpdateEventResult? {
-    if (validateEventUpdate(event, stored, now).isNotEmpty()) {
-      return UpdateEventResult.Invalid(listOf(EventValidationError.START_IN_PAST))
-    }
+    val errors = validateEventUpdate(event, stored, now)
+    if (errors.isNotEmpty()) return UpdateEventResult.Invalid(errors)
     val update =
         when (val changes = applyOrganizerChanges(stored, organizers)) {
           is OrganizersUpdate.Refused -> return UpdateEventResult.InvalidOrganizers(changes.error)

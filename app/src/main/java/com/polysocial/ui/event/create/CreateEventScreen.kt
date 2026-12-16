@@ -11,6 +11,8 @@
 // Contributors: Claude (Sonnet 5.5, Anthropic) (the sections picker, #369).
 // Contributors: Gemini 4 Neon (high; discard-changes confirmation sheet on Close and Back, #647,
 // under Lucas Pinto Ricardo's supervision and approval).
+// Contributors: OpenAI Codex (cleared discarded drafts and waited for their restored location,
+// #691).
 package com.polysocial.ui.event.create
 
 import androidx.activity.compose.BackHandler
@@ -193,7 +195,11 @@ private fun EventFormScreen(
   val state by viewModel.uiState.collectAsStateWithLifecycle()
   var picking by rememberSaveable { mutableStateOf(false) }
   var pickerSession by rememberSaveable { mutableIntStateOf(0) }
-  if (picking) {
+  if (
+      picking &&
+          state.status != CreateEventStatus.Loading &&
+          state.status != CreateEventStatus.Unavailable
+  ) {
     locationPicker(
         pickerSession,
         state.form.location,
@@ -229,7 +235,10 @@ private fun EventFormScreen(
                     onVisibilityChange = viewModel::onVisibilityChange,
                     onSectionToggle = viewModel::onSectionToggle,
                     onSubmit = viewModel::onSubmit,
-                    onClose = onClose,
+                    onClose = {
+                      viewModel.discardDraft()
+                      onClose()
+                    },
                     onPickLocation = {
                       pickerSession++
                       picking = true

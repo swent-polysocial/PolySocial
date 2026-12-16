@@ -7,6 +7,7 @@
 // read the registrations from a FakeRegistrationRepository, #370 review.
 // Contributors: Claude (Sonnet 5.5, Anthropic) (events restricted to sections, #369).
 // Contributors: Claude (Opus 5.5, Anthropic) (the section followed live, #552).
+// Contributors: OpenAI Codex (mirrored the transaction's restored draft merge, #691).
 package com.polysocial.model.event
 
 import java.time.Instant
@@ -144,6 +145,7 @@ class FakeEventRepository(
       event: Event,
       organizers: OrganizerChanges,
       sectionsEdited: Boolean,
+      draftBaseline: Event?,
   ): UpdateEventResult {
     updateRequests += event
     organizerRequests += organizers
@@ -160,8 +162,9 @@ class FakeEventRepository(
     if (index < 0) return UpdateEventResult.NotFound
     val stored = events[index]
     if (uid !in stored.organizerIds) return UpdateEventResult.NotOrganizer
-    val startErrors = validateEventUpdate(event, stored, now)
-    if (startErrors.isNotEmpty()) return UpdateEventResult.Invalid(startErrors)
+    val requested = draftBaseline?.let { stored.applyDraftEdits(event, it) } ?: event
+    val updateErrors = validateEventUpdate(requested, stored, now)
+    if (updateErrors.isNotEmpty()) return UpdateEventResult.Invalid(updateErrors)
     val update =
         when (val changes = applyOrganizerChanges(stored, organizers)) {
           is OrganizersUpdate.Refused -> return UpdateEventResult.InvalidOrganizers(changes.error)
@@ -171,7 +174,7 @@ class FakeEventRepository(
       return UpdateEventResult.InvalidOrganizers(OrganizerError.NOT_REGISTERED)
     }
     events[index] =
-        event
+        requested
             .withOwnershipOf(stored, sectionsEdited)
             .copy(organizerIds = update.organizerIds, allowedUids = update.allowedUids)
     changes.value++

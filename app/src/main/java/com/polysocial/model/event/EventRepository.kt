@@ -8,6 +8,7 @@
 // #369).
 // Contributors: Gemini 4 Neon (high; added getOrganizedPublicEvents for My events, #678, under
 // Lucas Pinto Ricardo's supervision and approval).
+// Contributors: OpenAI Codex (defined the optional restored form baseline, #691).
 package com.polysocial.model.event
 
 import kotlinx.coroutines.flow.Flow
@@ -214,11 +215,15 @@ interface EventRepository {
    * step to the stored organizers with [applyOrganizerChanges]. A refused change returns
    * [UpdateEventResult.InvalidOrganizers], also when a student added isn't registered for the event
    * any more ([OrganizerError.NOT_REGISTERED]), and nothing is written.
+   *
+   * For a restored form, [draftBaseline] is the event as shown when it was restored. Only the
+   * fields changed against that baseline are applied to the event read in the transaction.
    */
   suspend fun updateEvent(
       event: Event,
       organizers: OrganizerChanges = OrganizerChanges.NONE,
       sectionsEdited: Boolean = false,
+      draftBaseline: Event? = null,
   ): UpdateEventResult
 
   /**

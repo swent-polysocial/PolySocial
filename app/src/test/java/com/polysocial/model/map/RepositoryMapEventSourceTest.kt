@@ -4,6 +4,7 @@
 // the association names dependency, #128).
 // Contributors: Claude (Opus 5.5, Anthropic) stubbed the readable private events, #320, and the
 // organizer changes, #370.
+// Contributors: OpenAI Codex (updated the repository fixture for restored event drafts, #691).
 package com.polysocial.model.map
 
 import androidx.lifecycle.SavedStateHandle
@@ -151,6 +152,7 @@ class RepositoryMapEventSourceTest {
               event: Event,
               organizers: OrganizerChanges,
               sectionsEdited: Boolean,
+              draftBaseline: Event?,
           ): UpdateEventResult = error("This test only observes events")
 
           override suspend fun deleteEvent(id: String): DeleteEventResult =
