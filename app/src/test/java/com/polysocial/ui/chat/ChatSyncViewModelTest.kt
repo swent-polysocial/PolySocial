@@ -2,13 +2,10 @@
 package com.polysocial.ui.chat
 
 import com.polysocial.model.chat.ChatDestination
-import com.polysocial.model.chat.ChatOutbox
 import com.polysocial.model.chat.ChatOutboxSnapshot
 import com.polysocial.model.chat.OutboxMessage
 import com.polysocial.model.chat.OutboxStatus
 import com.polysocial.utils.MainDispatcherRule
-import io.mockk.every
-import io.mockk.mockk
 import java.time.Instant
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,16 +31,11 @@ class ChatSyncViewModelTest {
       status: OutboxStatus = OutboxStatus.Pending,
   ) = OutboxMessage(destination, id, "a", "text", now, status)
 
-  /** The outbox of every chat, as the note reads it (no destination). */
-  private fun outboxOf(snapshot: MutableStateFlow<ChatOutboxSnapshot>): ChatOutbox = mockk {
-    every { observe(null) } returns snapshot
-  }
-
   @Test
   fun theNoteShowsWhileAMessageInAnyChatIsPending_andGoesOnceItIsSent() =
       runTest(main.dispatcher) {
         val snapshot = MutableStateFlow(ChatOutboxSnapshot())
-        val viewModel = ChatSyncViewModel(outboxOf(snapshot))
+        val viewModel = ChatSyncViewModel(syncOutboxOf(snapshot))
         backgroundScope.launch { viewModel.waitingToSync.collect {} }
         runCurrent()
         assertFalse(viewModel.waitingToSync.value)
@@ -67,7 +59,7 @@ class ChatSyncViewModelTest {
       runTest(main.dispatcher) {
         val snapshot =
             MutableStateFlow(ChatOutboxSnapshot(listOf(message(group, "g", OutboxStatus.NotSent))))
-        val viewModel = ChatSyncViewModel(outboxOf(snapshot))
+        val viewModel = ChatSyncViewModel(syncOutboxOf(snapshot))
         backgroundScope.launch { viewModel.waitingToSync.collect {} }
         runCurrent()
 
@@ -79,7 +71,7 @@ class ChatSyncViewModelTest {
       runTest(main.dispatcher) {
         // As after a restart: the outbox loads the pending message from the device.
         val snapshot = MutableStateFlow(ChatOutboxSnapshot(listOf(message(group, "g"))))
-        val viewModel = ChatSyncViewModel(outboxOf(snapshot))
+        val viewModel = ChatSyncViewModel(syncOutboxOf(snapshot))
         backgroundScope.launch { viewModel.waitingToSync.collect {} }
         runCurrent()
 

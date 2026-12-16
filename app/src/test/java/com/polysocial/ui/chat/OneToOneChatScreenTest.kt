@@ -452,10 +452,7 @@ class OneToOneChatScreenTest {
   @Test
   fun online_aPendingMessageShowsTheSyncNote_withoutTheOfflineBanner() {
     val queued = OutboxMessage(ChatDestination.Direct(PAIR), "queued", ME, "On my way", NOW)
-    val syncOutbox =
-        mockk<ChatOutbox> {
-          every { observe(null) } returns MutableStateFlow(ChatOutboxSnapshot(listOf(queued)))
-        }
+    val syncOutbox = syncOutboxOf(MutableStateFlow(ChatOutboxSnapshot(listOf(queued))))
     showMessages(syncOutbox)
 
     compose.onNodeWithTag(ChatTags.SYNC_NOTE).assertIsDisplayed()
