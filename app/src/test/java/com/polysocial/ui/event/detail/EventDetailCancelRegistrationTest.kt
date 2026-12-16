@@ -5,8 +5,8 @@
 // offline vs network-error cancel-registration reason tests, #659).
 // Contributors: Claude (Opus 5.5, Anthropic) (the sheet outside a group, which cancels and reports
 // its failures itself, #390; a group joined while the sheet shows, and the Snackbar's Retry after
-// rejoining one, and a group joined while the cancellation waits, after Mehdi's reviews); Ayoub
-// Fechtane (directed, reviewed and owns it).
+// rejoining one, and a group joined, or the one just left rejoined, while the cancellation waits,
+// after Mehdi's reviews); Ayoub Fechtane (directed, reviewed and owns it).
 package com.polysocial.ui.event.detail
 
 import androidx.lifecycle.SavedStateHandle
@@ -227,6 +227,30 @@ class EventDetailCancelRegistrationTest {
     // Never in a group without being registered: the new group stopped the cancellation.
     assertEquals(CancelRegistrationState.Confirming(inGroup = true), vm.registrationSheet.value)
     assertEquals(joined.id, vm.loaded.yourGroup?.groupId)
+    assertEquals(setOf(ME), registrations.attendeesOf(EVENT))
+    assertEquals(Attendance.GOING, vm.loaded.attendance)
+  }
+
+  @Test
+  fun theGroupJustLeft_rejoinedWhileTheCancellationWaits_stopsIt_andTheSheetWarns() = runTest {
+    val left = groups.seedGroup(EVENT, listOf("lea", ME))
+    val gate = CompletableDeferred<Unit>()
+    val vm = open(registrationRepository = gatedRegistrations(gate))
+    vm.onCancelRegistration()
+    vm.onConfirmCancelRegistration()
+    runCurrent()
+    assertEquals(listOf("lea"), groups.memberUidsOf(EVENT, left.id))
+    assertNull(vm.loaded.yourGroup)
+
+    // Rejoined from another device while the cancellation still waits to be sent.
+    groups.joinGroup(EVENT, left.id)
+    runCurrent()
+    gate.complete(Unit)
+    runCurrent()
+
+    // Not mistaken for the left group still showing: the rejoin stopped the cancellation.
+    assertEquals(CancelRegistrationState.Confirming(inGroup = true), vm.registrationSheet.value)
+    assertEquals(left.id, vm.loaded.yourGroup?.groupId)
     assertEquals(setOf(ME), registrations.attendeesOf(EVENT))
     assertEquals(Attendance.GOING, vm.loaded.attendance)
   }

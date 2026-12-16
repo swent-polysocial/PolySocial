@@ -37,8 +37,9 @@
 // Konstantinos Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) ("✓ Going" asks to cancel, also outside a group, and
 // the cancellation runs in its sheet, #390; a group joined while the sheet shows is warned about
-// first, each Snackbar Retry rechecks before acting, and a group joined while the cancellation
-// still runs stops it, after Mehdi's reviews); Ayoub Fechtane (directed, reviewed and owns it).
+// first, each Snackbar Retry rechecks before acting, and a group joined, or the one just left
+// rejoined, while the cancellation still runs stops it, after Mehdi's reviews); Ayoub Fechtane
+// (directed, reviewed and owns it).
 package com.polysocial.ui.event.detail
 
 import androidx.lifecycle.SavedStateHandle
@@ -1314,9 +1315,9 @@ constructor(
    * outcome (null when it went through) goes to [report], which returns whether the Snackbar should
    * still show it: a cancellation from its sheet shows its own failures there (#390).
    *
-   * A cancellation stops if a group other than [leftGroupId] (the one just left, which may still
-   * show for a moment) shows for the student before it is done: see [cancelUnlessInAGroup]. The
-   * sheet then shows the group's warning and waits for a fresh confirmation, and nothing is
+   * A cancellation stops if the student shows in a group before it is done, [leftGroupId] (the one
+   * just left, which may still show for a moment) only once rejoined: see [cancelUnlessInAGroup].
+   * The sheet then shows the group's warning and waits for a fresh confirmation, and nothing is
    * reported.
    */
   private fun saveAttendance(
@@ -1386,24 +1387,32 @@ constructor(
   }
 
   /**
-   * Cancels the registration, or returns null if a group other than [leftGroupId] shows for the
-   * student first (joined from another device). Checking before the cancellation isn't enough: the
-   * repository may wait a few seconds for the rules' rate limit before its write (#414), and
-   * cancelling then would leave the student in that group without a registration. Stopping drops
-   * that wait and the write after it. A write already sent can't be called back; the live
-   * registration then shows whether it went through.
+   * Cancels the registration, or returns null if the student shows in a group first (joined from
+   * another device). Checking before the cancellation isn't enough: the repository may wait a few
+   * seconds for the rules' rate limit before its write (#414), and cancelling then would leave the
+   * student in that group without a registration. Stopping drops that wait and the write after it.
+   * A write already sent can't be called back; the live registration then shows whether it went
+   * through.
+   *
+   * [leftGroupId], the group just left, may still show until the live read catches up: it doesn't
+   * stop the cancellation until the read has shown the student in no group. Showing again after
+   * that, it was rejoined, and stops it like any other group.
    */
-  private suspend fun cancelUnlessInAGroup(leftGroupId: String?): CancelRegistrationResult? =
-      merge<CancelRegistrationResult?>(
-              flow { emit(registrations.cancel(eventId)) },
-              uiState
-                  .filter { state ->
-                    val group = (state as? EventDetailUiState.Loaded)?.yourGroup
-                    group != null && group.groupId != leftGroupId
-                  }
-                  .map { null },
-          )
-          .first()
+  private suspend fun cancelUnlessInAGroup(leftGroupId: String?): CancelRegistrationResult? {
+    var leftGroupGone = leftGroupId == null
+    return merge<CancelRegistrationResult?>(
+            flow { emit(registrations.cancel(eventId)) },
+            uiState
+                .filter { state ->
+                  val loaded = state as? EventDetailUiState.Loaded
+                  val group = loaded?.yourGroup
+                  if (loaded != null && group == null) leftGroupGone = true
+                  group != null && (group.groupId != leftGroupId || leftGroupGone)
+                }
+                .map { null },
+        )
+        .first()
+  }
 
   /**
    * One read of the event, live. Its timeout starts with the read, not with the repository's first
