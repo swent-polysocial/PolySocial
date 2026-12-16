@@ -2,6 +2,8 @@
 // Contributors: Claude (screen tests for the Events tab list, #105; no matching event, search and
 // filter chips, Filters sheet and location off, #115; opening an event's detail, #112; the
 // association names dependency, #128).
+// Contributors: Claude (Opus 5.5, Anthropic) (the landscape no-match test, #664); Ayoub Fechtane
+// (directed, reviewed and owns it).
 package com.polysocial.ui.event.list
 
 import android.content.Context
@@ -25,6 +27,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
@@ -50,6 +53,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
 
 @RunWith(AndroidJUnit4::class)
 class EventsScreenTest {
@@ -328,6 +332,22 @@ class EventsScreenTest {
     composeTestRule.onAllNodesWithTag(EventsTags.EMPTY).assertCountEquals(0)
     composeTestRule.onAllNodesWithTag(EventsTags.OFFLINE_BANNER).assertCountEquals(0)
     composeTestRule.onNodeWithTag(EventsTags.CLEAR_FILTERS).performClick()
+
+    assertEquals(1, clears)
+  }
+
+  @Test
+  @Config(qualifiers = "w800dp-h360dp-land")
+  fun noMatchingEventInLandscape_scrollsToItsTextAndClearFilters() {
+    // A phone in landscape (#664): the search and the chips leave too little height for the
+    // state, which used to cut its text and Clear filters off. It scrolls now.
+    show(EventsListState.NoMatch(isOffline = false))
+
+    composeTestRule
+        .onNodeWithText(string(R.string.events_no_match_body))
+        .performScrollTo()
+        .assertIsDisplayed()
+    composeTestRule.onNodeWithTag(EventsTags.CLEAR_FILTERS).performScrollTo().performClick()
 
     assertEquals(1, clears)
   }

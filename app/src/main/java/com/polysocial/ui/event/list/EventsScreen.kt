@@ -7,6 +7,8 @@
 // association's badge and name on its cards, #128; the badge centered on the title's first line,
 // #250).
 // Contributors: Claude (the shared offline banner, #251).
+// Contributors: Claude (Opus 5.5, Anthropic) (the empty state scrolls on a short screen, #664);
+// Ayoub Fechtane (directed, reviewed and owns it).
 package com.polysocial.ui.event.list
 
 import android.Manifest
@@ -21,6 +23,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -34,8 +37,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -469,7 +474,11 @@ internal fun EventsOfflineBanner(modifier: Modifier = Modifier) {
   OfflineBanner(stringResource(R.string.events_offline), EventsTags.OFFLINE_BANNER, modifier)
 }
 
-/** The Figma empty state: the events icon, [title] and [body], then an optional [action]. */
+/**
+ * The Figma empty state: the events icon, [title] and [body], then an optional [action]. Centred,
+ * and it scrolls when the screen is too short (a phone in landscape, #664), like
+ * [com.polysocial.ui.common.ErrorState], so the body and the action stay reachable.
+ */
 @Composable
 internal fun EmptyState(
     title: String,
@@ -477,37 +486,44 @@ internal fun EmptyState(
     tag: String,
     action: @Composable ColumnScope.() -> Unit = {},
 ) {
-  Column(
-      modifier = Modifier.fillMaxSize().padding(horizontal = 40.dp).testTag(tag),
-      verticalArrangement = Arrangement.Center,
-      horizontalAlignment = Alignment.CenterHorizontally,
-  ) {
-    Box(
-        modifier = Modifier.size(80.dp).background(WarningSoft, CircleShape),
-        contentAlignment = Alignment.Center,
+  BoxWithConstraints(Modifier.fillMaxSize().testTag(tag)) {
+    // At least the space left, so the content stays centred whenever it fits.
+    Column(
+        modifier =
+            Modifier.fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = maxHeight)
+                .padding(horizontal = 40.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      Icon(
-          painterResource(R.drawable.ic_tab_events),
-          contentDescription = null,
-          tint = Warning,
-          modifier = Modifier.size(34.dp),
+      Box(
+          modifier = Modifier.size(80.dp).background(WarningSoft, CircleShape),
+          contentAlignment = Alignment.Center,
+      ) {
+        Icon(
+            painterResource(R.drawable.ic_tab_events),
+            contentDescription = null,
+            tint = Warning,
+            modifier = Modifier.size(34.dp),
+        )
+      }
+      Spacer(Modifier.height(14.dp))
+      Text(
+          text = title,
+          style = MaterialTheme.typography.titleMedium.copy(fontSize = 20.sp),
+          color = Ink,
+          textAlign = TextAlign.Center,
       )
+      Spacer(Modifier.height(8.dp))
+      Text(
+          text = body,
+          style = MaterialTheme.typography.bodyLarge,
+          color = Ink2,
+          textAlign = TextAlign.Center,
+      )
+      action()
     }
-    Spacer(Modifier.height(14.dp))
-    Text(
-        text = title,
-        style = MaterialTheme.typography.titleMedium.copy(fontSize = 20.sp),
-        color = Ink,
-        textAlign = TextAlign.Center,
-    )
-    Spacer(Modifier.height(8.dp))
-    Text(
-        text = body,
-        style = MaterialTheme.typography.bodyLarge,
-        color = Ink2,
-        textAlign = TextAlign.Center,
-    )
-    action()
   }
 }
 
