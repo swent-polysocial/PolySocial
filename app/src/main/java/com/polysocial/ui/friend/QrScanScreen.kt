@@ -49,11 +49,12 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -284,24 +285,20 @@ private fun CameraView(
 
 /**
  * Dims the full-screen camera preview outside the rounded [cutout] window, leaving the viewfinder
- * area completely clear. Uses a path difference rather than a clear blend mode so it renders
- * reliably over both SurfaceView and TextureView camera previews.
+ * area completely clear. Uses [ClipOp.Difference] rather than a clear blend mode so it renders
+ * reliably over both SurfaceView and TextureView camera previews without allocating two paths per
+ * frame.
  */
 @Composable
 private fun CameraScrimOverlay(cutout: Rect?) {
   Canvas(Modifier.fillMaxSize()) {
-    val fullScreen = Path().apply { addRect(Rect(Offset.Zero, size)) }
-    val scrimPath =
-        if (cutout != null && !cutout.isEmpty) {
-          val window =
-              Path().apply {
-                addRoundRect(RoundRect(cutout, CornerRadius(ViewfinderRadius.toPx())))
-              }
-          Path.combine(PathOperation.Difference, fullScreen, window)
-        } else {
-          fullScreen
-        }
-    drawPath(scrimPath, color = CameraScrim)
+    if (cutout != null && !cutout.isEmpty) {
+      val window =
+          Path().apply { addRoundRect(RoundRect(cutout, CornerRadius(ViewfinderRadius.toPx()))) }
+      clipPath(window, ClipOp.Difference) { drawRect(CameraScrim) }
+    } else {
+      drawRect(CameraScrim)
+    }
   }
 }
 
@@ -593,8 +590,11 @@ private val CameraHint = Color(0xFFC9C9D1)
 /** Figma's red scan line. */
 private val ScanLine = Color(0xFFFF6B72)
 
-/** Translucent veil over the full-screen camera outside the viewfinder square (#687). */
-private val CameraScrim = Ink.copy(alpha = 0.68f)
+/**
+ * Translucent veil over the full-screen camera outside the viewfinder square (#687). At 0.75 alpha,
+ * `CameraHint` still meets WCAG AA (≥4.5:1) even when the camera faces a pure white surface.
+ */
+private val CameraScrim = Ink.copy(alpha = 0.75f)
 
 /** Shared corner radius of the viewfinder cutout, loading overlay, and corner arcs. */
 private val ViewfinderRadius = 24.dp
