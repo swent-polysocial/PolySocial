@@ -126,16 +126,21 @@ private fun ChatHeader(state: ChatState, onBack: () -> Unit, onOpenEvent: (() ->
     SubpageHeader(GroupChatTags.BACK, onBack) {
       val details = state.event
       val openEvent = if (details != null) onOpenEvent else null
+      val openEventLabel = stringResource(R.string.chat_open_event)
       Row(
           modifier =
               Modifier.fillMaxWidth()
                   .clip(RoundedCornerShape(12.dp))
                   .then(
                       if (openEvent != null)
-                          Modifier.clickable(role = Role.Button, onClick = openEvent)
+                          Modifier.clickable(
+                              onClickLabel = openEventLabel,
+                              role = Role.Button,
+                              onClick = openEvent,
+                          )
                       else Modifier
                   )
-                  .padding(horizontal = 4.dp, vertical = 4.dp)
+                  .padding(vertical = 4.dp)
                   .testTag(GroupChatTags.EVENT_HEADER),
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           verticalAlignment = Alignment.CenterVertically,
@@ -172,7 +177,7 @@ private fun ChatHeader(state: ChatState, onBack: () -> Unit, onOpenEvent: (() ->
         if (openEvent != null) {
           Icon(
               painterResource(R.drawable.ic_chevron_right),
-              contentDescription = stringResource(R.string.chat_open_event),
+              contentDescription = null,
               tint = Ink2,
               modifier = Modifier.size(18.dp),
           )
