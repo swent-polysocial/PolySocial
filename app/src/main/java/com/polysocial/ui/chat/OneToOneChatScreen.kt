@@ -91,6 +91,11 @@ internal fun OneToOneChatRoute(
                 // A read-only chat refuses every write: Try again could never succeed there.
                 onRetryQueued = if (state.canWrite) viewModel::retryQueued else null,
                 onDeleteQueued = viewModel::deleteQueued,
+                // Only the first message creates the chat, so it isn't queued offline.
+                offlineText =
+                    if (history.messages.isEmpty() && state.queued.isEmpty())
+                        R.string.one_to_one_chat_offline_first
+                    else R.string.chat_offline,
             )
       }
       val unsend = state.unsend

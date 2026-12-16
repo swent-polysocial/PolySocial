@@ -124,7 +124,8 @@ private enum class Delivery {
  * Waiting for connection while [offline] (#642). [queued] are the outbox's messages the history
  * doesn't show, after it: pending ones the same way, and Not sent ones outlined, with Try again
  * ([onRetryQueued]) and Delete ([onDeleteQueued]). Without [onRetryQueued] (a chat the student can
- * no longer write in), a Not sent message offers Delete only.
+ * no longer write in), a Not sent message offers Delete only. The offline banner says
+ * [offlineText].
  */
 @Composable
 internal fun ChatTimeline(
@@ -143,6 +144,7 @@ internal fun ChatTimeline(
     queued: List<OutboxMessage> = emptyList(),
     onRetryQueued: ((String) -> Unit)? = null,
     onDeleteQueued: (String) -> Unit = {},
+    offlineText: Int = R.string.chat_offline,
 ) {
   val pending = draft.takeIf { it.stage == ChatDraft.Stage.SENDING }
   val shown = messages.filterNot { pending?.id == it.id }
@@ -152,7 +154,7 @@ internal fun ChatTimeline(
   Column(Modifier.fillMaxSize()) {
     if (offline) {
       OfflineBanner(
-          stringResource(R.string.chat_offline),
+          stringResource(offlineText),
           ChatTags.OFFLINE,
           Modifier.padding(12.dp),
       )
