@@ -402,6 +402,38 @@ class OneToOneChatScreenTest {
     compose.onNodeWithText("Meet at 20:00?").assertIsDisplayed()
   }
 
+  @Test
+  fun aNotSentMessageTriedAgain_sendsAgain_andShowsOnceTheServerHasIt() {
+    friends.seedAcceptedFriendship(FRIEND, ME)
+    chats.seedChat(PAIR)
+    val destination = ChatDestination.Direct(PAIR)
+    val notSent = OutboxMessage(destination, "queued", ME, "On my way", NOW, OutboxStatus.NotSent)
+    val snapshot = MutableStateFlow(ChatOutboxSnapshot(listOf(notSent)))
+    val outbox = mockk<ChatOutbox>()
+    every { outbox.observe(destination) } returns snapshot
+    coEvery { outbox.retry(destination, notSent.id) } coAnswers
+        {
+          snapshot.value = ChatOutboxSnapshot(listOf(notSent.copy(status = OutboxStatus.Pending)))
+          QueueMessageResult.Queued
+        }
+    show(outbox = outbox)
+
+    compose.onNodeWithTag(ChatTags.retryNotSent(notSent.id)).performClick()
+    settle()
+
+    coVerify(exactly = 1) { outbox.retry(destination, notSent.id) }
+    compose
+        .onNodeWithTag(ChatTags.state(notSent.id))
+        .assertTextEquals(context.getString(R.string.chat_sending))
+
+    // The server confirms it: a normal message, shown once.
+    snapshot.value = ChatOutboxSnapshot()
+    chats.seedMessage(PAIR, notSent.id, ME, "On my way", NOW)
+    settle()
+    compose.onAllNodesWithText("On my way").assertCountEquals(1)
+    compose.onNodeWithTag(ChatTags.state(notSent.id)).assertDoesNotExist()
+  }
+
   private fun show(onBack: () -> Unit = {}, outbox: ChatOutbox = emptyChatOutbox()) {
     val viewModel =
         OneToOneChatViewModel(
