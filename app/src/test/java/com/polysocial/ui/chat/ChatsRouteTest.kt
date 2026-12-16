@@ -1,10 +1,12 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (wrote these tests, #364).
 // Contributors: Claude (Opus 5.5, Anthropic) (the one-to-one chats' fake, #432).
-// Contributors: Claude (Opus 5.5, Anthropic) (the sync note ViewModel passed in, #643).
+// Contributors: Claude (Opus 5.5, Anthropic) (the sync note ViewModel passed in, and the note on
+// the Chats tab, #643).
 package com.polysocial.ui.chat
 
 import android.app.Application
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -15,10 +17,14 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
+import com.polysocial.model.chat.ChatDestination
+import com.polysocial.model.chat.ChatOutbox
+import com.polysocial.model.chat.ChatOutboxSnapshot
 import com.polysocial.model.chat.ChatsRepository
 import com.polysocial.model.chat.FakeMessageRepository
 import com.polysocial.model.chat.FakeOneToOneChatRepository
 import com.polysocial.model.chat.HideChatResult
+import com.polysocial.model.chat.OutboxMessage
 import com.polysocial.model.event.EventCategory
 import com.polysocial.model.event.FakeEventRepository
 import com.polysocial.model.event.validEvent
@@ -34,6 +40,7 @@ import com.polysocial.ui.theme.PolySocialTheme
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -61,7 +68,7 @@ class ChatsRouteTest {
       FakeOneToOneChatRepository(currentUid = "me").apply { friendshipOf = friends::friendship }
   private val opened = mutableListOf<Pair<String, String>>()
 
-  private fun show() {
+  private fun show(syncOutbox: ChatOutbox = emptyChatOutbox()) {
     val viewModel =
         ChatsViewModel(
             ChatsRepository(groups, messages),
@@ -77,7 +84,7 @@ class ChatsRouteTest {
             FakeNetworkMonitor(),
             Clock.fixed(Instant.parse("2030-01-02T11:00:00Z"), ZoneId.of("Europe/Zurich")),
         )
-    val syncViewModel = ChatSyncViewModel(emptyChatOutbox())
+    val syncViewModel = ChatSyncViewModel(syncOutbox)
     composeTestRule.setContent {
       PolySocialTheme {
         ChatsRoute(
@@ -121,6 +128,27 @@ class ChatsRouteTest {
     composeTestRule.waitForIdle()
 
     composeTestRule.onNodeWithTag(ChatsTags.row("party", "group-1")).assert(hasText("Just you"))
+  }
+
+  @Test
+  fun aPendingMessage_showsTheSyncNoteOnTheChatsTab_untilItIsSent() {
+    val party = groups.seedGroup("party", listOf("me", "lea"))
+    val queued =
+        OutboxMessage(
+            ChatDestination.Group("party", party.id),
+            "queued",
+            "me",
+            "On my way",
+            Instant.parse("2030-01-02T10:30:00Z"),
+        )
+    val outbox = MutableStateFlow(ChatOutboxSnapshot(listOf(queued)))
+    show(syncOutbox = syncOutboxOf(outbox))
+
+    composeTestRule.onNodeWithTag(ChatTags.SYNC_NOTE).assertIsDisplayed()
+
+    outbox.value = ChatOutboxSnapshot()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag(ChatTags.SYNC_NOTE).assertDoesNotExist()
   }
 
   // ---- Delete for me (#438) ----
