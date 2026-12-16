@@ -4,6 +4,8 @@
 // them).
 // Contributors: Claude (Opus 5.5, Anthropic) (the "Couldn't connect" wording, #652); Konstantinos
 // Perdikeas (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (the landscape camera-denied test, #664); Ayoub
+// Fechtane (directed, reviewed and owns it).
 package com.polysocial.ui.friend
 
 import androidx.activity.ComponentActivity
@@ -179,6 +181,22 @@ class ScanFriendScreenTest {
         .assertIsDisplayed()
     compose.onNodeWithTag(C.Tag.scan_friend_open_settings).performClick()
     compose.onNodeWithTag(C.Tag.scan_friend_back_to_my_code).performClick()
+    assertEquals(listOf("settings", "close"), calls)
+  }
+
+  @Test
+  @Config(qualifiers = "w800dp-h360dp-land")
+  fun aDeniedCameraInLandscape_showsWhyFirst_andTheWaysOutScrollIntoView() {
+    // A phone in landscape (#664): the buttons used to stay pinned at the bottom and cover the
+    // title and the explanation. Now these come first, and the buttons scroll into view.
+    show(ScanFriendUiState.Scanning, CameraAccess.DENIED)
+
+    compose.onNodeWithText("Camera access is off").assertIsDisplayed()
+    compose
+        .onNodeWithText("Allow camera access in Settings to scan a friend’s code.")
+        .assertIsDisplayed()
+    compose.onNodeWithTag(C.Tag.scan_friend_open_settings).performScrollTo().performClick()
+    compose.onNodeWithTag(C.Tag.scan_friend_back_to_my_code).performScrollTo().performClick()
     assertEquals(listOf("settings", "close"), calls)
   }
 
