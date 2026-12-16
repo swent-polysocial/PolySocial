@@ -37,8 +37,8 @@
 // Konstantinos Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) ("✓ Going" asks to cancel, also outside a group, and
 // the cancellation runs in its sheet, #390; a group joined while the sheet shows is warned about
-// first, and each Snackbar Retry rechecks before acting, after Mehdi's review); Ayoub Fechtane
-// (directed, reviewed and owns it).
+// first, each Snackbar Retry rechecks before acting, and a group joined while the cancellation
+// still runs stops it, after Mehdi's reviews); Ayoub Fechtane (directed, reviewed and owns it).
 package com.polysocial.ui.event.detail
 
 import androidx.lifecycle.SavedStateHandle
@@ -105,11 +105,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
@@ -1075,7 +1078,8 @@ constructor(
    * Outside a group, the sheet cancels the registration itself and stays until it is done; a
    * failure shows in the sheet with Try again, with nothing changed (#390). If a group appeared
    * since the sheet opened (joined from another device), nothing is left or cancelled: the sheet
-   * shows the group's warning instead and waits for a fresh confirmation.
+   * shows the group's warning instead and waits for a fresh confirmation. The same happens if the
+   * group shows while the cancellation still runs, in or outside a group ([cancelUnlessInAGroup]).
    *
    * While the group can't be read, nothing is cancelled: the sheet fails and the read restarts.
    */
@@ -1106,7 +1110,7 @@ constructor(
             val failure = group?.let { leaveFailure(it.groupId, current) }
             if (failure == null) {
               _registrationSheet.value = CancelRegistrationState.Hidden
-              saveAttendance(going = false)
+              saveAttendance(going = false, leftGroupId = group?.groupId)
             } else {
               _registrationSheet.value = CancelRegistrationState.Failed(failure, inGroup = true)
             }
@@ -1309,9 +1313,15 @@ constructor(
    * Saves the student's attendance, unless a save already runs; returns whether it started. Its
    * outcome (null when it went through) goes to [report], which returns whether the Snackbar should
    * still show it: a cancellation from its sheet shows its own failures there (#390).
+   *
+   * A cancellation stops if a group other than [leftGroupId] (the one just left, which may still
+   * show for a moment) shows for the student before it is done: see [cancelUnlessInAGroup]. The
+   * sheet then shows the group's warning and waits for a fresh confirmation, and nothing is
+   * reported.
    */
   private fun saveAttendance(
       going: Boolean,
+      leftGroupId: String? = null,
       report: (AttendanceMessage?) -> Boolean = { true },
   ): Boolean {
     if (!savingAttendance.compareAndSet(expect = false, update = true)) return false
@@ -1334,7 +1344,11 @@ constructor(
                 RegisterResult.UnexpectedError -> AttendanceMessage.REGISTER_FAILED
               }
             } else {
-              when (registrations.cancel(eventId)) {
+              when (cancelUnlessInAGroup(leftGroupId)) {
+                null -> {
+                  _registrationSheet.value = CancelRegistrationState.Confirming(inGroup = true)
+                  return@launch
+                }
                 CancelRegistrationResult.Cancelled -> null
                 CancelRegistrationResult.NetworkError -> AttendanceMessage.CANCEL_OFFLINE
                 CancelRegistrationResult.NotSignedIn,
@@ -1370,6 +1384,26 @@ constructor(
     }
     return true
   }
+
+  /**
+   * Cancels the registration, or returns null if a group other than [leftGroupId] shows for the
+   * student first (joined from another device). Checking before the cancellation isn't enough: the
+   * repository may wait a few seconds for the rules' rate limit before its write (#414), and
+   * cancelling then would leave the student in that group without a registration. Stopping drops
+   * that wait and the write after it. A write already sent can't be called back; the live
+   * registration then shows whether it went through.
+   */
+  private suspend fun cancelUnlessInAGroup(leftGroupId: String?): CancelRegistrationResult? =
+      merge<CancelRegistrationResult?>(
+              flow { emit(registrations.cancel(eventId)) },
+              uiState
+                  .filter { state ->
+                    val group = (state as? EventDetailUiState.Loaded)?.yourGroup
+                    group != null && group.groupId != leftGroupId
+                  }
+                  .map { null },
+          )
+          .first()
 
   /**
    * One read of the event, live. Its timeout starts with the read, not with the repository's first
