@@ -340,6 +340,8 @@ class OneToOneChatScreenTest {
   fun offline_aMessageInTheExistingChatIsQueued_andWaitsForTheConnection() {
     friends.seedAcceptedFriendship(FRIEND, ME)
     chats.seedChat(PAIR)
+    // The app creates a chat with its first message, so an existing chat has one.
+    chats.seedMessage(PAIR, THEIRS, FRIEND, "Meet at 20:00?", NOW)
     network.online = false
     val destination = ChatDestination.Direct(PAIR)
     val snapshot = MutableStateFlow(ChatOutboxSnapshot())
@@ -354,6 +356,7 @@ class OneToOneChatScreenTest {
           QueueMessageResult.Queued
         }
     show(outbox = outbox)
+    compose.onNodeWithText(context.getString(R.string.chat_offline)).assertIsDisplayed()
 
     compose.onNodeWithTag(ChatTags.INPUT).performTextInput("On my way")
     settle()
@@ -366,7 +369,18 @@ class OneToOneChatScreenTest {
         .onNodeWithTag(ChatTags.state(queued.id))
         .assertTextEquals(context.getString(R.string.chat_waiting_for_connection))
     compose.onNodeWithTag(ChatTags.RETRY_SEND).assertDoesNotExist()
-    assertEquals(emptyList<String>(), chats.messagesOf(PAIR).map { it.text })
+    assertEquals(listOf("Meet at 20:00?"), chats.messagesOf(PAIR).map { it.text })
+  }
+
+  @Test
+  fun offline_aChatWithNoMessageYet_saysTheFirstMessageNeedsAConnection() {
+    friends.seedAcceptedFriendship(FRIEND, ME)
+    network.online = false
+    show()
+
+    compose
+        .onNodeWithText(context.getString(R.string.one_to_one_chat_offline_first))
+        .assertIsDisplayed()
   }
 
   @Test
