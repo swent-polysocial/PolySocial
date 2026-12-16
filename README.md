@@ -36,6 +36,7 @@
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the read markers deleted with the account, and unread chats marked done, #458). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the M3 docs refresh: end-to-end tests, stale setup and verification notes); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the demo seed's presenters, picnic album, chats, friendships and Storage files, and the generated images in firebase/functions/scripts/demoAssets, #663); Konstantinos Perdikeas (directed, reviewed and owns it). -->
+<!-- Contributors: Claude (Opus 5.5, Anthropic) (offline chat messages in the features and offline notes, #642); Franciszek Najda (directed and reviewed). -->
 
 <p align="center">
   <img src="docs/launcher-logo.svg" width="96" alt="PolySocial logo">
@@ -112,11 +113,11 @@ Who can sign in:
   - On a student's event, add students who are going as co-organizers, and open a public event to every EPFL section or only to some.
   - An association sets up its profile. Once verified, it publishes and manages its own events, marked with a verified badge.
 
-**Not built yet:** asking to join a private event (only its organizers can open it for now), reporting and blocking, notifications, association members and roles, data export, and sending messages while offline.
+**Not built yet:** asking to join a private event (only its organizers can open it for now), reporting and blocking, notifications, association members and roles, and data export.
 
 ## Offline and privacy
 
-**Offline.** Events you have already loaded, your registered events and their schedule, your reminders, and the chats and album photos already on the phone stay available without a connection. The map shows the saved events on whatever map tiles the phone already has. Sending or changing anything needs a connection: the app says so and lets you try again.
+**Offline.** Events you have already loaded, your registered events and their schedule, your reminders, and the chats and album photos already on the phone stay available without a connection. The map shows the saved events on whatever map tiles the phone already has. In a group chat, or a one-to-one chat that already has a message, a message you send offline waits on the phone and is sent once you are back online; if it can't be sent, you can try again or delete it. Starting a new chat, and sending or changing anything else, needs a connection: the app says so and lets you try again.
 
 **Privacy.** Profiles, photos, chat messages and locations are personal data under the Swiss data protection law (nLPD). Location is read once, only when you allow it, and is never tracked. A student can delete their account in the app, under Profile → **Privacy & data**: this deletes their data, except that the messages they sent stay in their chats without their name. The same screen has the full privacy notice. More detail is in [docs/App-behavior.md](docs/App-behavior.md).
 
