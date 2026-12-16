@@ -107,15 +107,16 @@ const PAST_EVENT = {
 const PICNIC_CHECKED_IN = ["demo-student-2", "demo-student-5", "demo-student-6"];
 
 /**
- * Groups (the creator first). `presenters: true` adds the presenters after the demo members; those
- * groups keep room for MAX_PRESENTERS. The others stay open (at most 3 of 4 places taken).
+ * Groups (the creator first), each `key` the start of its ID (see demoRun). `presenters: true` adds
+ * the presenters after the demo members; those groups keep room for MAX_PRESENTERS. The others stay
+ * open (at most 3 of 4 places taken).
  */
 const GROUPS = [
-  { id: "demo-group-jam", event: "demo-event-jam", members: ["demo-student-4", "demo-student-1", "demo-student-5"] },
-  { id: "demo-group-volleyball", event: "demo-event-volleyball", members: ["demo-student-2", "demo-student-4"] },
-  { id: "demo-group-study", event: "demo-event-study", members: ["demo-student-6"] },
-  { id: "demo-group-film", event: "demo-event-film", members: ["demo-student-3", "demo-student-1"], presenters: true },
-  { id: "demo-group-picnic", event: PAST_EVENT.id, members: ["demo-student-6", "demo-student-2"], presenters: true },
+  { key: "demo-group-jam", event: "demo-event-jam", members: ["demo-student-4", "demo-student-1", "demo-student-5"] },
+  { key: "demo-group-volleyball", event: "demo-event-volleyball", members: ["demo-student-2", "demo-student-4"] },
+  { key: "demo-group-study", event: "demo-event-study", members: ["demo-student-6"] },
+  { key: "demo-group-film", event: "demo-event-film", members: ["demo-student-3", "demo-student-1"], presenters: true },
+  { key: "demo-group-picnic", event: PAST_EVENT.id, members: ["demo-student-6", "demo-student-2"], presenters: true },
 ];
 
 /** Album photos of the picnic: the uploader's slot, its file in demoAssets, minutes after the start. */
@@ -201,15 +202,27 @@ function pairId(a, b) {
   return a < b ? `${a}~${b}` : `${b}~${a}`;
 }
 
-/** A 22-character upload ID, the app's format ([A-Za-z0-9_-]{22}), fixed for each photo. */
-function uploadId(index) {
-  return `demo_upload_${String(index).padStart(10, "0")}`;
+/**
+ * The IDs one run of the script gives its groups and album uploads, each drawn from [newId] (an
+ * upload ID in the app's format, [A-Za-z0-9_-]{22}): `{ groupIds, uploadIds }`, a group's ID its
+ * key and a new ID, and one upload ID per photo, in PHOTOS order. They are new on every run
+ * because the cleanup triggers of the previous run's deletion may still be running (Lucas's review
+ * of #684): deleteGroupMessages empties a group's chat even once the group exists again, and
+ * deletePhotoFiles deletes the deleted photo's upload folder, so the same IDs would let a late run
+ * empty the new chats and delete the new photos' files. The paths --remove needs don't use them:
+ * it deletes the events with everything under them and every file under a demo album.
+ */
+function demoRun(newId) {
+  return {
+    groupIds: Object.fromEntries(GROUPS.map((group) => [group.key, `${group.key}-${newId()}`])),
+    uploadIds: PHOTOS.map(() => newId()),
+  };
 }
 
-/** The Storage folder of a photo's files: `albums/{eventId}/{photoId}/{uploadId}`. */
-function photoFolder(index) {
+/** The Storage folder of a photo's files in [run]: `albums/{eventId}/{photoId}/{uploadId}`. */
+function photoFolder(run, index) {
   const photo = PHOTOS[index];
-  return `albums/${PAST_EVENT.id}/${photo.by}_${photo.slot}/${uploadId(index)}`;
+  return `albums/${PAST_EVENT.id}/${photo.by}_${photo.slot}/${run.uploadIds[index]}`;
 }
 
 /**
@@ -229,12 +242,12 @@ function checkPresenters(presenters) {
 }
 
 /**
- * The demo documents as `{ path, data }`, for a script running at [now], linked to the real
- * accounts [presenters] (see checkPresenters). The Admin SDK's types come in as functions, so this
- * stays plain data that tests can check without Firebase: [geoPoint] (latitude, longitude),
- * [timestamp] (a Date) and [serverTime] (the server's time).
+ * The demo documents as `{ path, data }`, for a script running at [now] with the IDs of [run] (see
+ * demoRun), linked to the real accounts [presenters] (see checkPresenters). The Admin SDK's types
+ * come in as functions, so this stays plain data that tests can check without Firebase:
+ * [geoPoint] (latitude, longitude), [timestamp] (a Date) and [serverTime] (the server's time).
  */
-function buildDemoData({ now, presenters = [], geoPoint, timestamp, serverTime }) {
+function buildDemoData({ now, run, presenters = [], geoPoint, timestamp, serverTime }) {
   checkPresenters(presenters);
   const at = (ms) => timestamp(new Date(ms));
   const docs = [];
@@ -274,6 +287,7 @@ function buildDemoData({ now, presenters = [], geoPoint, timestamp, serverTime }
   // Who is going: each group's members, the presenters in theirs, and the picnic's check-ins.
   const groups = GROUPS.map((group) => ({
     ...group,
+    id: run.groupIds[group.key],
     members: group.presenters ? [...group.members, ...presenters] : [...group.members],
   }));
   const events = [...EVENTS, PAST_EVENT];
@@ -326,7 +340,7 @@ function buildDemoData({ now, presenters = [], geoPoint, timestamp, serverTime }
   PHOTOS.forEach((photo, index) => {
     add(`events/${PAST_EVENT.id}/photos/${photo.by}_${photo.slot}`, {
       uploaderId: photo.by,
-      uploadId: uploadId(index),
+      uploadId: run.uploadIds[index],
       createdAt: at(picnic.start.getTime() + photo.minutes * MINUTE_MS),
       status: "ready",
       expiresAt,
@@ -342,7 +356,7 @@ function buildDemoData({ now, presenters = [], geoPoint, timestamp, serverTime }
       createdAt: serverTime(),
     });
     for (const uid of group.members) add(`${eventPath}/groupMembers/${uid}`, { groupId: group.id });
-    (GROUP_MESSAGES[group.id] ?? []).forEach((message, index) => {
+    (GROUP_MESSAGES[group.key] ?? []).forEach((message, index) => {
       const sent =
         message.ago === undefined
           ? times.get(group.event).start.getTime() + message.afterStart * MINUTE_MS
@@ -393,29 +407,31 @@ function buildDemoData({ now, presenters = [], geoPoint, timestamp, serverTime }
   return docs;
 }
 
-/**
- * The demo's Storage files as `{ path, asset }`, the asset a JPEG in demoAssets: each album
- * photo's full photo and thumbnail, and each demo student's profile photo.
- */
-function demoFiles() {
-  const files = PHOTOS.flatMap((photo, index) => [
-    { path: `${photoFolder(index)}/full.jpg`, asset: `${photo.asset}-full.jpg` },
-    { path: `${photoFolder(index)}/thumb.jpg`, asset: `${photo.asset}-thumb.jpg` },
-  ]);
-  STUDENTS.forEach((student, index) => {
-    files.push({ path: `profilePhotos/${student.id}.jpg`, asset: `profile-${index + 1}.jpg` });
-  });
-  return files;
+/** The demo students' profile photos as `{ path, asset }`, the asset a JPEG in demoAssets. */
+function profileFiles() {
+  return STUDENTS.map((student, index) => ({ path: `profilePhotos/${student.id}.jpg`, asset: `profile-${index + 1}.jpg` }));
 }
 
 /**
- * The demo's own paths, which don't depend on the time or on the presenters, so removal finds
+ * The demo's Storage files in [run] (see demoRun) as `{ path, asset }`, the asset a JPEG in
+ * demoAssets: each album photo's full photo and thumbnail, and each demo student's profile photo.
+ */
+function demoFiles(run) {
+  const albumFiles = PHOTOS.flatMap((photo, index) => [
+    { path: `${photoFolder(run, index)}/full.jpg`, asset: `${photo.asset}-full.jpg` },
+    { path: `${photoFolder(run, index)}/thumb.jpg`, asset: `${photo.asset}-thumb.jpg` },
+  ]);
+  return [...albumFiles, ...profileFiles()];
+}
+
+/**
+ * The demo's own paths, which don't depend on the time, the run or the presenters, so removal finds
  * them all: every event (with everything under it), profile and other demo- document. The links
  * to the presenters (friendships, chats, friend-list rows) are found from the demo students.
  */
 function demoPaths() {
   const stub = () => null;
-  return buildDemoData({ now: new Date(0), geoPoint: stub, timestamp: stub, serverTime: stub })
+  return buildDemoData({ now: new Date(0), run: demoRun(() => ""), geoPoint: stub, timestamp: stub, serverTime: stub })
     .map((doc) => doc.path)
     .filter((path) => path.split("/").length === 2);
 }
@@ -429,4 +445,6 @@ module.exports = {
   checkPresenters,
   demoFiles,
   demoPaths,
+  demoRun,
+  profileFiles,
 };

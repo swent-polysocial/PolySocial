@@ -1,7 +1,8 @@
 // Contributors: Claude (the demo seed script for the M2 review, #243).
 // Contributors: Claude (Opus 5.5, Anthropic) (its options shared through projectArgs.js, #405).
 // Contributors: Claude (Opus 5.5, Anthropic) (the presenters, Storage files and the links found
-// from the demo side on --remove, #663); Konstantinos Perdikeas (directed, reviewed and owns it).
+// from the demo side on --remove, and new group and upload IDs each run, #663); Konstantinos
+// Perdikeas (directed, reviewed and owns it).
 "use strict";
 
 // Writes (or, with --remove, deletes) the fictional demo data from demoData.js, with its Storage
@@ -11,10 +12,20 @@
 // (friendships, one-to-one chats, friend-list rows and those chats' read markers), never anything
 // else, and takes no key file: on a real project it uses the person's own Google Cloud sign-in
 // (gcloud auth application-default login).
+const { randomBytes } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { FieldValue, GeoPoint, Timestamp } = require("firebase-admin/firestore");
-const { DEMO_PREFIX, STUDENTS, buildDemoData, checkPresenters, demoFiles, demoPaths } = require("./demoData");
+const {
+  DEMO_PREFIX,
+  STUDENTS,
+  buildDemoData,
+  checkPresenters,
+  demoFiles,
+  demoPaths,
+  demoRun,
+  profileFiles,
+} = require("./demoData");
 const { parseProjectArgs } = require("./projectArgs");
 
 /** Writes per batch, below Firestore's 500. */
@@ -64,22 +75,28 @@ async function commitAll(db, writes) {
   }
 }
 
+/** A new upload ID, as the app draws one: 128 random bits in 22 base64url characters. */
+const newUploadId = () => randomBytes(16).toString("base64url");
+
 /**
  * Writes every demo document as of [now], linked to [presenters], and the demo's files to
  * [bucket], after [removeDemo]: the scenario starts again from scratch, without students who went
- * to or joined a demo event since the last run. Returns how many documents and files it wrote.
+ * to or joined a demo event since the last run. Its groups and uploads get [run]'s IDs, new ones
+ * by default, so the previous run's cleanup triggers can't reach them (see demoRun). Returns how
+ * many documents and files it wrote.
  */
-async function seedDemo(db, bucket, now, presenters = []) {
+async function seedDemo(db, bucket, now, presenters = [], run = demoRun(newUploadId)) {
   await removeDemo(db, bucket);
   const docs = buildDemoData({
     now,
+    run,
     presenters,
     geoPoint: (latitude, longitude) => new GeoPoint(latitude, longitude),
     timestamp: (date) => Timestamp.fromDate(date),
     serverTime: () => FieldValue.serverTimestamp(),
   });
   await commitAll(db, docs.map(({ path: docPath, data }) => (batch) => batch.set(db.doc(docPath), data)));
-  const files = demoFiles();
+  const files = demoFiles(run);
   await Promise.all(
     files.map(({ path: filePath, asset }) =>
       bucket.file(filePath).save(fs.readFileSync(path.join(ASSETS, asset)), {
@@ -163,10 +180,7 @@ async function removeDemo(db, bucket) {
   await commitAll(db, others.map((ref) => (batch) => batch.delete(ref)));
 
   const [albumFiles] = await bucket.getFiles({ prefix: DEMO_ALBUMS_PREFIX });
-  const profileFiles = demoFiles()
-    .filter(({ path: filePath }) => filePath.startsWith("profilePhotos/"))
-    .map(({ path: filePath }) => bucket.file(filePath));
-  const files = [...albumFiles, ...profileFiles];
+  const files = [...albumFiles, ...profileFiles().map(({ path: filePath }) => bucket.file(filePath))];
   await Promise.all(files.map((file) => file.delete({ ignoreNotFound: true })));
   return { documents: recursive.length + links.chats.length + others.length, files: files.length };
 }
@@ -198,4 +212,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { parseArgs, removeDemo, seedDemo };
+module.exports = { newUploadId, parseArgs, removeDemo, seedDemo };
