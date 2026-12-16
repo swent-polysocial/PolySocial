@@ -88,7 +88,8 @@ internal fun OneToOneChatRoute(
                 empty = { EmptyChat(state.friend) },
                 onUnsend = if (state.canWrite) viewModel::askUnsend else null,
                 queued = state.queued,
-                onRetryQueued = viewModel::retryQueued,
+                // A read-only chat refuses every write: Try again could never succeed there.
+                onRetryQueued = if (state.canWrite) viewModel::retryQueued else null,
                 onDeleteQueued = viewModel::deleteQueued,
             )
       }

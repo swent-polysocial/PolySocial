@@ -123,7 +123,8 @@ private enum class Delivery {
  * The student's own message that this device hasn't stored on the server yet shows Sending…, or
  * Waiting for connection while [offline] (#642). [queued] are the outbox's messages the history
  * doesn't show, after it: pending ones the same way, and Not sent ones outlined, with Try again
- * ([onRetryQueued]) and Delete ([onDeleteQueued]).
+ * ([onRetryQueued]) and Delete ([onDeleteQueued]). Without [onRetryQueued] (a chat the student can
+ * no longer write in), a Not sent message offers Delete only.
  */
 @Composable
 internal fun ChatTimeline(
@@ -140,7 +141,7 @@ internal fun ChatTimeline(
     },
     onUnsend: ((Message) -> Unit)? = null,
     queued: List<OutboxMessage> = emptyList(),
-    onRetryQueued: (String) -> Unit = {},
+    onRetryQueued: ((String) -> Unit)? = null,
     onDeleteQueued: (String) -> Unit = {},
 ) {
   val pending = draft.takeIf { it.stage == ChatDraft.Stage.SENDING }
@@ -221,7 +222,7 @@ internal fun ChatTimeline(
               name = null,
               delivery = if (message.status == OutboxStatus.NotSent) Delivery.NOT_SENT else waiting,
               id = message.id,
-              onRetry = { onRetryQueued(message.id) },
+              onRetry = onRetryQueued?.let { retry -> { retry(message.id) } },
               onDelete = { onDeleteQueued(message.id) },
           )
         }
@@ -251,7 +252,7 @@ private fun ChatBubble(
     avatarSpace: Boolean = true,
     unsent: Boolean = false,
     onUnsend: (() -> Unit)? = null,
-    onRetry: () -> Unit = {},
+    onRetry: (() -> Unit)? = null,
     onDelete: () -> Unit = {},
 ) {
   Column(
@@ -329,7 +330,7 @@ private fun ChatBubble(
 private fun DeliveryState(
     delivery: Delivery,
     id: String,
-    onRetry: () -> Unit,
+    onRetry: (() -> Unit)?,
     onDelete: () -> Unit,
 ) {
   val style = MaterialTheme.typography.labelMedium
@@ -355,8 +356,10 @@ private fun DeliveryState(
           val separator = stringResource(R.string.chat_state_separator)
           Text(stringResource(R.string.chat_not_sent), color = AccentText, style = style)
           Text(separator, color = AccentText, style = style)
-          NotSentAction(R.string.chat_not_sent_try_again, ChatTags.retryNotSent(id), onRetry)
-          Text(separator, color = AccentText, style = style)
+          if (onRetry != null) {
+            NotSentAction(R.string.chat_not_sent_try_again, ChatTags.retryNotSent(id), onRetry)
+            Text(separator, color = AccentText, style = style)
+          }
           NotSentAction(R.string.chat_not_sent_delete, ChatTags.deleteNotSent(id), onDelete)
         }
   }
