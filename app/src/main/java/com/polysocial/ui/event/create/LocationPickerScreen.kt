@@ -2,6 +2,8 @@
 // Contributors: Claude (location picker screen from the Figma "Pick location" frames, section 04,
 // #111; pin tip on the map center and scrollable results after review; the shared primary button,
 // #251).
+// Contributors: Claude (Opus 5.5, Anthropic) (side by side in landscape, so the results and the pin
+// stay visible, #664); Ayoub Fechtane (directed, reviewed and owns it).
 package com.polysocial.ui.event.create
 
 import android.content.Intent
@@ -20,11 +22,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -222,6 +226,11 @@ internal fun defaultPickerRenderer(hasToken: Boolean = mapboxTokenConfigured()):
  * The picker drawn from [state] alone, so every Figma state can be shown and tested without a
  * ViewModel or the native map. Positions follow the 360 × 800 Figma frames: the search bar and its
  * panel at the top, the pin at the center of the map, the place card at the bottom.
+ *
+ * In a window wider than it is tall (a phone in landscape, #664), stacking them leaves no height
+ * for the results and hides the pin behind the card, so they go side by side instead: the search
+ * bar and its panel on the left, the card at the bottom right, each at most [SIDE_WIDTH] and short
+ * of the center, where the pin stays visible.
  */
 @Composable
 fun LocationPickerScreen(
@@ -234,11 +243,26 @@ fun LocationPickerScreen(
   val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
   val keyboard = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
   var cardHeight by remember { mutableIntStateOf(0) }
-  // The top panel ends above the place card, or above the keyboard when it's higher.
-  val topPanelBottom =
-      max(bottom + 16.dp + with(LocalDensity.current) { cardHeight.toDp() }, keyboard) + 8.dp
-  Box(modifier.fillMaxSize().background(MapLand).testTag(LocationPickerTags.SCREEN)) {
-    renderer(state.camera, actions.onCenterSettled, actions.onMapTap, bottom + MAP_CREDITS_BOTTOM)
+  BoxWithConstraints(
+      modifier.fillMaxSize().background(MapLand).testTag(LocationPickerTags.SCREEN)
+  ) {
+    val sideBySide = maxWidth > maxHeight
+    // Short of the center by half the pin's width and a margin, so neither side covers the pin.
+    val sideWidth = minOf(SIDE_WIDTH, maxWidth / 2 - SIDE_CENTER_GAP)
+    // The top panel ends above the place card (or, side by side, above the map's credits), or
+    // above the keyboard when it's higher.
+    val topPanelBottom =
+        max(
+            if (sideBySide) bottom + SIDE_CREDITS_HEIGHT
+            else bottom + 16.dp + with(LocalDensity.current) { cardHeight.toDp() },
+            keyboard,
+        ) + 8.dp
+    renderer(
+        state.camera,
+        actions.onCenterSettled,
+        actions.onMapTap,
+        bottom + if (sideBySide) 0.dp else MAP_CREDITS_BOTTOM,
+    )
     // The pin's tip and its shadow sit on the map's center, the coordinate the map reports.
     Image(
         painterResource(R.drawable.ic_picker_pin_shadow),
@@ -254,7 +278,8 @@ fun LocationPickerScreen(
                 .testTag(LocationPickerTags.PIN),
     )
     Column(
-        Modifier.fillMaxSize()
+        Modifier.then(if (sideBySide) Modifier.width(sideWidth + 12.dp) else Modifier)
+            .fillMaxHeight()
             .padding(top = top + 16.dp, start = 12.dp, end = 12.dp, bottom = topPanelBottom),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -267,14 +292,18 @@ fun LocationPickerScreen(
           onClick = actions.onMyLocation,
           modifier =
               Modifier.align(Alignment.BottomEnd)
-                  .padding(end = 16.dp, bottom = bottom + MY_LOCATION_BOTTOM),
+                  .padding(
+                      end = if (sideBySide) 12.dp + sideWidth + 12.dp else 16.dp,
+                      bottom = bottom + if (sideBySide) 16.dp else MY_LOCATION_BOTTOM,
+                  ),
       )
     }
     PlaceCard(
         state,
         actions.onUseLocation,
-        Modifier.align(Alignment.BottomCenter)
+        Modifier.align(if (sideBySide) Alignment.BottomEnd else Alignment.BottomCenter)
             .padding(start = 12.dp, end = 12.dp, bottom = bottom + 16.dp)
+            .then(if (sideBySide) Modifier.width(sideWidth) else Modifier)
             .onSizeChanged { cardHeight = it.height },
     )
   }
@@ -682,3 +711,15 @@ private val MY_LOCATION_BOTTOM = 232.dp
 
 /** Keeps the map's logo and attribution just above the place card (167 dp + 16 dp + 8 dp). */
 private val MAP_CREDITS_BOTTOM = 191.dp
+
+/** Side by side (#664), the widest the left panel and the card get: Figma's 360 dp frame. */
+private val SIDE_WIDTH = 360.dp
+
+/** Side by side, the space each side leaves around the center: half the pin's 48 dp, and 16 dp. */
+private val SIDE_CENTER_GAP = 40.dp
+
+/**
+ * Side by side, the height kept free under the left panel for the map's logo and attribution, at
+ * the bottom left (Mapbox's terms require them to stay visible).
+ */
+private val SIDE_CREDITS_HEIGHT = 40.dp

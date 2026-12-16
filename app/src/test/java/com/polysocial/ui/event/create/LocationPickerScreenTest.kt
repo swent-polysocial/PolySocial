@@ -1,5 +1,7 @@
 // Contributors: Claude (wrote these tests for the location picker screen, #111; pin tip and
 // small-window results after review).
+// Contributors: Claude (Opus 5.5, Anthropic) (the side-by-side landscape tests, #664); Ayoub
+// Fechtane (directed, reviewed and owns them).
 package com.polysocial.ui.event.create
 
 import android.app.Application
@@ -23,6 +25,7 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.polysocial.R
@@ -195,6 +198,50 @@ class LocationPickerScreenTest {
     node(LocationPickerTags.result(4)).performScrollTo().assertIsDisplayed().performClick()
 
     assertEquals(places.last(), selected)
+  }
+
+  @Test
+  @Config(qualifiers = "w800dp-h360dp-land")
+  fun inLandscape_theResultsAndThePlaceCardSitBesideThePin() {
+    // A phone in landscape (#664): stacked, the card covered the results and the pin.
+    show(
+        access.copy(
+            search = PlaceSearchState.Results(listOf(LEARNING_CENTER, NO_ADDRESS)),
+            pinPlace = PinPlaceState.Found(LEARNING_CENTER),
+        )
+    )
+
+    val pin = node(LocationPickerTags.PIN).getUnclippedBoundsInRoot()
+    val results = node(LocationPickerTags.RESULTS).getUnclippedBoundsInRoot()
+    val card = node(LocationPickerTags.CARD).getUnclippedBoundsInRoot()
+    assertTrue("results end left of the pin", results.right <= pin.left)
+    assertTrue("the card starts right of the pin", card.left >= pin.right)
+    node(LocationPickerTags.result(1)).assertIsDisplayed()
+    node(LocationPickerTags.MY_LOCATION).assertIsDisplayed()
+    node(LocationPickerTags.result(1)).performClick()
+    assertEquals(NO_ADDRESS, selected)
+  }
+
+  @Test
+  @Config(qualifiers = "w800dp-h360dp-land")
+  fun inLandscape_theLocationButtonSitsLeftOfThePlaceCard() {
+    show(access.copy(pinPlace = PinPlaceState.Found(LEARNING_CENTER)))
+
+    val button = node(LocationPickerTags.MY_LOCATION).getUnclippedBoundsInRoot()
+    val card = node(LocationPickerTags.CARD).getUnclippedBoundsInRoot()
+    assertTrue("the location button ends left of the card", button.right <= card.left)
+  }
+
+  @Test
+  fun inPortrait_thePlaceCardSpansTheScreenUnderThePin() {
+    show(access.copy(pinPlace = PinPlaceState.Found(LEARNING_CENTER)))
+
+    val screen = node(LocationPickerTags.SCREEN).getUnclippedBoundsInRoot()
+    val pin = node(LocationPickerTags.PIN).getUnclippedBoundsInRoot()
+    val card = node(LocationPickerTags.CARD).getUnclippedBoundsInRoot()
+    assertEquals(card.left - screen.left, screen.right - card.right)
+    assertTrue("the card spans most of the width", card.width > screen.width / 2)
+    assertTrue("the card is under the pin", card.top >= pin.bottom)
   }
 
   @Test
