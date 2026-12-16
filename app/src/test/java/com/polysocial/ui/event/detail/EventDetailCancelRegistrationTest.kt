@@ -5,7 +5,8 @@
 // offline vs network-error cancel-registration reason tests, #659).
 // Contributors: Claude (Opus 5.5, Anthropic) (the sheet outside a group, which cancels and reports
 // its failures itself, #390; a group joined while the sheet shows, and the Snackbar's Retry after
-// rejoining one, after Mehdi's review); Ayoub Fechtane (directed, reviewed and owns it).
+// rejoining one, and a group joined while the cancellation waits, after Mehdi's reviews); Ayoub
+// Fechtane (directed, reviewed and owns it).
 package com.polysocial.ui.event.detail
 
 import androidx.lifecycle.SavedStateHandle
@@ -93,6 +94,15 @@ class EventDetailCancelRegistrationTest {
   private val EventDetailViewModel.loaded
     get() = uiState.value as EventDetailUiState.Loaded
 
+  /** [registrations], whose cancel waits for [gate], as when the rules' rate limit holds it. */
+  private fun gatedRegistrations(gate: CompletableDeferred<Unit>) =
+      object : RegistrationRepository by registrations {
+        override suspend fun cancel(eventId: String): CancelRegistrationResult {
+          gate.await()
+          return registrations.cancel(eventId)
+        }
+      }
+
   @Test
   fun notInAGroup_tappingGoingOnlyAsks_andChangesNothing() = runTest {
     val vm = open()
@@ -165,6 +175,79 @@ class EventDetailCancelRegistrationTest {
     gate.complete(Unit)
     runCurrent()
 
+    assertEquals(CancelRegistrationState.Hidden, vm.registrationSheet.value)
+    assertEquals(Attendance.NOT_GOING, vm.loaded.attendance)
+  }
+
+  @Test
+  fun aGroupJoinedWhileTheCancellationWaits_stopsIt_andTheSheetWarnsFirst() = runTest {
+    val gate = CompletableDeferred<Unit>()
+    val vm = open(registrationRepository = gatedRegistrations(gate))
+    vm.onCancelRegistration()
+    vm.onConfirmCancelRegistration()
+    runCurrent()
+    assertEquals(CancelRegistrationState.Cancelling, vm.registrationSheet.value)
+
+    // Joined from another device while the cancellation still waits to be sent.
+    val joined = groups.seedGroup(EVENT, listOf("lea", ME))
+    runCurrent()
+
+    assertEquals(CancelRegistrationState.Confirming(inGroup = true), vm.registrationSheet.value)
+    assertEquals(false, vm.loaded.isSavingAttendance)
+    assertNull(vm.attendanceFeedback.value)
+    // The wait ending later sends nothing: the cancellation was stopped.
+    gate.complete(Unit)
+    runCurrent()
+    assertEquals(setOf(ME), registrations.attendeesOf(EVENT))
+    assertEquals(Attendance.GOING, vm.loaded.attendance)
+
+    // A fresh confirmation, with the group's warning shown, leaves it and cancels.
+    vm.onConfirmCancelRegistration()
+    runCurrent()
+    assertEquals(CancelRegistrationState.Hidden, vm.registrationSheet.value)
+    assertEquals(listOf("lea"), groups.memberUidsOf(EVENT, joined.id))
+    assertEquals(Attendance.NOT_GOING, vm.loaded.attendance)
+  }
+
+  @Test
+  fun anotherGroupJoinedWhileTheCancellationWaitsAfterLeaving_stopsIt_andTheSheetWarns() = runTest {
+    val left = groups.seedGroup(EVENT, listOf("lea", ME))
+    val gate = CompletableDeferred<Unit>()
+    val vm = open(registrationRepository = gatedRegistrations(gate))
+    vm.onCancelRegistration()
+    vm.onConfirmCancelRegistration()
+    runCurrent()
+    assertEquals(listOf("lea"), groups.memberUidsOf(EVENT, left.id))
+
+    val joined = groups.seedGroup(EVENT, listOf("noah", ME))
+    runCurrent()
+    gate.complete(Unit)
+    runCurrent()
+
+    // Never in a group without being registered: the new group stopped the cancellation.
+    assertEquals(CancelRegistrationState.Confirming(inGroup = true), vm.registrationSheet.value)
+    assertEquals(joined.id, vm.loaded.yourGroup?.groupId)
+    assertEquals(setOf(ME), registrations.attendeesOf(EVENT))
+    assertEquals(Attendance.GOING, vm.loaded.attendance)
+  }
+
+  @Test
+  fun theGroupJustLeft_stillShowingWhileTheCancellationRuns_doesNotStopIt() = runTest {
+    val group = groups.seedGroup(EVENT, listOf("lea", ME))
+    val vm =
+        open(
+            object : GroupRepository by groups {
+              // Left, but the live read hasn't caught up yet and still shows the group.
+              override suspend fun leaveGroup(eventId: String, groupId: String) =
+                  GroupWriteResult.Success(groupId)
+            }
+        )
+    vm.onCancelRegistration()
+
+    vm.onConfirmCancelRegistration()
+    runCurrent()
+
+    assertEquals(group.id, vm.loaded.yourGroup?.groupId)
     assertEquals(CancelRegistrationState.Hidden, vm.registrationSheet.value)
     assertEquals(Attendance.NOT_GOING, vm.loaded.attendance)
   }
