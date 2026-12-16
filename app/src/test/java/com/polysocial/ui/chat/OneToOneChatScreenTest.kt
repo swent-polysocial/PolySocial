@@ -370,7 +370,7 @@ class OneToOneChatScreenTest {
   }
 
   @Test
-  fun aMessageRefusedAfterUnfriending_staysNotSentWithItsText_andCanBeDeleted() {
+  fun aMessageRefusedAfterUnfriending_staysNotSentWithItsText_andCanOnlyBeDeleted() {
     friends.seedAcceptedFriendship(FRIEND, ME)
     chats.seedChat(PAIR)
     chats.seedMessage(PAIR, THEIRS, FRIEND, "Meet at 20:00?", NOW)
@@ -391,6 +391,8 @@ class OneToOneChatScreenTest {
     compose.onNodeWithText("On my way").assertIsDisplayed()
     compose.onNodeWithTag(ChatTags.state(refused.id)).assertIsDisplayed()
     compose.onNodeWithText(context.getString(R.string.chat_not_sent)).assertIsDisplayed()
+    // The rules refuse every write in a read-only chat, so Try again could never succeed.
+    compose.onNodeWithTag(ChatTags.retryNotSent(refused.id)).assertDoesNotExist()
 
     compose.onNodeWithTag(ChatTags.deleteNotSent(refused.id)).performClick()
     settle()
