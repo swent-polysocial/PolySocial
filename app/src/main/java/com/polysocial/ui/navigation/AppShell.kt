@@ -787,12 +787,15 @@ fun AppShell(
                 {
                   val eventId = entry.arguments?.getString(EventDetailViewModel.EVENT_ID_ARG)
                   if (entry.isResumed && eventId != null) {
-                    val existingDetail =
-                        runCatching { navController.getBackStackEntry(tab.eventDetailRoute) }
-                            .getOrNull()
-                            ?.arguments
-                            ?.getString(EventDetailViewModel.EVENT_ID_ARG) == eventId
-                    if (existingDetail) {
+                    val existing =
+                        try {
+                          navController.getBackStackEntry(tab.eventDetailRoute)
+                        } catch (_: IllegalArgumentException) {
+                          null // opened from Chats: no Event detail below this chat
+                        }
+                    if (
+                        existing?.arguments?.getString(EventDetailViewModel.EVENT_ID_ARG) == eventId
+                    ) {
                       navController.popBackStack(tab.eventDetailRoute, inclusive = false)
                     } else {
                       navController.navigate(tab.eventDetailRoute(eventId)) {

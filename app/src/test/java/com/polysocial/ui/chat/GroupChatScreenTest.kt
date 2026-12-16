@@ -14,6 +14,8 @@
 package com.polysocial.ui.chat
 
 import android.content.Context
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -25,7 +27,6 @@ import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -923,12 +924,13 @@ class GroupChatScreenTest {
     var opened = 0
     show(onOpenEvent = { opened++ })
 
-    compose
-        .onNodeWithContentDescription(
-            context.getString(R.string.chat_open_event),
-            useUnmergedTree = true,
-        )
-        .assertIsDisplayed()
+    val action =
+        compose
+            .onNodeWithTag(GroupChatTags.EVENT_HEADER)
+            .fetchSemanticsNode()
+            .config
+            .getOrNull(SemanticsActions.OnClick)
+    assertEquals(context.getString(R.string.chat_open_event), action?.label)
     tap(GroupChatTags.EVENT_HEADER)
 
     assertEquals(1, opened)
@@ -940,12 +942,6 @@ class GroupChatScreenTest {
     events.remove(EVENT)
     show(onOpenEvent = { opened++ })
 
-    compose
-        .onNodeWithContentDescription(
-            context.getString(R.string.chat_open_event),
-            useUnmergedTree = true,
-        )
-        .assertDoesNotExist()
     compose.onNodeWithTag(GroupChatTags.EVENT_HEADER).assertHasNoClickAction()
     assertEquals(0, opened)
   }
