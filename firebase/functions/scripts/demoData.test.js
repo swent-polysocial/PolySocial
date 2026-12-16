@@ -3,7 +3,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the demo events' attendeeCount, #405).
 // Contributors: Claude (Sonnet 5.5, Anthropic) (the demo events' allowedSections, #369).
 // Contributors: Claude (Opus 5.5, Anthropic) (the presenters, the past event's album, chats and
-// files, written test-first, #663); Konstantinos Perdikeas (directed, reviewed and owns them).
+// files, written test-first, and each run's new group and upload IDs, #663); Konstantinos
+// Perdikeas (directed, reviewed and owns them).
 "use strict";
 
 // Unit tests, no emulator: node firebase/functions/scripts/demoData.test.js
@@ -16,7 +17,7 @@ const assert = require("node:assert/strict");
 const { appInterests, appProfileOptions } = require("../../appProfileOptions");
 const fs = require("node:fs");
 const path = require("node:path");
-const { DEMO_PREFIX, MAX_PRESENTERS, STUDENTS, buildDemoData, checkPresenters, demoFiles, demoPaths } =
+const { DEMO_PREFIX, MAX_PRESENTERS, STUDENTS, buildDemoData, checkPresenters, demoFiles, demoPaths, demoRun } =
   require("./demoData");
 
 // Monday 9 November 2026, 10:00 in Zurich.
@@ -32,7 +33,13 @@ const types = {
 
 // Fictional stand-ins for the presenters' Firebase Auth UIDs: one sorts before "demo-", one after.
 const PRESENTERS = ["Presenter0uid", "zPresenter1uid"];
-const build = (now = NOW, presenters = []) => buildDemoData({ now, presenters, ...types });
+/** A run whose IDs are numbered upload IDs from [first] on, as random ones would be: all different. */
+const numberedRun = (first = 0) => {
+  let next = first;
+  return demoRun(() => `upload${String(next++).padStart(16, "0")}`);
+};
+const RUN = numberedRun();
+const build = (now = NOW, presenters = [], run = RUN) => buildDemoData({ now, run, presenters, ...types });
 const PAST = "events/demo-event-picnic";
 const DOC_ID = /^[A-Za-z0-9_~-]+$/;
 const at = (value) => new Date(value.at);
@@ -213,7 +220,7 @@ test("the picnic is past and in everyone's Memories: checked in, with photos kep
 });
 
 test("each photo and profile has its files, within the Storage rules' limits", () => {
-  const files = demoFiles();
+  const files = demoFiles(RUN);
   const paths = files.map((file) => file.path);
   for (const { path, data } of build(NOW).filter(({ path }) => path.startsWith(`${PAST}/photos/`))) {
     const folder = `albums/demo-event-picnic/${path.split("/").pop()}/${data.uploadId}`;
@@ -281,6 +288,40 @@ test("chats are between friends, and every message is a member's, sent before no
       assert.ok(data.text.length > 0 && data.text.length <= 1000, path);
       const chat = docs.find((doc) => doc.path === path.split("/messages/")[0]).data;
       assert.ok((chat.uids ?? chat.memberUids).includes(data.senderId), `${path}: not a member`);
+    }
+  }
+});
+
+test("each run gives its groups and uploads new IDs, so the last run's late cleanups can't reach them", () => {
+  const ids = (run) => {
+    const docs = build(NOW, PRESENTERS, run);
+    const groups = docs.filter(({ path }) => /^events\/[^/]+\/groups\/[^/]+$/.test(path)).map(({ path }) => path);
+    const uploads = docs.filter(({ path }) => path.startsWith(`${PAST}/photos/`)).map(({ data }) => data.uploadId);
+    const folders = demoFiles(run).map(({ path }) => path).filter((path) => path.startsWith("albums/"));
+    return { docs, groups, uploads, folders };
+  };
+  const first = ids(numberedRun(0));
+  const second = ids(numberedRun(100));
+  assert.equal(first.groups.length, 5);
+  // deleteGroupMessages empties a group's chat by its path, deletePhotoFiles an upload's folder.
+  for (const group of first.groups) assert.ok(!second.groups.includes(group), group);
+  for (const upload of first.uploads) assert.ok(!second.uploads.includes(upload), upload);
+  for (const file of first.folders) assert.ok(!second.folders.includes(file), file);
+  // The photo slots and every top-level path stay, so --remove still finds them.
+  const slots = (docs) => docs.filter(({ path }) => path.startsWith(`${PAST}/photos/`)).map(({ path }) => path);
+  assert.deepEqual(slots(second.docs), slots(first.docs));
+  const top = (docs) => docs.map(({ path }) => path).filter((path) => path.split("/").length === 2);
+  assert.deepEqual(top(second.docs), top(first.docs));
+  // The film and picnic chats, the markers and the files all follow the run's IDs.
+  for (const { docs, groups, folders } of [first, second]) {
+    for (const group of groups.filter((path) => /demo-group-(film|picnic)-/.test(path))) {
+      assert.equal(docs.filter(({ path }) => path.startsWith(`${group}/messages/`)).length, 3, group);
+    }
+    for (const { path, data } of docs.filter(({ path }) => /\/groupMembers\//.test(path))) {
+      assert.ok(groups.includes(`${path.split("/groupMembers/")[0]}/groups/${data.groupId}`), path);
+    }
+    for (const { path, data } of docs.filter(({ path }) => path.startsWith(`${PAST}/photos/`))) {
+      assert.ok(folders.includes(`albums/demo-event-picnic/${path.split("/").pop()}/${data.uploadId}/full.jpg`), path);
     }
   }
 });

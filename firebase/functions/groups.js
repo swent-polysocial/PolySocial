@@ -1,6 +1,6 @@
 // Contributors: Claude (Opus 5.5, Anthropic) drafted the deletion of a cancelled event's groups and
 // of a deleted group's messages, #382; the messages deleted even under a re-created group, and
-// the event's guard on its creator, after review.
+// the event's guard on its creator, after review; the demo seed's new group IDs noted, #663.
 "use strict";
 
 const { deleteAllMatching, deleteOrphans, runTriggerWork } = require("./registrations");
@@ -12,7 +12,7 @@ const { deleteAllMatching, deleteOrphans, runTriggerWork } = require("./registra
  * can start or join a group under it, and none could delete what is left, which is personal data.
  * Each deleted group fires deleteGroupMessages, which deletes its chat. Like the registrations, it
  * stops as soon as the event exists again written by the same creator (the demo seed script writes
- * its events and groups back under the same IDs): what is under it then belongs to the new event.
+ * its events back under the same IDs): what is under it then belongs to the new event.
  * A failure is logged and thrown again by [runTriggerWork], so the trigger runs again until
  * everything is gone.
  *
@@ -42,8 +42,8 @@ function deleteGroupsOfDeletedEvent({ eventId, deleted, db, logger }) {
  * groups keep theirs. It deletes them even if a group exists again under the same ID: a client
  * chooses the ID of a group it starts (the rules don't check it), so stopping there would let a
  * student start a group under a just-emptied group's ID and read its old chat. The demo seed
- * script writes no messages and deletes its groups with everything under them, so it needs no
- * such stop. A failure is logged and thrown again by [runTriggerWork], so the trigger runs again
+ * script, which writes group chats, gives its groups new IDs on every run instead, so a late run
+ * of this trigger never reaches the chats it has just written (Lucas's review of #684). A failure is logged and thrown again by [runTriggerWork], so the trigger runs again
  * until the messages are gone.
  *
  * @param {object} args

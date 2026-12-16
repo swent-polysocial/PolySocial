@@ -98,14 +98,20 @@ test("the presenter reads their one-to-one chats and the group chats, others don
     getDocs(query(collection(db, `chats/demo-student-1~${PRESENTER}/messages`), orderBy("createdAt"))),
   );
   assert.equal(messages.size, 2);
-  for (const group of ["events/demo-event-film/groups/demo-group-film", "events/demo-event-picnic/groups/demo-group-picnic"]) {
+  const groups = [];
+  for (const event of ["events/demo-event-film", "events/demo-event-picnic"]) {
+    // Each run gives the groups new IDs: the presenter finds theirs from their marker, as the app does.
+    const marker = await assertSucceeds(getDoc(doc(db, `${event}/groupMembers/${PRESENTER}`)));
+    groups.push(`${event}/groups/${marker.get("groupId")}`);
+  }
+  for (const group of groups) {
     await assertSucceeds(getDoc(doc(db, group)));
     const groupMessages = await assertSucceeds(getDocs(query(collection(db, `${group}/messages`), orderBy("createdAt"))));
     assert.equal(groupMessages.size, 3);
   }
   const stranger = student(STRANGER).firestore();
   await assertFails(getDoc(doc(stranger, `chats/demo-student-1~${PRESENTER}`)));
-  await assertFails(getDocs(collection(stranger, "events/demo-event-film/groups/demo-group-film/messages")));
+  await assertFails(getDocs(collection(stranger, `${groups[0]}/messages`)));
 });
 
 test("the presenter's Memories: the picnic, its ready photos and their files", async () => {
