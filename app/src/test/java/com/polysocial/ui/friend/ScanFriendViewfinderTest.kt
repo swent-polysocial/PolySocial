@@ -15,7 +15,9 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.polysocial.resources.C
 import com.polysocial.ui.theme.Ink
@@ -119,7 +121,59 @@ class ScanFriendViewfinderTest {
     assertNotEquals(Ink, outsidePixel)
     assertTrue(
         "Expected translucent scrim blend, got $outsidePixel",
-        outsidePixel.green in 0.25f..0.45f,
+        outsidePixel.green in 0.20f..0.40f,
+    )
+  }
+
+  @Test
+  @Config(qualifiers = "w640dp-h360dp-land")
+  fun scrolledLandscapeWindow_cutoutTracksMovedViewfinder() {
+    val brightCameraColor = Color(0xFF00FF00)
+    val solidScanner =
+        object : QrScanner {
+          @Composable
+          override fun Camera(
+              scanning: Boolean,
+              torchOn: Boolean,
+              onCode: (String) -> Unit,
+              onError: () -> Unit,
+              modifier: Modifier,
+          ) {
+            Box(modifier.background(brightCameraColor))
+          }
+        }
+    compose.setContent {
+      PolySocialTheme {
+        ScanFriendScreen(
+            ScanFriendUiState.Scanning,
+            CameraAccess.GRANTED,
+            solidScanner,
+            {},
+            {},
+            {},
+            {},
+            {},
+            {},
+        )
+      }
+    }
+    val before = compose.onNodeWithTag(FriendScanTags.viewfinder).fetchSemanticsNode().boundsInRoot
+    compose.onNodeWithText("Fit their PolySocial friend code inside the frame.").performScrollTo()
+    compose.waitForIdle()
+
+    val after = compose.onNodeWithTag(FriendScanTags.viewfinder).fetchSemanticsNode().boundsInRoot
+    assertTrue("Expected viewfinder to move on scroll", after.top < before.top)
+
+    val pixels = compose.onRoot().captureToImage().toPixelMap()
+    val insideX = ((after.left + after.right) / 2).roundToInt()
+    val insideY = (after.top + after.height * 0.25f).roundToInt()
+    assertEquals(brightCameraColor, pixels[insideX, insideY])
+
+    val outsidePixel = pixels[12, insideY]
+    assertNotEquals(brightCameraColor, outsidePixel)
+    assertTrue(
+        "Expected translucent scrim blend after scroll, got $outsidePixel",
+        outsidePixel.green in 0.20f..0.40f,
     )
   }
 }
