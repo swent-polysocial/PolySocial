@@ -320,7 +320,7 @@ class EventDetailAttendanceScreenTest {
     composeTestRule
         .onNodeWithText("Couldn't connect. Your registration wasn't cancelled.")
         .assertIsDisplayed()
-    composeTestRule.onNodeWithText(string(R.string.retry)).performClick()
+    composeTestRule.onNodeWithText("Try again").performClick()
     composeTestRule.waitForIdle()
 
     assertEquals(listOf("shown CANCEL_OFFLINE", "cancel"), calls)
