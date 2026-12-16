@@ -4,6 +4,7 @@
 // (reviewed).
 // Contributors: Claude (Opus 5.5, Anthropic) (the attendee count and when an event is full, #373).
 // Contributors: Claude (Sonnet 5.5, Anthropic) (the sections an event is open to, #369).
+// Contributors: OpenAI Codex (merged restored event form edits with the latest event, #691).
 package com.polysocial.model.event
 
 import com.polysocial.model.user.orderedSections
@@ -127,6 +128,25 @@ fun Event.withOwnershipOf(stored: Event, sectionsEdited: Boolean = false): Event
             allowedSections = if (sectionsEdited) allowedSections else stored.allowedSections,
         )
         .withSectionRestriction()
+
+/** Keeps fields that changed on the server unless the restored form also edited them. */
+internal fun Event.applyDraftEdits(edited: Event, original: Event): Event {
+  val placeEdited =
+      edited.location != original.location || edited.locationName != original.locationName
+  return copy(
+      title = if (edited.title != original.title) edited.title else title,
+      description =
+          if (edited.description != original.description) edited.description else description,
+      category = if (edited.category != original.category) edited.category else category,
+      location = if (placeEdited) edited.location else location,
+      locationName = if (placeEdited) edited.locationName else locationName,
+      startTime = if (edited.startTime != original.startTime) edited.startTime else startTime,
+      endTime = if (edited.endTime != original.endTime) edited.endTime else endTime,
+      capacity = if (edited.capacity != original.capacity) edited.capacity else capacity,
+      isPrivate = if (edited.isPrivate != original.isPrivate) edited.isPrivate else isPrivate,
+      allowedSections = edited.allowedSections,
+  )
+}
 
 /**
  * Returns this event with its [Event.allowedSections] in the order of
