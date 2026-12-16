@@ -1,4 +1,6 @@
 // Contributors: OpenAI Codex (offline outbox behavior and replay tests, #641).
+// Contributors: Claude (Opus 5.5, Anthropic) (uses the shared in-memory store, from #670's
+// review).
 package com.polysocial.model.chat
 
 import com.polysocial.model.auth.AuthUser
@@ -12,7 +14,6 @@ import java.time.ZoneOffset
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -31,7 +32,7 @@ class ChatOutboxTest {
   private val auth = FakeAuthRepository(AuthUser(uid, "student@epfl.ch", true))
   private val sessions = FakeAuthSessionSource(uid)
   private val network = FakeNetworkMonitor(online = false)
-  private val store = MemoryStore()
+  private val store = MemoryChatOutboxStore()
   private val backend = Backend(store)
   private val clock = Clock.fixed(Instant.parse("2026-12-10T16:30:00Z"), ZoneOffset.UTC)
 
@@ -224,26 +225,6 @@ class ChatOutboxTest {
     assertEquals(QueueMessageResult.Sent, outbox.retry(group, "draft"))
     assertTrue(outbox.observe(group).first().messages.isEmpty())
     assertEquals(1, backend.writes.size)
-  }
-
-  private class MemoryStore : ChatOutboxStore {
-    override val snapshot = MutableStateFlow(ChatOutboxSnapshot())
-    var failWrite = false
-    var failLoad = false
-    var loads = 0
-
-    override suspend fun load() {
-      loads++
-      if (failLoad) {
-        snapshot.value = ChatOutboxSnapshot(unavailable = true)
-        throw ChatOutboxReadException(IllegalArgumentException())
-      }
-    }
-
-    override suspend fun update(change: (List<OutboxMessage>) -> List<OutboxMessage>) {
-      if (failWrite) throw IOException()
-      snapshot.value = ChatOutboxSnapshot(change(snapshot.value.messages))
-    }
   }
 
   private class Backend(private val store: ChatOutboxStore) : ChatOutboxBackend {

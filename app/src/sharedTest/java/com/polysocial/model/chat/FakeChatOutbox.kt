@@ -1,10 +1,11 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the outbox over the chat fakes, for end-to-end tests,
-// #642).
+// #642; its store's failure switches, shared with ChatOutboxTest, from #670's review).
 package com.polysocial.model.chat
 
 import com.polysocial.model.auth.AuthRepository
 import com.polysocial.model.auth.AuthSessionSource
 import com.polysocial.model.network.NetworkMonitor
+import java.io.IOException
 import java.time.Clock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
@@ -31,13 +32,27 @@ internal fun fakeChatOutbox(
         clock,
     )
 
-/** Keeps the outbox in memory, as the device store would keep it on disk. */
+/**
+ * Keeps the outbox in memory, as the device store would keep it on disk. [failLoad] makes [load]
+ * fail as an unreadable file does, and [failWrite] makes [update] fail as a full disk does; [loads]
+ * counts the loads.
+ */
 internal class MemoryChatOutboxStore : ChatOutboxStore {
   override val snapshot = MutableStateFlow(ChatOutboxSnapshot())
+  var failWrite = false
+  var failLoad = false
+  var loads = 0
 
-  override suspend fun load() = Unit
+  override suspend fun load() {
+    loads++
+    if (failLoad) {
+      snapshot.value = ChatOutboxSnapshot(unavailable = true)
+      throw ChatOutboxReadException(IllegalArgumentException())
+    }
+  }
 
   override suspend fun update(change: (List<OutboxMessage>) -> List<OutboxMessage>) {
+    if (failWrite) throw IOException()
     snapshot.value = ChatOutboxSnapshot(change(snapshot.value.messages))
   }
 }
