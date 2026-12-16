@@ -43,7 +43,7 @@
 [![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=swent-polysocial_PolySocial&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=swent-polysocial_PolySocial)
 [![Coverage](https://sonarcloud.io/api/project_badges/measure?project=swent-polysocial_PolySocial&metric=coverage)](https://sonarcloud.io/summary/new_code?id=swent-polysocial_PolySocial)
 
-> Never go to an EPFL event alone.
+> Never go to a campus event alone.
 
 PolySocial is an Android app for EPFL students. It shows the events on campus and helps you find a small group of students to go with.
 
