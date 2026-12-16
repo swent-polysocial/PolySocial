@@ -383,7 +383,7 @@ Every document it writes has an ID starting with `demo-`, or names a demo studen
 - every friendship and one-to-one chat with a demo student, with their friend-list rows and the other student's read and delete-for-me markers on those chats and on the demo group chats. It finds them from the demo side, so `--remove` needs no `--presenter`;
 - every Storage file under a demo event's album (`albums/demo-…`), and the demo students' profile photos.
 
-Nothing else in the project is read or changed. Dates are relative to when it runs (tomorrow to 6 days ahead, and the picnic 4 days ago, Zurich time), so seed again shortly before a demo. That also resets the scenario, so a demo can start with nobody going.
+Nothing else in the project is read or changed. Each run gives the demo groups and album photos new IDs, so the previous run's cleanup triggers, which can run late, never empty the new group chats or delete the new photos. Dates are relative to when it runs (tomorrow to 6 days ahead, and the picnic 4 days ago, Zurich time), so seed again shortly before a demo. That also resets the scenario, so a demo can start with nobody going.
 
 It uses the Admin SDK, which bypasses the Security Rules, with **your own Google sign-in**, never a key file. Run it yourself (never from CI or an agent), from the repository root, with an account that can edit the project:
 
