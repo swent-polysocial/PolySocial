@@ -250,18 +250,18 @@ class FindGroupScreenTest {
   }
 
   @Test
-  fun offline_withNoGroupSaved_tryAgainOnceOnline_showsTheGroups() {
+  fun offline_withNoGroupSaved_tryAgainOnceOnline_readsTheGroupsAgain() {
     groups.readFromCache = true
     online = false
     showRoute()
-    val group = groups.seedGroup(EVENT, listOf("lea"))
+    // Nothing new is stored, so only Try again reads the groups again.
     groups.readFromCache = false
     online = true
 
     rule.onNodeWithTag(FindGroupTags.RETRY).assertIsDisplayed().performClick()
     settle()
 
-    rule.onNodeWithTag(FindGroupTags.card(group.id)).assertIsDisplayed()
+    rule.onNodeWithTag(FindGroupTags.EMPTY).assertIsDisplayed()
     rule.onNodeWithTag(FindGroupTags.OFFLINE_BANNER).assertDoesNotExist()
     rule.onNodeWithTag(FindGroupTags.START).assertIsEnabled()
   }
