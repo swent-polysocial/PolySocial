@@ -1,6 +1,7 @@
 // Contributors: OpenAI Codex (resolve the current Firestore instance per operation, #109).
 // Contributors: Claude (Hilt binding for the profile repository; Firestore version, #34; shared
 // Firestore instance, #45).
+// Contributors: OpenAI Codex (provided the profile sync receipt store, #644).
 package com.polysocial.model.user
 
 import com.google.firebase.firestore.FirebaseFirestore
@@ -20,8 +21,8 @@ import javax.inject.Singleton
 object UserProfileModule {
   @Provides
   @Singleton
-  fun userProfileRepository(db: Provider<FirebaseFirestore>): UserProfileRepository =
-      FirestoreUserProfileRepository {
-        db.get()
-      }
+  internal fun userProfileRepository(
+      db: Provider<FirebaseFirestore>,
+      receipts: ProfileDetailsReceiptStore,
+  ): UserProfileRepository = FirestoreUserProfileRepository(receipts, db::get)
 }

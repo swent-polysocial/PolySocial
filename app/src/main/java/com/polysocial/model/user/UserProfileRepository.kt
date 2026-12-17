@@ -6,6 +6,7 @@
 // update, #34; isAssociationVerified, #45; the public profile written with it, #229; interests,
 // #230; the missing public profile repaired, #291).
 // Contributors: Claude (Opus 5.5, Anthropic) (the username field, #448).
+// Contributors: OpenAI Codex (documented profile sync recovery, #644).
 package com.polysocial.model.user
 
 import java.time.Instant
@@ -173,7 +174,11 @@ interface UserProfileRepository {
       original: UserProfile?,
   ): UpdateProfileResult
 
-  /** Last details save for [uid] in this process, including saves started by a previous editor. */
+  /**
+   * Tracks the last details save for [uid] across editor visits and process restarts. A recovered
+   * save stays pending until an authoritative read confirms the edited fields or shows that the
+   * requested values could not be confirmed.
+   */
   fun observeDetailsSync(uid: String): Flow<ProfileDetailsSync>
 
   /**

@@ -20,7 +20,7 @@
     <string name="edit_profile_offline">Couldn\'t connect. Your changes are still here, so try again.</string>
     <string name="edit_profile_save_failed_body">Your changes are still here. Try again, or go back.</string>
     <string name="edit_profile_sync_pending">Saved, waiting to sync</string>
-    <string name="edit_profile_sync_failed_body">Your last profile update didn\'t sync. Edit your profile and save again.</string>
+    <string name="edit_profile_sync_failed_body">We couldn\'t confirm your last profile update. Edit your profile and save again.</string>
     <string name="edit_profile_bio">Bio · optional</string>
     <string name="edit_profile_bio_hint">Visible to other students, even on a private profile.</string>
     <string name="edit_profile_bio_count">%1$d / %2$d</string>

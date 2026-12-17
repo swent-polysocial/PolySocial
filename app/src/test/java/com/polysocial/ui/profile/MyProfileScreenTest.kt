@@ -2,6 +2,7 @@
 // profile screen, #495).
 // Contributors: OpenAI Codex (displaying the optional profile username, #451).
 // Contributors: Claude (Opus 5.5, Anthropic) (Figma review fixes, #451).
+// Contributors: OpenAI Codex (tested pending and rejected saves on My profile, #644).
 package com.polysocial.ui.profile
 
 import android.content.Context
@@ -23,6 +24,8 @@ import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.photo.twoColorJpeg
 import com.polysocial.model.user.FakeProfilePhotoRepository
 import com.polysocial.model.user.FakePublicProfileRepository
+import com.polysocial.model.user.FakeUserProfileRepository
+import com.polysocial.model.user.ProfileDetailsSync
 import com.polysocial.model.user.ProfilePhotoResult
 import com.polysocial.model.user.PublicProfile
 import com.polysocial.resources.C
@@ -46,7 +49,11 @@ class MyProfileScreenTest {
   private val me = PublicProfile("me", "Demo Student", "IN", "BA3", setOf("sports", "cinema"))
   private val calls = mutableListOf<String>()
 
-  private fun show(state: StudentProfileUiState, photo: ShownPhoto? = null) {
+  private fun show(
+      state: StudentProfileUiState,
+      photo: ShownPhoto? = null,
+      detailsSync: ProfileDetailsSync = ProfileDetailsSync.Idle,
+  ) {
     compose.setContent {
       PolySocialTheme {
         MyProfileScreen(
@@ -55,6 +62,7 @@ class MyProfileScreenTest {
             onEdit = { calls += "edit" },
             onRetry = { calls += "retry" },
             photo = photo,
+            detailsSync = detailsSync,
         )
       }
     }
@@ -72,6 +80,24 @@ class MyProfileScreenTest {
     compose.onNodeWithTag(C.Tag.student_profile_username).assertDoesNotExist()
     compose.onAllNodesWithTag(C.Tag.student_profile_interest).assertCountEquals(2)
     compose.onNodeWithTag(C.Tag.my_profile_edit).assertIsDisplayed()
+  }
+
+  @Test
+  fun pendingProfileDetailsAreVisibleAfterLeavingTheEditor() {
+    show(StudentProfileUiState.Found(me), detailsSync = ProfileDetailsSync.Pending)
+
+    compose
+        .onNodeWithTag(MY_PROFILE_DETAILS_SYNC)
+        .assertTextEquals(string(R.string.edit_profile_sync_pending))
+  }
+
+  @Test
+  fun rejectedProfileDetailsShowTheErrorAndKeepEditAvailable() {
+    show(StudentProfileUiState.Found(me), detailsSync = ProfileDetailsSync.Failed)
+
+    compose.onNodeWithText(string(R.string.edit_profile_sync_failed_body)).assertIsDisplayed()
+    compose.onNodeWithTag(C.Tag.my_profile_edit).performClick()
+    assertEquals(listOf("edit"), calls)
   }
 
   @Test
@@ -151,6 +177,7 @@ class MyProfileScreenTest {
                 )
             ),
             photos,
+            FakeUserProfileRepository(),
         )
     compose.setContent { PolySocialTheme { MyProfileRoute({}, {}, viewModel) } }
     compose.waitForIdle()

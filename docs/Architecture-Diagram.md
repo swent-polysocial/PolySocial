@@ -1,7 +1,7 @@
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the pending message UI in 3.14, #642). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (Memories keeps the album's 30-day retention, #394); Konstantinos Perdikeas (directed, reviewed and owns it). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the sync note in 3.14, #643). -->
-<!-- Contributors: OpenAI Codex (offline profile details and sync status, #644). -->
+<!-- Contributors: OpenAI Codex (offline profile details, sync feedback and receipt reconciliation, #644). -->
 <!-- Contributors: OpenAI Codex (device chat outbox and reconciliation, #641). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the rate limit on counted cancels in the rules table, #414); Ayoub Fechtane (directed, reviewed and owns it). -->
 <!-- Contributors: Claude (Opus 5.5, Anthropic) (the offline sync model decided in #546, section 3.14 and decision 27); Franciszek Najda (directed it). -->
@@ -1068,8 +1068,10 @@ M3's Blue criterion asks for an "advanced offline mode: shared data stays consis
 |---|---|---|
 | Chat message in an existing chat (group, or one-to-one chat that exists) | **Queued**, with the device outbox | None needed: a new document under an ID the device draws once; the server's `createdAt` orders it |
 | Read marker (#458, built) | **Queued** | Forward only: `readUpTo` never moves back (rules) |
-| Profile edit (section, year, interests, bio, #644) | **Queued**, with pending and failed states in Edit Profile | Last write wins, field by field: only the changed fields are written |
+| Profile edit (section, year, interests, bio, #644) | **Queued**, with pending and failed states in My profile and Edit Profile | Last write wins, field by field: only the changed fields are written |
 | First message of a one-to-one chat, username change, registration, joining, leaving or creating a group, check-in, creating or editing an event, unsend, delete for me, friend requests, photos | **Refused**, as today ("You're offline. Nothing changed." and Try again) | — the server checks capacity, membership, uniqueness or the stored document at the moment of the write |
+
+- **Profile details:** Firestore is the only write queue. Before submitting changed fields, keep a backup-excluded, account-scoped fingerprint of their values. If the callback is lost on restart, a settled private-profile server snapshot confirms the save when its edited fields match, or shows an error when they differ. Another device may supersede these fields before this check. Remove the receipt on confirmation or session cleanup. A refused batch can use the existing transaction to repair a missing or inconsistent public profile.
 
 - **Messages and the outbox ship together.** Before a message is queued (a plain `set` under the draft's ID, not awaited, like `markChatRead`), the app saves its chat, ID, text and time in a per-account outbox on the device (`SharedPreferences`, like `VerificationStore`). At app start and on reconnect, a reconciler waits for `waitForPendingWrites()`, then reads each outbox message from the server: stored as the student's own → sent, removed from the outbox; missing or unreadable → **Not sent**. Firestore keeps queued writes across a restart but loses the failure callback of a write refused after one, so without the outbox a refused message would vanish.
 - **States the student sees:** **Sending…** (online) or **Waiting for connection** (offline) from the snapshot's `hasPendingWrites`; a normal message once sent; **Not sent**, with its text, **Try again** (the same ID, only after the server read found it missing, so never a duplicate) and **Delete** (outbox only).
