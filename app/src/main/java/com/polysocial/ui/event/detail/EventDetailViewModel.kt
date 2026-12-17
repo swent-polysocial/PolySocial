@@ -38,8 +38,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) ("✓ Going" asks to cancel, also outside a group, and
 // the cancellation runs in its sheet, #390; a group joined while the sheet shows is warned about
 // first, each Snackbar Retry rechecks before acting, and a group joined, or the one just left
-// rejoined, while the cancellation still runs stops it, after Mehdi's reviews); Ayoub Fechtane
-// (directed, reviewed and owns it).
+// rejoined, while the cancellation still runs stops it, also at the cancel's transaction, after
+// Mehdi's reviews); Ayoub Fechtane (directed, reviewed and owns it).
 package com.polysocial.ui.event.detail
 
 import androidx.lifecycle.SavedStateHandle
@@ -1346,7 +1346,8 @@ constructor(
               }
             } else {
               when (cancelUnlessInAGroup(leftGroupId)) {
-                null -> {
+                null,
+                CancelRegistrationResult.InGroup -> {
                   _registrationSheet.value = CancelRegistrationState.Confirming(inGroup = true)
                   return@launch
                 }
@@ -1387,24 +1388,25 @@ constructor(
   }
 
   /**
-   * Cancels the registration, or returns null if the student shows in a group first (joined from
-   * another device). Checking before the cancellation isn't enough: the repository may wait a few
-   * seconds for the rules' rate limit before its write (#414), and cancelling then would leave the
-   * student in that group without a registration. Stopping drops that wait and the write after it.
-   * A write already sent can't be called back; the live registration then shows whether it went
-   * through.
+   * Cancels the registration unless the student is in a group of the event (joined from another
+   * device): it then returns [CancelRegistrationResult.InGroup], or null if the screen saw the
+   * group first. Checking before the cancellation isn't enough: the repository may wait a few
+   * seconds for the rules' rate limit before its write (#414), and a group joined meanwhile would
+   * be left without a registration.
    *
+   * The guarantee is the repository's: each transaction it sends reads the student's group marker
+   * and writes nothing while it exists (`unlessInAGroup`), which also covers a group the screen
+   * can't see yet. Watching the screen only stops sooner, dropping the rest of the wait. There,
    * [leftGroupId], the group just left, may still show until the live read catches up: it doesn't
    * stop the cancellation until a read from the server has confirmed the student is in no group
-   * ([EventDetailUiState.Loaded.groupConfirmed]). Showing again after that, it was rejoined, and
-   * stops it like any other group. A failed read or an empty cache confirms nothing, so the group
-   * showing again after one is still the stale snapshot. A rejoin before the server ever confirmed
-   * the leave can't be told from that snapshot, so it doesn't stop the cancellation.
+   * ([EventDetailUiState.Loaded.groupConfirmed]); showing again after that, it was rejoined. A
+   * failed read or an empty cache confirms nothing, so the group showing again after one is left to
+   * the transaction, which reads the marker on the server.
    */
   private suspend fun cancelUnlessInAGroup(leftGroupId: String?): CancelRegistrationResult? {
     var leftGroupGone = leftGroupId == null
     return merge<CancelRegistrationResult?>(
-            flow { emit(registrations.cancel(eventId)) },
+            flow { emit(registrations.cancel(eventId, unlessInAGroup = true)) },
             uiState
                 .filter { state ->
                   val loaded = state as? EventDetailUiState.Loaded

@@ -5,6 +5,8 @@
 // Fechtane (directed and owns it).
 // Contributors: Gemini 4 Neon (high; updated KDoc for organized public events in My events, #678,
 // under Lucas Pinto Ricardo's supervision and approval).
+// Contributors: Claude (Opus 5.5, Anthropic) (the group check's result, never returned here, #390);
+// Ayoub Fechtane (directed, reviewed and owns it).
 package com.polysocial.ui.event.list
 
 import androidx.lifecycle.ViewModel
@@ -214,7 +216,9 @@ constructor(
             CancelRegistrationResult.Cancelled -> null
             CancelRegistrationResult.NetworkError -> MyEventsMessage.REMOVE_OFFLINE
             CancelRegistrationResult.NotSignedIn,
-            CancelRegistrationResult.UnexpectedError -> MyEventsMessage.REMOVE_FAILED
+            CancelRegistrationResult.UnexpectedError,
+            // Not returned here: removing an unavailable event doesn't check for a group.
+            CancelRegistrationResult.InGroup -> MyEventsMessage.REMOVE_FAILED
           }
       _state.update { it.copy(removing = it.removing - eventId, message = message ?: it.message) }
     }

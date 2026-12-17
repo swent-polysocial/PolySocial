@@ -8,6 +8,8 @@
 // upcoming events query, #369).
 // Contributors: Claude (Opus 5.5, Anthropic) (a cancel right after registering, against #414's
 // rate limit); Ayoub Fechtane (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (a cancel that stops for a group, #390); Ayoub
+// Fechtane (directed, reviewed and owns it).
 package com.polysocial.emulator
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -18,6 +20,8 @@ import com.polysocial.model.event.Event
 import com.polysocial.model.event.FirestoreEventRepository
 import com.polysocial.model.event.UpdateEventResult
 import com.polysocial.model.event.toFirestoreMap
+import com.polysocial.model.group.GROUP_MEMBERS_COLLECTION
+import com.polysocial.model.group.MARKER_GROUP_ID
 import com.polysocial.model.registration.ATTENDEES_COLLECTION
 import com.polysocial.model.registration.AttendeeCountResult
 import com.polysocial.model.registration.AttendeesResult
@@ -34,6 +38,7 @@ import java.time.ZoneOffset
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
@@ -419,6 +424,54 @@ class FirestoreRegistrationRepositoryEmulatorTest {
 
     assertEquals(RegisterResult.Registered, withTimeout(TIMEOUT_MS) { repository.register("full") })
     assertEquals(2L, countOf("full"))
+  }
+
+  /** Puts [uid] in a group of [eventId], as its `groupMembers` marker says. */
+  private suspend fun seedGroupMarker(eventId: String, uid: String) =
+      emulator.createAsAdmin(
+          "$EVENTS_COLLECTION/$eventId/$GROUP_MEMBERS_COLLECTION",
+          uid,
+          mapOf(MARKER_GROUP_ID to "fictional-group"),
+      )
+
+  @Test
+  fun cancel_unlessInAGroup_whileInAGroup_keepsTheRegistrationAndItsPlace() = runBlocking {
+    val uid = signInStudent()
+    seedCounted("grouped", event(), registered = listOf(uid))
+    seedGroupMarker("grouped", uid)
+
+    assertEquals(
+        CancelRegistrationResult.InGroup,
+        withTimeout(TIMEOUT_MS) { repository.cancel("grouped", unlessInAGroup = true) },
+    )
+    assertTrue(isRegistered("grouped", uid))
+    assertEquals(1L, countOf("grouped"))
+
+    // My events removing an unavailable event doesn't ask for the check, so it still cancels.
+    assertEquals(
+        CancelRegistrationResult.Cancelled,
+        withTimeout(TIMEOUT_MS) { repository.cancel("grouped") },
+    )
+    assertFalse(isRegistered("grouped", uid))
+  }
+
+  @Test
+  fun cancel_unlessInAGroup_aGroupJoinedDuringTheRateLimitWait_stopsTheRetry() = runBlocking {
+    val uid = signInStudent()
+    seedCounted("fresh", event())
+    assertEquals(
+        RegisterResult.Registered,
+        withTimeout(TIMEOUT_MS) { repository.register("fresh") },
+    )
+
+    val result = async { withTimeout(TIMEOUT_MS) { repository.cancel("fresh", true) } }
+    // Joined from another device while the repository waits out #414's 5 s.
+    delay(1_500)
+    seedGroupMarker("fresh", uid)
+
+    assertEquals(CancelRegistrationResult.InGroup, result.await())
+    assertTrue(isRegistered("fresh", uid))
+    assertEquals(1L, countOf("fresh"))
   }
 
   @Test

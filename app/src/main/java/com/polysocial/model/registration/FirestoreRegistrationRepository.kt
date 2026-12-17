@@ -8,6 +8,8 @@
 // Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (waiting out the rules' limit on a counted cancel,
 // #414); Ayoub Fechtane (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (the group check at the cancel's transaction, #390);
+// Ayoub Fechtane (directed, reviewed and owns it).
 package com.polysocial.model.registration
 
 import androidx.annotation.VisibleForTesting
@@ -29,6 +31,7 @@ import com.polysocial.model.event.eventFromFirestore
 import com.polysocial.model.event.isFull
 import com.polysocial.model.event.isReadableEventId
 import com.polysocial.model.firebase.isOffline
+import com.polysocial.model.group.GROUP_MEMBERS_COLLECTION
 import com.polysocial.model.network.NetworkMonitor
 import java.time.Clock
 import java.time.Duration
@@ -167,11 +170,11 @@ class FirestoreRegistrationRepository(
 
   /**
    * Deletes the student's registration and lowers the event's `attendeeCount` with `increment(-1)`
-   * in one transaction that reads nothing. If the rules refuse it, a second transaction deletes the
-   * registration alone: the rules accept that exactly when there is nothing to count (no
-   * registration, an event that is gone or no longer readable, or a count at 0 or absent, from
-   * before the count), so no read is needed to choose, and a counted registration is never deleted
-   * without its place.
+   * in one transaction that reads nothing (except the group marker, below). If the rules refuse it,
+   * a second transaction deletes the registration alone: the rules accept that exactly when there
+   * is nothing to count (no registration, an event that is gone or no longer readable, or a count
+   * at 0 or absent, from before the count), so no read is needed to choose, and a counted
+   * registration is never deleted without its place.
    *
    * Both transactions also delete the student's check-in (#467), which needs a registration, so a
    * student who isn't going never shows as arrived. Deleting a missing one changes nothing.
@@ -181,8 +184,15 @@ class FirestoreRegistrationRepository(
    * refused, [waitForTheRateLimit] reads the registration, and if it is that recent, waits until
    * the limit has passed and sends the counted cancel once more, so a student who cancels right
    * after registering waits a few seconds instead of seeing an error.
+   *
+   * With [unlessInAGroup], each of these transactions first reads the student's marker in
+   * `groupMembers` and writes nothing while it exists. Firestore runs the transaction again if the
+   * marker changes before the commit, so a group joined meanwhile is always seen.
    */
-  override suspend fun cancel(eventId: String): CancelRegistrationResult {
+  override suspend fun cancel(
+      eventId: String,
+      unlessInAGroup: Boolean,
+  ): CancelRegistrationResult {
     if (!isReadableEventId(eventId)) return CancelRegistrationResult.Cancelled
     val user = auth.currentUser() ?: return CancelRegistrationResult.NotSignedIn
     if (!network.isOnline()) return CancelRegistrationResult.NetworkError
@@ -190,30 +200,36 @@ class FirestoreRegistrationRepository(
       val event = db.collection(EVENTS_COLLECTION).document(eventId)
       val attendee = event.collection(ATTENDEES_COLLECTION).document(user.uid)
       val checkIn = event.collection(CHECK_INS_COLLECTION).document(user.uid)
-      suspend fun cancelCounted() {
-        db.runTransaction(DEFAULT_ATTEMPTS) { transaction ->
-              transaction.delete(attendee)
-              transaction.delete(checkIn)
-              transaction.update(event, ATTENDEE_COUNT_FIELD, FieldValue.increment(-1))
-            }
-            .await()
-      }
-      try {
-        cancelCounted()
-      } catch (e: FirebaseException) {
-        if (e.isOffline()) return CancelRegistrationResult.NetworkError
-        try {
+      val marker =
+          if (unlessInAGroup) event.collection(GROUP_MEMBERS_COLLECTION).document(user.uid)
+          else null
+      // Returns false, having written nothing, when the student is in a group and must stay in.
+      suspend fun cancelIn(counted: Boolean): Boolean =
           db.runTransaction(DEFAULT_ATTEMPTS) { transaction ->
-                transaction.delete(attendee)
-                transaction.delete(checkIn)
+                if (marker != null && transaction.get(marker).exists()) false
+                else {
+                  transaction.delete(attendee)
+                  transaction.delete(checkIn)
+                  if (counted) {
+                    transaction.update(event, ATTENDEE_COUNT_FIELD, FieldValue.increment(-1))
+                  }
+                  true
+                }
               }
               .await()
-        } catch (refused: FirebaseException) {
-          if (!refused.isDenied() || !waitForTheRateLimit(attendee)) throw refused
-          cancelCounted()
-        }
-      }
-      CancelRegistrationResult.Cancelled
+      val cancelled =
+          try {
+            cancelIn(counted = true)
+          } catch (e: FirebaseException) {
+            if (e.isOffline()) return CancelRegistrationResult.NetworkError
+            try {
+              cancelIn(counted = false)
+            } catch (refused: FirebaseException) {
+              if (!refused.isDenied() || !waitForTheRateLimit(attendee)) throw refused
+              cancelIn(counted = true)
+            }
+          }
+      if (cancelled) CancelRegistrationResult.Cancelled else CancelRegistrationResult.InGroup
     } catch (e: FirebaseException) {
       if (e.isOffline()) CancelRegistrationResult.NetworkError
       else CancelRegistrationResult.UnexpectedError

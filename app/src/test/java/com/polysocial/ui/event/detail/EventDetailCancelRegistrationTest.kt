@@ -6,8 +6,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the sheet outside a group, which cancels and reports
 // its failures itself, #390; a group joined while the sheet shows, and the Snackbar's Retry after
 // rejoining one, and a group joined, or the one just left rejoined after the server confirmed the
-// leave, while the cancellation waits, after Mehdi's reviews); Ayoub Fechtane (directed, reviewed
-// and owns it).
+// leave, while the cancellation waits, and a rejoin the screen never saw, stopped by the cancel's
+// transaction, after Mehdi's reviews); Ayoub Fechtane (directed, reviewed and owns it).
 package com.polysocial.ui.event.detail
 
 import androidx.lifecycle.SavedStateHandle
@@ -98,9 +98,12 @@ class EventDetailCancelRegistrationTest {
   /** [registrations], whose cancel waits for [gate], as when the rules' rate limit holds it. */
   private fun gatedRegistrations(gate: CompletableDeferred<Unit>) =
       object : RegistrationRepository by registrations {
-        override suspend fun cancel(eventId: String): CancelRegistrationResult {
+        override suspend fun cancel(
+            eventId: String,
+            unlessInAGroup: Boolean,
+        ): CancelRegistrationResult {
           gate.await()
-          return registrations.cancel(eventId)
+          return registrations.cancel(eventId, unlessInAGroup)
         }
       }
 
@@ -153,10 +156,13 @@ class EventDetailCancelRegistrationTest {
         open(
             registrationRepository =
                 object : RegistrationRepository by registrations {
-                  override suspend fun cancel(eventId: String): CancelRegistrationResult {
+                  override suspend fun cancel(
+                      eventId: String,
+                      unlessInAGroup: Boolean,
+                  ): CancelRegistrationResult {
                     // As when the rate limit makes it wait for a registration made seconds ago.
                     gate.await()
-                    return registrations.cancel(eventId)
+                    return registrations.cancel(eventId, unlessInAGroup)
                   }
                 }
         )
@@ -307,6 +313,32 @@ class EventDetailCancelRegistrationTest {
     assertEquals(group.id, vm.loaded.yourGroup?.groupId)
     assertEquals(CancelRegistrationState.Hidden, vm.registrationSheet.value)
     assertEquals(Attendance.NOT_GOING, vm.loaded.attendance)
+  }
+
+  @Test
+  fun theGroupJustLeft_rejoinedBeforeTheScreenSawTheLeave_theTransactionStopsIt() = runTest {
+    groups.seedGroup(EVENT, listOf("lea", ME))
+    val vm =
+        open(
+            object : GroupRepository by groups {
+              // Left, but the live read never shows it before the rejoin: no empty snapshot.
+              override suspend fun leaveGroup(eventId: String, groupId: String) =
+                  GroupWriteResult.Success(groupId)
+            }
+        )
+    // Rejoined from another device: the marker the cancel's transaction reads is back.
+    registrations.inGroupEventIds += EVENT
+    vm.onCancelRegistration()
+
+    vm.onConfirmCancelRegistration()
+    runCurrent()
+
+    // Never in a group without being registered: nothing was cancelled, and the sheet warns.
+    assertEquals(CancelRegistrationState.Confirming(inGroup = true), vm.registrationSheet.value)
+    assertEquals(setOf(ME), registrations.attendeesOf(EVENT))
+    assertEquals(Attendance.GOING, vm.loaded.attendance)
+    assertEquals(false, vm.loaded.isSavingAttendance)
+    assertNull(vm.attendanceFeedback.value)
   }
 
   @Test

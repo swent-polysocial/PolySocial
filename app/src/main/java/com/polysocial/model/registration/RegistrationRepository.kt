@@ -2,6 +2,8 @@
 // after review; the attendee count, #131).
 // Contributors: Claude (Opus 5.5, Anthropic) (a full event and the counted registration, #373).
 // Contributors: Claude (Opus 5.5, Anthropic) (cancelling deletes the check-in, #467).
+// Contributors: Claude (Opus 5.5, Anthropic) (a cancel that stops for a group, #390); Ayoub
+// Fechtane (directed, reviewed and owns it).
 package com.polysocial.model.registration
 
 import kotlinx.coroutines.flow.Flow
@@ -47,6 +49,12 @@ sealed interface CancelRegistrationResult {
 
   /** Any other failure. Nothing was deleted. */
   data object UnexpectedError : CancelRegistrationResult
+
+  /**
+   * Only with `unlessInAGroup`: the student was in a group of the event when the cancellation was
+   * written, so nothing was deleted.
+   */
+  data object InGroup : CancelRegistrationResult
 }
 
 /** What [RegistrationRepository.observeMyRegistrations] emits. */
@@ -131,8 +139,15 @@ interface RegistrationRepository {
    * Like [register], a missing user returns [CancelRegistrationResult.NotSignedIn] and an offline
    * device [CancelRegistrationResult.NetworkError], before anything is deleted. An ID that can't be
    * a document ID has no registration, so it is [CancelRegistrationResult.Cancelled].
+   *
+   * With [unlessInAGroup] (the event's own page, #390), the student's group marker is read in the
+   * same transaction as the delete, each time one is sent: if they are in a group of the event, the
+   * transaction writes nothing and returns [CancelRegistrationResult.InGroup], so joining a group
+   * from another device can never leave them in it without a registration. Without it (My events
+   * removing an unavailable event), a group doesn't stop the cancellation: deleting an event keeps
+   * its markers, and the student must still be able to remove the registration.
    */
-  suspend fun cancel(eventId: String): CancelRegistrationResult
+  suspend fun cancel(eventId: String, unlessInAGroup: Boolean = false): CancelRegistrationResult
 
   /**
    * Observes the events the signed-in student is registered for, for "I'm going" and My events.
