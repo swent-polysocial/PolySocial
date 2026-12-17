@@ -1,6 +1,7 @@
 // Contributors: Claude (Sonnet 5.5, Anthropic) (wrote these tests of the signed-in student's own
 // profile, #495).
 // Contributors: OpenAI Codex (verified queued-write feedback and refresh on rollback, #644).
+// Contributors: Claude (Anthropic) (sync status after an account switch, #644).
 package com.polysocial.ui.profile
 
 import com.polysocial.model.auth.AuthUser
@@ -71,6 +72,21 @@ class MyProfileViewModelTest {
 
         assertEquals(ProfileDetailsSync.Failed, vm.detailsSync.value)
         assertEquals(StudentProfileUiState.Found(me), vm.uiState.value)
+      }
+
+  @Test
+  fun aSaveStatusArrivingAfterAnotherAccountSignedIn_isNotShown() =
+      runTest(main.dispatcher) {
+        details.detailsSync.value = ProfileDetailsSync.Pending
+        val vm = viewModel()
+        runCurrent()
+        assertEquals(ProfileDetailsSync.Pending, vm.detailsSync.value)
+
+        auth.user = AuthUser("other", "other@epfl.ch", true, "Other Student")
+        details.detailsSync.value = ProfileDetailsSync.Failed
+        runCurrent()
+
+        assertEquals(ProfileDetailsSync.Idle, vm.detailsSync.value)
       }
 
   @Test

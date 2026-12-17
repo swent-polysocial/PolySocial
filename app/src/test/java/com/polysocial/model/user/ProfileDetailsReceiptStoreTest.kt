@@ -1,13 +1,19 @@
 // Contributors: OpenAI Codex (tested device-only profile sync receipts, #644).
+// Contributors: Claude (Anthropic) (failed disk write test, #644).
 package com.polysocial.model.user
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.firestore.FieldValue
+import io.mockk.every
+import io.mockk.mockk
+import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -55,5 +61,17 @@ class ProfileDetailsReceiptStoreTest {
 
     store.clearIfCurrent(recent)
     assertNull(store.read("student"))
+  }
+
+  @Test
+  fun aReceiptThatCannotReachTheDiskFailsTheSave() {
+    val editor = mockk<SharedPreferences.Editor>(relaxed = true)
+    every { editor.commit() } returns false
+    val full = mockk<SharedPreferences> { every { edit() } returns editor }
+
+    assertThrows(IOException::class.java) {
+      ProfileDetailsReceiptStore(full)
+          .save(ProfileDetailsReceipt.create("student", mapOf("year" to "MA1")))
+    }
   }
 }
