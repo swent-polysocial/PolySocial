@@ -1,4 +1,4 @@
-// Contributors: OpenAI Codex (field-level offline saves, recovery and sync results, #644).
+// Contributors: OpenAI Codex (offline saves, recovery and clearing settled receipts, #644).
 // Contributors: OpenAI Codex (preserve concurrent profile edits, #449).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; profile visibility and bio for #446 under
 // Lucas Pinto Ricardo’s supervision and approval).
@@ -129,24 +129,39 @@ internal constructor(
             if (save?.uid == uid && isCurrentClient(save.client)) {
               flowOf(save.status ?: ProfileDetailsSync.Idle)
             } else {
-              recoveredDetailsSync(uid)
+              recoveredDetailsSync(uid, save)
             }
           }
           .distinctUntilChanged()
 
   /**
-   * Firestore keeps the batch after a restart. Confirm the receipt from a settled server snapshot.
+   * Reconcile the receipt against a settled server snapshot after restart. A mismatch stays visible
+   * in this session after the receipt is cleared, including for later observers.
    */
-  private fun recoveredDetailsSync(uid: String) = flow {
+  private fun recoveredDetailsSync(uid: String, previous: DetailsSave?) = flow {
     val receipt = withContext(Dispatchers.IO) { receipts?.read(uid) }
     if (receipt == null) {
       emit(ProfileDetailsSync.Idle)
     } else {
       emit(ProfileDetailsSync.Pending)
-      val values = settledDetails(uid)
-      val confirmed = values != null && receipt.matches(values)
-      if (confirmed) withContext(Dispatchers.IO) { receipts?.clearIfCurrent(receipt) }
-      emit(if (confirmed) ProfileDetailsSync.Idle else ProfileDetailsSync.Failed)
+      val client = db
+      val snapshot = settledDetails(uid, client) ?: return@flow
+      val confirmed = snapshot.data?.let(receipt::matches) == true
+      withContext(Dispatchers.IO + NonCancellable) {
+        if (isCurrentClient(client)) {
+          try {
+            receipts?.clearIfCurrent(receipt)
+          } finally {
+            if (!confirmed) {
+              detailsSave.compareAndSet(
+                  previous,
+                  DetailsSave(uid, client, ProfileDetailsSync.Failed),
+              )
+            }
+          }
+        }
+      }
+      if (confirmed) emit(ProfileDetailsSync.Idle)
     }
   }
       .catch { failure ->
@@ -154,9 +169,8 @@ internal constructor(
         emit(ProfileDetailsSync.Failed)
       }
 
-  private suspend fun settledDetails(uid: String): Map<String, Any>? =
+  private suspend fun settledDetails(uid: String, client: FirebaseFirestore): DocumentSnapshot? =
       callbackFlow<DocumentSnapshot> {
-            val client = db
             val listener =
                 client.collection(USERS_COLLECTION).document(uid).addSnapshotListener(
                     MetadataChanges.INCLUDE
@@ -173,7 +187,6 @@ internal constructor(
             awaitClose { listener.remove() }
           }
           .firstOrNull()
-          ?.data
 
   private fun isCurrentClient(client: FirebaseFirestore): Boolean =
       try {
@@ -236,7 +249,7 @@ internal constructor(
                     .addOnCompleteListener(Dispatchers.IO.asExecutor()) { completed ->
                       val updated = completed.isSuccessful && completed.result
                       try {
-                        if (updated && receipt != null) receipts.clearIfCurrent(receipt)
+                        if (receipt != null) receipts.clearIfCurrent(receipt)
                       } catch (_: Exception) {
                         // A leftover receipt is checked against the server on the next visit.
                       } finally {
