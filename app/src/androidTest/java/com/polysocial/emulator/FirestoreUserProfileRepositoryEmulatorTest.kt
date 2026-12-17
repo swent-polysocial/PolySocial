@@ -7,7 +7,8 @@
 // wrong-typed field and createdAt tests after an adversarial test review; offline helper's
 // Wi-Fi hint and failure reporting, #181; offline helper moved to OfflineDevice.kt, #126; the flag
 // test's control edit through the repository, #229).
-// Contributors: OpenAI Codex (receipt recovery and stale public profile regression tests, #644).
+// Contributors: OpenAI Codex (receipt recovery, rejection cleanup and stale public copy tests,
+// #644).
 package com.polysocial.emulator
 
 import android.content.Context
@@ -308,11 +309,11 @@ class FirestoreUserProfileRepositoryEmulatorTest {
           UpdateProfileResult.UnexpectedError,
           writer.saveDetails(original.copy(section = "EL"), original),
       )
-      val reopened = FirestoreUserProfileRepository(receipts) { emulator.firestore }
+      val whilePending = FirestoreUserProfileRepository(receipts) { emulator.firestore }
       assertEquals(
           ProfileDetailsSync.Pending,
           awaitStep("the reopened repository to load the pending receipt") {
-            reopened.observeDetailsSync(original.uid).first()
+            whilePending.observeDetailsSync(original.uid).first()
           },
       )
 
@@ -325,6 +326,7 @@ class FirestoreUserProfileRepositoryEmulatorTest {
       awaitStep("the original repository to show the rejection") {
         writer.observeDetailsSync(original.uid).first { it == ProfileDetailsSync.Failed }
       }
+      assertEquals(null, receipts.read(original.uid))
 
       // The rejected batch leaves the original private and public values on the server.
       emulator.deleteAsAdmin("deletedAccounts", original.uid)
@@ -339,9 +341,10 @@ class FirestoreUserProfileRepositoryEmulatorTest {
                 .getString("year"),
         )
       }
+      val reopened = FirestoreUserProfileRepository(receipts) { emulator.firestore }
       assertEquals(
-          ProfileDetailsSync.Failed,
-          awaitStep("the reopened repository to detect the rejected save") {
+          ProfileDetailsSync.Idle,
+          awaitStep("the reopened repository to have no unresolved save") {
             reopened.observeDetailsSync(original.uid).first { it != ProfileDetailsSync.Pending }
           },
       )
@@ -353,6 +356,30 @@ class FirestoreUserProfileRepositoryEmulatorTest {
 
   private suspend fun <T : Any> awaitStep(description: String, step: suspend () -> T): T =
       checkNotNull(withTimeoutOrNull(30_000) { step() }) { "Timed out waiting for $description" }
+
+  @Test
+  fun reopeningAfterAnUnobservedRejectionReportsFailureForOneSession() = runBlocking {
+    val original = signInStudent()
+    assertEquals(CreateProfileResult.Created, repository.createProfile(original))
+    val receipts = receiptStore()
+    try {
+      // The process ended before it saw the rejection, so the server still has the old year.
+      receipts.save(ProfileDetailsReceipt.create(original.uid, mapOf("year" to "MA1")))
+      val recovering = FirestoreUserProfileRepository(receipts) { emulator.firestore }
+      assertEquals(
+          ProfileDetailsSync.Failed,
+          awaitStep("a settled mismatch to be reported") {
+            recovering.observeDetailsSync(original.uid).first { it != ProfileDetailsSync.Pending }
+          },
+      )
+      assertEquals(null, receipts.read(original.uid))
+      assertEquals(ProfileDetailsSync.Failed, recovering.observeDetailsSync(original.uid).first())
+      val reopened = FirestoreUserProfileRepository(receipts) { emulator.firestore }
+      assertEquals(ProfileDetailsSync.Idle, reopened.observeDetailsSync(original.uid).first())
+    } finally {
+      receipts.clear()
+    }
+  }
 
   @Test
   fun reopeningAfterAcknowledgementVerifiesAndClearsTheReceipt() = runBlocking {
