@@ -1,7 +1,7 @@
 // Contributors: Claude (wrote these tests for the location picker screen, #111; pin tip and
 // small-window results after review).
-// Contributors: Claude (Opus 5.5, Anthropic) (the side-by-side landscape tests and the side inset
-// tests, #664); Ayoub Fechtane (directed, reviewed and owns them).
+// Contributors: Claude (Opus 5.5, Anthropic) (the side-by-side landscape tests, the side inset
+// tests and the narrow window test, #664); Ayoub Fechtane (directed, reviewed and owns them).
 package com.polysocial.ui.event.create
 
 import android.app.Application
@@ -281,6 +281,23 @@ class LocationPickerScreenTest {
     assertTrue("the card starts right of the pin", card.left >= pin.right)
     assertTrue("the location button ends left of the card", button.right <= card.left)
     assertTrue("results end left of the pin", results.right <= pin.left)
+  }
+
+  @Test
+  @Config(qualifiers = "w360dp-h320dp-land")
+  fun inANarrowWideWindow_theControlsStayStacked_soTheQueryFieldKeepsItsWidth() {
+    // A split screen wider than it is tall (#664's review): side by side, each side would get
+    // 128 dp, less than Back and Search together, and the query field none.
+    show(access.copy(pinPlace = PinPlaceState.Found(LEARNING_CENTER)))
+
+    node(LocationPickerTags.QUERY).performTextInput("Rolex Learning Center")
+
+    assertEquals("Rolex Learning Center", query)
+    val field = node(LocationPickerTags.QUERY).getUnclippedBoundsInRoot()
+    assertTrue("the query field keeps room to type", field.width >= 96.dp)
+    val screen = node(LocationPickerTags.SCREEN).getUnclippedBoundsInRoot()
+    val card = node(LocationPickerTags.CARD).getUnclippedBoundsInRoot()
+    assertEquals(card.left - screen.left, screen.right - card.right)
   }
 
   @Test

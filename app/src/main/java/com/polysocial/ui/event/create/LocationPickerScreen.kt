@@ -3,9 +3,8 @@
 // #111; pin tip on the map center and scrollable results after review; the shared primary button,
 // #251).
 // Contributors: Claude (Opus 5.5, Anthropic) (side by side in landscape, so the results and the pin
-// stay visible, and the controls clear of side insets, #664); Ayoub Fechtane (directed, reviewed
-// and
-// owns it).
+// stay visible, only when both sides are wide enough, and the controls clear of side insets,
+// #664); Ayoub Fechtane (directed, reviewed and owns it).
 package com.polysocial.ui.event.create
 
 import android.content.Intent
@@ -31,6 +30,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.onConsumedWindowInsetsChanged
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -57,6 +58,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -72,6 +74,7 @@ import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -236,7 +239,8 @@ internal fun defaultPickerRenderer(hasToken: Boolean = mapboxTokenConfigured()):
  * In a window wider than it is tall (a phone in landscape, #664), stacking them leaves no height
  * for the results and hides the pin behind the card, so they go side by side instead: the search
  * bar and its panel on the left, the card at the bottom right, each at most [SIDE_WIDTH] and short
- * of the center, where the pin stays visible.
+ * of the center, where the pin stays visible. A window too narrow for that (a split screen) keeps
+ * them stacked, since each side would be under [MIN_SIDE_WIDTH] and the query field could vanish.
  *
  * The map and the pin fill the whole screen; the controls stay clear of [sideInsets] (a display
  * cutout or a side navigation bar, which a phone in landscape can have on either side). Insets a
@@ -252,10 +256,26 @@ fun LocationPickerScreen(
 ) {
   val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
   val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+  // What a parent (the app's Scaffold) already applied, so the controls' insets aren't counted
+  // twice, the same way windowInsetsPadding skips them.
+  var consumed by remember { mutableStateOf(WindowInsets(0, 0, 0, 0)) }
+  val density = LocalDensity.current
+  val direction = LocalLayoutDirection.current
   BoxWithConstraints(
-      modifier.fillMaxSize().background(MapLand).testTag(LocationPickerTags.SCREEN)
+      modifier
+          .fillMaxSize()
+          .onConsumedWindowInsetsChanged { consumed = it }
+          .background(MapLand)
+          .testTag(LocationPickerTags.SCREEN)
   ) {
-    val sideBySide = maxWidth > maxHeight
+    val insets = sideInsets.exclude(consumed)
+    // Counted as if on one side, the worst case for the pin.
+    val insetsWidth =
+        with(density) {
+          (insets.getLeft(density, direction) + insets.getRight(density, direction)).toDp()
+        }
+    val sideWidth = minOf(SIDE_WIDTH, maxWidth / 2 - insetsWidth - SIDE_CENTER_GAP)
+    val sideBySide = maxWidth > maxHeight && sideWidth >= MIN_SIDE_WIDTH
     renderer(
         state.camera,
         actions.onCenterSettled,
@@ -276,32 +296,28 @@ fun LocationPickerScreen(
                 .offset(y = PIN_HEIGHT / 2 - PIN_TIP_Y)
                 .testTag(LocationPickerTags.PIN),
     )
-    PickerControls(state, actions, sideBySide, fullWidth = maxWidth, top, bottom, sideInsets)
+    PickerControls(state, actions, sideWidth.takeIf { sideBySide }, top, bottom, sideInsets)
   }
 }
 
 /**
- * The search bar and its panel, the location button and the place card, inside [sideInsets]. Side
- * by side, each side is at most [SIDE_WIDTH] wide and ends [SIDE_CENTER_GAP] short of the center of
- * the [fullWidth] screen, where the pin is, however the insets are split between the two sides.
+ * The search bar and its panel, the location button and the place card, inside [sideInsets]: side
+ * by side, each [sideWidth] wide (short of the pin however the insets are split), or stacked when
+ * [sideWidth] is null.
  */
 @Composable
 private fun PickerControls(
     state: LocationPickerUiState,
     actions: LocationPickerActions,
-    sideBySide: Boolean,
-    fullWidth: Dp,
+    sideWidth: Dp?,
     top: Dp,
     bottom: Dp,
     sideInsets: WindowInsets,
 ) {
   val keyboard = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
   var cardHeight by remember { mutableIntStateOf(0) }
-  BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(sideInsets)) {
-    // Counted as if on one side, the worst case for the pin.
-    val insetsWidth = fullWidth - maxWidth
-    val sideWidth =
-        minOf(SIDE_WIDTH, fullWidth / 2 - insetsWidth - SIDE_CENTER_GAP).coerceAtLeast(0.dp)
+  val sideBySide = sideWidth != null
+  Box(Modifier.fillMaxSize().windowInsetsPadding(sideInsets)) {
     // The top panel ends above the place card (or, side by side, above the map's credits), or
     // above the keyboard when it's higher.
     val topPanelBottom =
@@ -311,7 +327,7 @@ private fun PickerControls(
             keyboard,
         ) + 8.dp
     Column(
-        Modifier.then(if (sideBySide) Modifier.width(sideWidth + 24.dp) else Modifier)
+        Modifier.then(if (sideWidth != null) Modifier.width(sideWidth + 24.dp) else Modifier)
             .fillMaxHeight()
             .padding(top = top + 16.dp, start = 12.dp, end = 12.dp, bottom = topPanelBottom),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -326,7 +342,7 @@ private fun PickerControls(
           modifier =
               Modifier.align(Alignment.BottomEnd)
                   .padding(
-                      end = if (sideBySide) 12.dp + sideWidth + 12.dp else 16.dp,
+                      end = if (sideWidth != null) 12.dp + sideWidth + 12.dp else 16.dp,
                       bottom = bottom + if (sideBySide) 16.dp else MY_LOCATION_BOTTOM,
                   ),
       )
@@ -336,7 +352,7 @@ private fun PickerControls(
         actions.onUseLocation,
         Modifier.align(if (sideBySide) Alignment.BottomEnd else Alignment.BottomCenter)
             .padding(start = 12.dp, end = 12.dp, bottom = bottom + 16.dp)
-            .then(if (sideBySide) Modifier.width(sideWidth) else Modifier)
+            .then(if (sideWidth != null) Modifier.width(sideWidth) else Modifier)
             .onSizeChanged { cardHeight = it.height },
     )
   }
@@ -753,6 +769,12 @@ private val SIDE_WIDTH = 360.dp
  * [SIDE_WIDTH]) ends: the margin, half the pin's 48 dp, and 16 dp clear of it.
  */
 private val SIDE_CENTER_GAP = 52.dp
+
+/**
+ * Side by side, the narrowest each side may be: the search bar's Back (52 dp) and Search (84.5 dp)
+ * buttons plus about 100 dp for the query. Narrower (a split screen), the controls stay stacked.
+ */
+private val MIN_SIDE_WIDTH = 240.dp
 
 /**
  * Side by side, the height kept free under the left panel for the map's logo and attribution, at
