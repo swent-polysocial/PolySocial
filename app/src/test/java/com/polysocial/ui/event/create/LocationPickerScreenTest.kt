@@ -1,7 +1,7 @@
 // Contributors: Claude (wrote these tests for the location picker screen, #111; pin tip and
 // small-window results after review).
-// Contributors: Claude (Opus 5.5, Anthropic) (the side-by-side landscape tests, #664); Ayoub
-// Fechtane (directed, reviewed and owns them).
+// Contributors: Claude (Opus 5.5, Anthropic) (the side-by-side landscape tests and the side inset
+// tests, #664); Ayoub Fechtane (directed, reviewed and owns them).
 package com.polysocial.ui.event.create
 
 import android.app.Application
@@ -9,6 +9,7 @@ import android.content.Intent
 import android.os.Looper
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
@@ -80,8 +81,13 @@ class LocationPickerScreenTest {
     tapMap = onMapTap
   }
 
-  private fun show(state: LocationPickerUiState) {
-    composeTestRule.setContent { PolySocialTheme { LocationPickerScreen(state, actions, fakeMap) } }
+  private fun show(state: LocationPickerUiState, sideInsets: WindowInsets? = null) {
+    composeTestRule.setContent {
+      PolySocialTheme {
+        if (sideInsets == null) LocationPickerScreen(state, actions, fakeMap)
+        else LocationPickerScreen(state, actions, fakeMap, sideInsets = sideInsets)
+      }
+    }
   }
 
   private fun node(tag: String) = composeTestRule.onNodeWithTag(tag)
@@ -230,6 +236,51 @@ class LocationPickerScreenTest {
     val button = node(LocationPickerTags.MY_LOCATION).getUnclippedBoundsInRoot()
     val card = node(LocationPickerTags.CARD).getUnclippedBoundsInRoot()
     assertTrue("the location button ends left of the card", button.right <= card.left)
+  }
+
+  @Test
+  @Config(qualifiers = "w800dp-h360dp-land")
+  fun inLandscape_aLeftInsetKeepsTheSearchClear_andThePinStaysOnTheScreensCenter() {
+    // A display cutout or a side navigation bar on the left (#664's review).
+    show(
+        access.copy(
+            search = PlaceSearchState.Results(listOf(LEARNING_CENTER, NO_ADDRESS)),
+            pinPlace = PinPlaceState.Found(LEARNING_CENTER),
+        ),
+        sideInsets = WindowInsets(left = SIDE_INSET),
+    )
+
+    val screen = node(LocationPickerTags.SCREEN).getUnclippedBoundsInRoot()
+    val pin = node(LocationPickerTags.PIN).getUnclippedBoundsInRoot()
+    val back = node(LocationPickerTags.BACK).getUnclippedBoundsInRoot()
+    val results = node(LocationPickerTags.RESULTS).getUnclippedBoundsInRoot()
+    val card = node(LocationPickerTags.CARD).getUnclippedBoundsInRoot()
+    assertTrue("Back starts right of the inset", back.left >= screen.left + SIDE_INSET)
+    assertEquals((screen.left + screen.right) / 2, (pin.left + pin.right) / 2)
+    assertTrue("results end left of the pin", results.right <= pin.left)
+    assertTrue("the card starts right of the pin", card.left >= pin.right)
+  }
+
+  @Test
+  @Config(qualifiers = "w800dp-h360dp-land")
+  fun inLandscape_aRightInsetKeepsThePlaceCardAndTheLocationButtonClear() {
+    show(
+        access.copy(
+            search = PlaceSearchState.Results(listOf(LEARNING_CENTER, NO_ADDRESS)),
+            pinPlace = PinPlaceState.Found(LEARNING_CENTER),
+        ),
+        sideInsets = WindowInsets(right = SIDE_INSET),
+    )
+
+    val screen = node(LocationPickerTags.SCREEN).getUnclippedBoundsInRoot()
+    val pin = node(LocationPickerTags.PIN).getUnclippedBoundsInRoot()
+    val results = node(LocationPickerTags.RESULTS).getUnclippedBoundsInRoot()
+    val card = node(LocationPickerTags.CARD).getUnclippedBoundsInRoot()
+    val button = node(LocationPickerTags.MY_LOCATION).getUnclippedBoundsInRoot()
+    assertTrue("the card ends left of the inset", card.right <= screen.right - SIDE_INSET)
+    assertTrue("the card starts right of the pin", card.left >= pin.right)
+    assertTrue("the location button ends left of the card", button.right <= card.left)
+    assertTrue("results end left of the pin", results.right <= pin.left)
   }
 
   @Test
@@ -550,6 +601,8 @@ class LocationPickerScreenTest {
             Coordinates(46.5184, 6.5683),
         )
     val NO_ADDRESS = Place("Esplanade", "", Coordinates(46.5208, 6.6267))
+    /** About a phone's display cutout or side navigation bar in landscape. */
+    val SIDE_INSET = 48.dp
     val SETTLE_MILLIS = LocationPickerViewModel.SETTLE_DELAY.inWholeMilliseconds + 100
   }
 }

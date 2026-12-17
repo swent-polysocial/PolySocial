@@ -3,7 +3,9 @@
 // #111; pin tip on the map center and scrollable results after review; the shared primary button,
 // #251).
 // Contributors: Claude (Opus 5.5, Anthropic) (side by side in landscape, so the results and the pin
-// stay visible, #664); Ayoub Fechtane (directed, reviewed and owns it).
+// stay visible, and the controls clear of side insets, #664); Ayoub Fechtane (directed, reviewed
+// and
+// owns it).
 package com.polysocial.ui.event.create
 
 import android.content.Intent
@@ -27,6 +29,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,10 +38,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -231,6 +237,10 @@ internal fun defaultPickerRenderer(hasToken: Boolean = mapboxTokenConfigured()):
  * for the results and hides the pin behind the card, so they go side by side instead: the search
  * bar and its panel on the left, the card at the bottom right, each at most [SIDE_WIDTH] and short
  * of the center, where the pin stays visible.
+ *
+ * The map and the pin fill the whole screen; the controls stay clear of [sideInsets] (a display
+ * cutout or a side navigation bar, which a phone in landscape can have on either side). Insets a
+ * parent already applied, like the app's Scaffold, aren't counted twice.
  */
 @Composable
 fun LocationPickerScreen(
@@ -238,25 +248,14 @@ fun LocationPickerScreen(
     actions: LocationPickerActions,
     renderer: PickerMapRenderer,
     modifier: Modifier = Modifier,
+    sideInsets: WindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
 ) {
   val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
   val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-  val keyboard = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
-  var cardHeight by remember { mutableIntStateOf(0) }
   BoxWithConstraints(
       modifier.fillMaxSize().background(MapLand).testTag(LocationPickerTags.SCREEN)
   ) {
     val sideBySide = maxWidth > maxHeight
-    // Short of the center by half the pin's width and a margin, so neither side covers the pin.
-    val sideWidth = minOf(SIDE_WIDTH, maxWidth / 2 - SIDE_CENTER_GAP)
-    // The top panel ends above the place card (or, side by side, above the map's credits), or
-    // above the keyboard when it's higher.
-    val topPanelBottom =
-        max(
-            if (sideBySide) bottom + SIDE_CREDITS_HEIGHT
-            else bottom + 16.dp + with(LocalDensity.current) { cardHeight.toDp() },
-            keyboard,
-        ) + 8.dp
     renderer(
         state.camera,
         actions.onCenterSettled,
@@ -277,8 +276,42 @@ fun LocationPickerScreen(
                 .offset(y = PIN_HEIGHT / 2 - PIN_TIP_Y)
                 .testTag(LocationPickerTags.PIN),
     )
+    PickerControls(state, actions, sideBySide, fullWidth = maxWidth, top, bottom, sideInsets)
+  }
+}
+
+/**
+ * The search bar and its panel, the location button and the place card, inside [sideInsets]. Side
+ * by side, each side is at most [SIDE_WIDTH] wide and ends [SIDE_CENTER_GAP] short of the center of
+ * the [fullWidth] screen, where the pin is, however the insets are split between the two sides.
+ */
+@Composable
+private fun PickerControls(
+    state: LocationPickerUiState,
+    actions: LocationPickerActions,
+    sideBySide: Boolean,
+    fullWidth: Dp,
+    top: Dp,
+    bottom: Dp,
+    sideInsets: WindowInsets,
+) {
+  val keyboard = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+  var cardHeight by remember { mutableIntStateOf(0) }
+  BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(sideInsets)) {
+    // Counted as if on one side, the worst case for the pin.
+    val insetsWidth = fullWidth - maxWidth
+    val sideWidth =
+        minOf(SIDE_WIDTH, fullWidth / 2 - insetsWidth - SIDE_CENTER_GAP).coerceAtLeast(0.dp)
+    // The top panel ends above the place card (or, side by side, above the map's credits), or
+    // above the keyboard when it's higher.
+    val topPanelBottom =
+        max(
+            if (sideBySide) bottom + SIDE_CREDITS_HEIGHT
+            else bottom + 16.dp + with(LocalDensity.current) { cardHeight.toDp() },
+            keyboard,
+        ) + 8.dp
     Column(
-        Modifier.then(if (sideBySide) Modifier.width(sideWidth + 12.dp) else Modifier)
+        Modifier.then(if (sideBySide) Modifier.width(sideWidth + 24.dp) else Modifier)
             .fillMaxHeight()
             .padding(top = top + 16.dp, start = 12.dp, end = 12.dp, bottom = topPanelBottom),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -715,8 +748,11 @@ private val MAP_CREDITS_BOTTOM = 191.dp
 /** Side by side (#664), the widest the left panel and the card get: Figma's 360 dp frame. */
 private val SIDE_WIDTH = 360.dp
 
-/** Side by side, the space each side leaves around the center: half the pin's 48 dp, and 16 dp. */
-private val SIDE_CENTER_GAP = 40.dp
+/**
+ * Side by side, how far short of the center each side's content (its 12 dp margin, then at most
+ * [SIDE_WIDTH]) ends: the margin, half the pin's 48 dp, and 16 dp clear of it.
+ */
+private val SIDE_CENTER_GAP = 52.dp
 
 /**
  * Side by side, the height kept free under the left panel for the map's logo and attribution, at

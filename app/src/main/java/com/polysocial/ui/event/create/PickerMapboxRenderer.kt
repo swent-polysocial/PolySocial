@@ -1,8 +1,15 @@
 // Contributors: Claude (Mapbox map of the location picker, #111, following the Map tab's renderer).
+// Contributors: Claude (Opus 5.5, Anthropic) (the credits clear of side insets, #664); Ayoub
+// Fechtane (directed, reviewed and owns it).
 package com.polysocial.ui.event.create
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -23,7 +30,8 @@ import com.polysocial.model.event.Coordinates
  * center, so the map only reports where its center stops ([onCenterSettled]) and recenters on a
  * tapped point, which moves the pin there. It moves to [camera] whenever the app places the pin.
  * Like the Map tab, it keeps Mapbox's logo and attribution (with the telemetry opt-out), above the
- * place card ([bottomInset]), and turns optional data collection off.
+ * place card ([bottomInset]) and clear of a display cutout or side navigation bar, and turns
+ * optional data collection off.
  */
 @Composable
 internal fun PickerMapboxRenderer(
@@ -32,6 +40,10 @@ internal fun PickerMapboxRenderer(
     onMapTap: () -> Unit,
     bottomInset: Dp,
 ) {
+  // Mapbox's terms require the logo and attribution to stay visible: the map fills the screen, but
+  // they stay clear of side insets a parent hasn't applied already.
+  val creditsModifier =
+      Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
   val mapState = rememberMapState()
   val viewport = rememberMapViewportState {
     setCameraOptions {
@@ -62,7 +74,7 @@ internal fun PickerMapboxRenderer(
         viewport.easeTo(CameraOptions.Builder().center(point).build())
         true
       },
-      logo = { Logo(Modifier.padding(bottom = bottomInset)) },
+      logo = { Logo(creditsModifier.padding(bottom = bottomInset)) },
       attribution = {
         val consent = remember {
           MapAttributionScope.UserConsentState.Builder()
@@ -71,7 +83,7 @@ internal fun PickerMapboxRenderer(
               .build()
         }
         AttributionControl(consent, remember { MapAttributionScope.AttributionState() })
-        Attribution(Modifier.padding(bottom = bottomInset))
+        Attribution(creditsModifier.padding(bottom = bottomInset))
       },
   )
 }
