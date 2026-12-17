@@ -5,6 +5,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (Figma review fixes, #449).
 // Contributors: OpenAI Codex (username field and validation feedback, #451).
 // Contributors: Claude (Opus 5.5, Anthropic) (Figma review fixes, #451).
+// Contributors: OpenAI Codex (share profile sync feedback with My profile, #644).
 package com.polysocial.ui.profile
 
 import android.Manifest
@@ -267,26 +268,8 @@ fun EditProfileScreen(
               }
             }
             Spacer(Modifier.height(24.dp))
-            when (state.detailsSync) {
-              ProfileDetailsSync.Pending ->
-                  Text(
-                      stringResource(R.string.edit_profile_sync_pending),
-                      Modifier.testTag(EditProfileTags.SYNC).semantics {
-                        liveRegion = LiveRegionMode.Polite
-                      },
-                      color = Ink2,
-                      style = MaterialTheme.typography.bodyMedium,
-                  )
-              ProfileDetailsSync.Failed ->
-                  if (state.failure == null) {
-                    ErrorBanner(
-                        stringResource(R.string.edit_profile_save_failed),
-                        stringResource(R.string.edit_profile_sync_failed_body),
-                        false,
-                        EditProfileTags.SYNC,
-                    )
-                  }
-              ProfileDetailsSync.Idle -> Unit
+            if (state.failure == null || state.detailsSync == ProfileDetailsSync.Pending) {
+              ProfileDetailsSyncNotice(state.detailsSync, EditProfileTags.SYNC)
             }
             if (state.detailsSync != ProfileDetailsSync.Idle) Spacer(Modifier.height(16.dp))
             state.failure?.let {
@@ -351,5 +334,27 @@ private fun BioField(value: String, onChange: (String) -> Unit, enabled: Boolean
         color = Ink2,
         style = MaterialTheme.typography.bodySmall,
     )
+  }
+}
+
+/** Pending and failed details saves, shown in both the editor and its parent profile. */
+@Composable
+internal fun ProfileDetailsSyncNotice(sync: ProfileDetailsSync, tag: String) {
+  when (sync) {
+    ProfileDetailsSync.Pending ->
+        Text(
+            stringResource(R.string.edit_profile_sync_pending),
+            Modifier.testTag(tag).semantics { liveRegion = LiveRegionMode.Polite },
+            color = Ink2,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    ProfileDetailsSync.Failed ->
+        ErrorBanner(
+            stringResource(R.string.edit_profile_save_failed),
+            stringResource(R.string.edit_profile_sync_failed_body),
+            false,
+            tag,
+        )
+    ProfileDetailsSync.Idle -> Unit
   }
 }

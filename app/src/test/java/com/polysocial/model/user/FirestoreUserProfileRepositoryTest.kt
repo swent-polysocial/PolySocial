@@ -10,6 +10,7 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (the username read and kept in the public copy, #448).
 // Contributors: Claude (Opus 5.5, Anthropic) (a timeout is offline too, #527); Konstantinos
 // Perdikeas (directed, reviewed and owns it).
+// Contributors: OpenAI Codex (tested a failed receipt write and recovery failure, #644).
 package com.polysocial.model.user
 
 import com.google.android.gms.tasks.TaskCompletionSource
@@ -26,8 +27,10 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import java.io.IOException
 import java.time.Instant
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -59,6 +62,30 @@ class FirestoreUserProfileRepositoryTest {
     // The literal name, not the constant: it is the collection the Security Rules protect.
     every { db.collection("publicProfiles") } returns publicProfiles
     every { publicProfiles.document("u1") } returns publicRef
+  }
+
+  @Test
+  fun aReceiptWriteFailureDoesNotSubmitTheBatchAndReportsFailure() = runTest {
+    val receipts = mockk<ProfileDetailsReceiptStore>()
+    every { receipts.save(any()) } throws IOException("Device storage unavailable")
+    val queueing = FirestoreUserProfileRepository(receipts) { db }
+
+    assertEquals(
+        UpdateProfileResult.UnexpectedError,
+        queueing.saveDetails(profile.copy(year = "MA1"), profile),
+    )
+    assertEquals(ProfileDetailsSync.Failed, queueing.observeDetailsSync(profile.uid).first())
+    verify(exactly = 0) { db.batch() }
+  }
+
+  @Test
+  fun anUnreadableReceiptReportsFailureWithoutCheckingFirestore() = runTest {
+    val receipts = mockk<ProfileDetailsReceiptStore>()
+    every { receipts.read(profile.uid) } throws IOException("Device storage unavailable")
+    val queueing = FirestoreUserProfileRepository(receipts) { db }
+
+    assertEquals(ProfileDetailsSync.Failed, queueing.observeDetailsSync(profile.uid).first())
+    verify(exactly = 0) { db.collection(any()) }
   }
 
   /**

@@ -1,11 +1,14 @@
 // Contributors: Claude (Sonnet 5.5, Anthropic) (wrote these tests of the signed-in student's own
 // profile, #495).
+// Contributors: OpenAI Codex (verified queued-write feedback and refresh on rollback, #644).
 package com.polysocial.ui.profile
 
 import com.polysocial.model.auth.AuthUser
 import com.polysocial.model.auth.FakeAuthRepository
 import com.polysocial.model.user.FakeProfilePhotoRepository
 import com.polysocial.model.user.FakePublicProfileRepository
+import com.polysocial.model.user.FakeUserProfileRepository
+import com.polysocial.model.user.ProfileDetailsSync
 import com.polysocial.model.user.PublicProfile
 import com.polysocial.model.user.PublicProfileRepository
 import com.polysocial.model.user.PublicProfileResult
@@ -32,9 +35,10 @@ class MyProfileViewModelTest {
   private val profiles = FakePublicProfileRepository(mutableMapOf("me" to me))
 
   private val photos = FakeProfilePhotoRepository("me")
+  private val details = FakeUserProfileRepository()
 
   private fun viewModel(repository: PublicProfileRepository = profiles) =
-      MyProfileViewModel(auth, repository, photos)
+      MyProfileViewModel(auth, repository, photos, details)
 
   @Test
   fun startsLoading_thenShowsTheSignedInStudentsOwnPublicProfile() =
@@ -47,6 +51,26 @@ class MyProfileViewModelTest {
 
         assertEquals(StudentProfileUiState.Found(me), vm.uiState.value)
         assertEquals(listOf(listOf("me")), profiles.requestedUids)
+      }
+
+  @Test
+  fun aRejectedWriteRefreshesTheProfileAndShowsTheFailureOutsideTheEditor() =
+      runTest(main.dispatcher) {
+        details.detailsSync.value = ProfileDetailsSync.Pending
+        profiles.profiles["me"] = me.copy(year = "MA1")
+        val vm = viewModel()
+        vm.refresh()
+        runCurrent()
+
+        assertEquals(ProfileDetailsSync.Pending, vm.detailsSync.value)
+        assertEquals(StudentProfileUiState.Found(me.copy(year = "MA1")), vm.uiState.value)
+
+        profiles.profiles["me"] = me
+        details.detailsSync.value = ProfileDetailsSync.Failed
+        runCurrent()
+
+        assertEquals(ProfileDetailsSync.Failed, vm.detailsSync.value)
+        assertEquals(StudentProfileUiState.Found(me), vm.uiState.value)
       }
 
   @Test

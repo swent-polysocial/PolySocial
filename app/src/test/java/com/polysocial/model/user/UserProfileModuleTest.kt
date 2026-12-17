@@ -4,6 +4,7 @@
 // #109).
 // Contributors: Claude (wrote this test, #45; a stored profile without interests, #230; and
 // without a username, #448).
+// Contributors: OpenAI Codex (supplied the receipt store in repository binding tests, #644).
 package com.polysocial.model.user
 
 import com.google.android.gms.tasks.Tasks
@@ -54,7 +55,7 @@ class UserProfileModuleTest {
     every { previous.getTimestamp("createdAt") } returns null
     every { oldRef.get() } returns Tasks.forResult(previous)
     every { freshRef.get() } returns Tasks.forResult(missing)
-    val repository = UserProfileModule.userProfileRepository(Provider { current })
+    val repository = UserProfileModule.userProfileRepository(Provider { current }, mockk())
     assertEquals(ProfileResult.Found(previousProfile), repository.getProfile("previous-student"))
     current = fresh
     assertEquals(ProfileResult.NotFound, repository.getProfile("next-student"))
@@ -67,7 +68,8 @@ class UserProfileModuleTest {
   fun theApp_storesProfilesInFirestore() {
     val repository =
         UserProfileModule.userProfileRepository(
-            javax.inject.Provider { mockk<FirebaseFirestore>() }
+            javax.inject.Provider { mockk<FirebaseFirestore>() },
+            mockk(),
         )
 
     assertTrue(repository is FirestoreUserProfileRepository)

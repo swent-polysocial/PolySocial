@@ -9,6 +9,7 @@
 // Perdikeas (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) (the album's photo cache cleared with the session,
 // #424); Konstantinos Perdikeas (directed, reviewed and owns it).
+// Contributors: OpenAI Codex (clear profile sync receipts with the session, #644).
 package com.polysocial.model.firebase
 
 import com.google.firebase.FirebaseException
@@ -16,6 +17,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.polysocial.model.chat.PreferencesChatOutboxStore
 import com.polysocial.model.photo.PhotoCache
 import com.polysocial.model.user.CameraPhotoFile
+import com.polysocial.model.user.ProfileDetailsReceiptStore
 import com.polysocial.model.user.ProfilePhotoCache
 import java.io.IOException
 import javax.inject.Inject
@@ -89,14 +91,17 @@ class FirestoreSession(
       profilePhotoCache: ProfilePhotoCache,
       cameraPhoto: CameraPhotoFile,
       chatOutbox: PreferencesChatOutboxStore,
+      profileReceipts: ProfileDetailsReceiptStore,
   ) : this(
       localCachesCleaner(
           friendsCache,
           photoCache,
           profilePhotoCache,
           cameraPhoto,
-          chatOutbox::clear,
-      ),
+      ) {
+        chatOutbox.clear()
+        withContext(Dispatchers.IO) { profileReceipts.clear() }
+      },
       provider = { FirebaseFirestore.getInstance() },
   )
 

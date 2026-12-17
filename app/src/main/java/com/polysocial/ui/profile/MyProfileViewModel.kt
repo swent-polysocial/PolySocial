@@ -1,11 +1,14 @@
 // Contributors: Claude (Sonnet 5.5, Anthropic) (the signed-in student's own profile, #495).
+// Contributors: OpenAI Codex (refresh after queued profile edits settle, #644).
 package com.polysocial.ui.profile
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.polysocial.model.auth.AuthRepository
+import com.polysocial.model.user.ProfileDetailsSync
 import com.polysocial.model.user.ProfilePhotoRepository
 import com.polysocial.model.user.PublicProfileRepository
+import com.polysocial.model.user.UserProfileRepository
 import com.polysocial.model.user.getPublicProfileWithCache
 import com.polysocial.ui.common.ProfilePhotoLoader
 import com.polysocial.ui.common.ShownPhoto
@@ -35,11 +38,32 @@ constructor(
     private val auth: AuthRepository,
     private val profiles: PublicProfileRepository,
     photos: ProfilePhotoRepository,
+    details: UserProfileRepository,
 ) : ViewModel() {
   private val state = MutableStateFlow<StudentProfileUiState>(StudentProfileUiState.Loading)
   val uiState: StateFlow<StudentProfileUiState> = state.asStateFlow()
   private var read: Job? = null
   private val photoLoader = ProfilePhotoLoader(photos, viewModelScope)
+
+  private val sync = MutableStateFlow(ProfileDetailsSync.Idle)
+  val detailsSync = sync.asStateFlow()
+
+  init {
+    val uid = auth.currentUser()?.uid
+    if (uid != null) {
+      viewModelScope.launch {
+        details.observeDetailsSync(uid).collect { result ->
+          if (auth.currentUser()?.uid == uid) {
+            val wasPending = sync.value == ProfileDetailsSync.Pending
+            sync.value = result
+            if (wasPending && result != ProfileDetailsSync.Pending) refresh()
+          } else {
+            sync.value = ProfileDetailsSync.Idle
+          }
+        }
+      }
+    }
+  }
 
   /** The profile's photo, or null for the initials. */
   val photo: StateFlow<ShownPhoto?> = photoLoader.photo

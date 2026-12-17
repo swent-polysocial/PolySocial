@@ -1,4 +1,4 @@
-// Contributors: OpenAI Codex (field-level offline saves and sync results, #644).
+// Contributors: OpenAI Codex (field-level offline saves, recovery and sync results, #644).
 // Contributors: OpenAI Codex (preserve concurrent profile edits, #449).
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; profile visibility and bio for #446 under
 // Lucas Pinto Ricardo’s supervision and approval).
@@ -18,11 +18,23 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
-import com.google.firebase.firestore.Source
+import com.google.firebase.firestore.MetadataChanges
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 
 /** Firestore collection holding the private profiles, one document per Firebase Auth UID. */
 const val USERS_COLLECTION = "users"
@@ -43,14 +55,19 @@ internal const val USERNAME_FIELD = "username"
  * decides on an update. Edit Profile details use a field-level batch with the same guarantees for
  * both profile copies, and can wait for the server after being submitted offline.
  */
-class FirestoreUserProfileRepository(private val database: () -> FirebaseFirestore) :
-    UserProfileRepository {
+class FirestoreUserProfileRepository
+internal constructor(
+    private val receipts: ProfileDetailsReceiptStore?,
+    private val database: () -> FirebaseFirestore,
+) : UserProfileRepository {
+  constructor(database: () -> FirebaseFirestore) : this(null, database)
+
   constructor(db: FirebaseFirestore) : this({ db })
 
   private class DetailsSave(
       val uid: String,
       val client: FirebaseFirestore,
-      val status: ProfileDetailsSync,
+      val status: ProfileDetailsSync?,
   )
 
   private val detailsSave = MutableStateFlow<DetailsSave?>(null)
@@ -105,13 +122,58 @@ class FirestoreUserProfileRepository(private val database: () -> FirebaseFiresto
         else UpdateProfileResult.NotFound
       }
 
+  @OptIn(ExperimentalCoroutinesApi::class)
   override fun observeDetailsSync(uid: String) =
       detailsSave
-          .map { save ->
-            if (save?.uid == uid && isCurrentClient(save.client)) save.status
-            else ProfileDetailsSync.Idle
+          .flatMapLatest { save ->
+            if (save?.uid == uid && isCurrentClient(save.client)) {
+              flowOf(save.status ?: ProfileDetailsSync.Idle)
+            } else {
+              recoveredDetailsSync(uid)
+            }
           }
           .distinctUntilChanged()
+
+  /**
+   * Firestore keeps the batch after a restart. Confirm the receipt from a settled server snapshot.
+   */
+  private fun recoveredDetailsSync(uid: String) = flow {
+    val receipt = withContext(Dispatchers.IO) { receipts?.read(uid) }
+    if (receipt == null) {
+      emit(ProfileDetailsSync.Idle)
+    } else {
+      emit(ProfileDetailsSync.Pending)
+      val values = settledDetails(uid)
+      val confirmed = values != null && receipt.matches(values)
+      if (confirmed) withContext(Dispatchers.IO) { receipts?.clearIfCurrent(receipt) }
+      emit(if (confirmed) ProfileDetailsSync.Idle else ProfileDetailsSync.Failed)
+    }
+  }
+      .catch { failure ->
+        if (failure is CancellationException) throw failure
+        emit(ProfileDetailsSync.Failed)
+      }
+
+  private suspend fun settledDetails(uid: String): Map<String, Any>? =
+      callbackFlow<DocumentSnapshot> {
+            val client = db
+            val listener =
+                client.collection(USERS_COLLECTION).document(uid).addSnapshotListener(
+                    MetadataChanges.INCLUDE
+                ) { snapshot, failure ->
+                  when {
+                    !isCurrentClient(client) -> close()
+                    failure != null -> close(failure)
+                    snapshot != null &&
+                        !snapshot.metadata.isFromCache &&
+                        !snapshot.metadata.hasPendingWrites() -> trySend(snapshot)
+                    else -> Unit
+                  }
+                }
+            awaitClose { listener.remove() }
+          }
+          .firstOrNull()
+          ?.data
 
   private fun isCurrentClient(client: FirebaseFirestore): Boolean =
       try {
@@ -134,48 +196,69 @@ class FirestoreUserProfileRepository(private val database: () -> FirebaseFiresto
         val privateRef = client.collection(USERS_COLLECTION).document(profile.uid)
         val publicRef = client.collection(PUBLIC_PROFILES_COLLECTION).document(profile.uid)
         val previous = detailsSave.value
-        val pending = DetailsSave(profile.uid, client, ProfileDetailsSync.Pending)
+        val preparing = DetailsSave(profile.uid, client, status = null)
         if (
             (previous?.uid == profile.uid &&
                 previous.client === client &&
-                previous.status == ProfileDetailsSync.Pending) ||
-                !detailsSave.compareAndSet(previous, pending)
+                (previous.status == null || previous.status == ProfileDetailsSync.Pending)) ||
+                !detailsSave.compareAndSet(previous, preparing)
         ) {
           return@reportFailures UpdateProfileResult.UnexpectedError
         }
+        // Persist and hand off the write together even if the editor closes. Show Pending only
+        // once the receipt is durable and the batch has been submitted.
         val task =
-            try {
-              client
-                  .batch()
-                  .update(privateRef, changes)
-                  .update(publicRef, changes)
-                  .commit()
-                  .continueWithTask { batch ->
-                    if (batch.isSuccessful) Tasks.forResult(true)
-                    else repairLegacyProfile(client, publicRef, profile, original, batch.exception)
+            withContext(NonCancellable) {
+              var active = preparing
+              try {
+                val receipt = receipts?.let { store ->
+                  ProfileDetailsReceipt.create(profile.uid, changes).also {
+                    withContext(Dispatchers.IO) {
+                      check(isCurrentClient(client))
+                      store.save(it)
+                      if (!isCurrentClient(client)) {
+                        store.clearIfCurrent(it)
+                        error("Profile session changed before submission")
+                      }
+                    }
                   }
-            } catch (failure: Exception) {
-              detailsSave.compareAndSet(
-                  pending,
-                  DetailsSave(profile.uid, client, ProfileDetailsSync.Failed),
-              )
-              throw failure
+                }
+                check(isCurrentClient(client))
+                val batch =
+                    client.batch().update(privateRef, changes).update(publicRef, changes).commit()
+                val pending = DetailsSave(profile.uid, client, ProfileDetailsSync.Pending)
+                if (detailsSave.compareAndSet(preparing, pending)) active = pending
+                batch
+                    .continueWithTask { batch ->
+                      if (batch.isSuccessful) Tasks.forResult(true)
+                      else repairLegacyProfile(client, profile, original, batch.exception)
+                    }
+                    .addOnCompleteListener(Dispatchers.IO.asExecutor()) { completed ->
+                      val updated = completed.isSuccessful && completed.result
+                      try {
+                        if (updated && receipt != null) receipts.clearIfCurrent(receipt)
+                      } catch (_: Exception) {
+                        // A leftover receipt is checked against the server on the next visit.
+                      } finally {
+                        val status =
+                            if (updated) ProfileDetailsSync.Idle else ProfileDetailsSync.Failed
+                        detailsSave.compareAndSet(pending, DetailsSave(profile.uid, client, status))
+                      }
+                    }
+              } catch (failure: Exception) {
+                detailsSave.compareAndSet(
+                    active,
+                    DetailsSave(profile.uid, client, ProfileDetailsSync.Failed),
+                )
+                throw failure
+              }
             }
-        task.addOnCompleteListener { completed ->
-          val next =
-              if (completed.isSuccessful && completed.result) null
-              else DetailsSave(profile.uid, client, ProfileDetailsSync.Failed)
-          detailsSave.compareAndSet(pending, next)
-        }
         if (task.await()) UpdateProfileResult.Updated else UpdateProfileResult.NotFound
       }
 
-  /**
-   * An update of a missing public document can be denied by rules before its precondition fails.
-   */
+  /** A missing or stale public copy can cause the field-level batch to be refused. */
   private fun repairLegacyProfile(
       client: FirebaseFirestore,
-      publicRef: DocumentReference,
       profile: UserProfile,
       original: UserProfile,
       exception: Exception?,
@@ -183,25 +266,20 @@ class FirestoreUserProfileRepository(private val database: () -> FirebaseFiresto
     val failure = exception ?: IllegalStateException("Profile save cancelled")
     val code = (failure as? FirebaseFirestoreException)?.code
     if (
-        code != FirebaseFirestoreException.Code.NOT_FOUND &&
-            code != FirebaseFirestoreException.Code.PERMISSION_DENIED
+        !isCurrentClient(client) ||
+            (code != FirebaseFirestoreException.Code.NOT_FOUND &&
+                code != FirebaseFirestoreException.Code.PERMISSION_DENIED)
     ) {
       return Tasks.forException(failure)
     }
-
-    return publicRef.get(Source.SERVER).continueWithTask { read ->
-      if (!read.isSuccessful || read.result.exists()) Tasks.forException(failure)
-      else {
-        val editedDetails =
-            original.copy(
-                section = profile.section,
-                year = profile.year,
-                interests = profile.interests,
-                bio = profile.bio,
-            )
-        updateProfileTransaction(client, editedDetails, original)
-      }
-    }
+    val editedDetails =
+        original.copy(
+            section = profile.section,
+            year = profile.year,
+            interests = profile.interests,
+            bio = profile.bio,
+        )
+    return updateProfileTransaction(client, editedDetails, original)
   }
 
   private fun updateProfileTransaction(
