@@ -1,6 +1,7 @@
 // Contributors: Claude Opus 5.5 (wrote this fake for tests, #121; matched the real checks' order
 // after review; the attendee count, #131).
-// Contributors: Claude (Opus 5.5, Anthropic) (listing the attendees, #370; full events, #373).
+// Contributors: Claude (Opus 5.5, Anthropic) (listing the attendees, #370; full events, #373; a
+// cancel that stops for a group, #390); Ayoub Fechtane (directed, reviewed and owns it).
 package com.polysocial.model.registration
 
 import com.polysocial.model.event.isReadableEventId
@@ -35,6 +36,12 @@ class FakeRegistrationRepository(var currentUid: String? = "test-student") :
 
   /** When set, [cancel] returns this result instead of cancelling, like a failed write. */
   var cancelFailure: CancelRegistrationResult? = null
+
+  /**
+   * The events where the student is in a group, as their `groupMembers` marker says: a cancel
+   * `unlessInAGroup` returns [CancelRegistrationResult.InGroup] there and deletes nothing.
+   */
+  val inGroupEventIds = mutableSetOf<String>()
 
   /**
    * When true, [observeMyRegistrations] emits [MyRegistrationsResult.Error], like a failed query.
@@ -74,12 +81,16 @@ class FakeRegistrationRepository(var currentUid: String? = "test-student") :
     return RegisterResult.Registered
   }
 
-  override suspend fun cancel(eventId: String): CancelRegistrationResult {
+  override suspend fun cancel(
+      eventId: String,
+      unlessInAGroup: Boolean,
+  ): CancelRegistrationResult {
     if (!isReadableEventId(eventId)) return CancelRegistrationResult.Cancelled
     val uid = currentUid ?: return CancelRegistrationResult.NotSignedIn
     cancelFailure?.let {
       return it
     }
+    if (unlessInAGroup && eventId in inGroupEventIds) return CancelRegistrationResult.InGroup
     attendees.value += eventId to (attendeesOf(eventId) - uid)
     return CancelRegistrationResult.Cancelled
   }

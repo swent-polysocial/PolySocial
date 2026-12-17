@@ -102,10 +102,13 @@ class EventDetailAttendanceTest {
           return registrations.register(eventId)
         }
 
-        override suspend fun cancel(eventId: String): CancelRegistrationResult {
+        override suspend fun cancel(
+            eventId: String,
+            unlessInAGroup: Boolean,
+        ): CancelRegistrationResult {
           calls += "cancel"
           gate.await()
-          return registrations.cancel(eventId)
+          return registrations.cancel(eventId, unlessInAGroup)
         }
       }
 

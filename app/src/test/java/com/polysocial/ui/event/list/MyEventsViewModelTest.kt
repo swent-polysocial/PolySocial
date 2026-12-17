@@ -1,5 +1,8 @@
 // Contributors: OpenAI Codex (GPT-6.2 Sol, high; consolidated shared Kotlin test helpers, #502).
 // Contributors: Claude Opus 5.5 (medium) (wrote these tests, #204).
+// Contributors: Claude (Opus 5.5, Anthropic) (removing despite a leftover group marker, #390);
+// Ayoub
+// Fechtane (directed, reviewed and owns it).
 // Contributors: Claude (Opus 5.5, Anthropic) tested private events in My events (split, count,
 // partial failures, Retry, loading and timeout), #320.
 // Contributors: Claude (Opus 5.5, Anthropic) (no count while an event is missing, #378); Ayoub
@@ -208,6 +211,24 @@ class MyEventsViewModelTest {
   }
 
   @Test
+  fun aDeletedEventWhoseGroupMarkerRemains_isStillRemoved() {
+    // Deleting an event keeps its groupMembers markers (#390): removing it can't check for a group.
+    choose(tomorrow, inTwoMonths)
+    registrations.inGroupEventIds += tomorrow.id
+    val viewModel = createViewModel()
+    fakeEvents.remove(tomorrow.id)
+    runPending()
+    assertEquals(listOf(tomorrow.id), viewModel.events.unavailableIds)
+
+    viewModel.remove(tomorrow.id)
+    runPending()
+
+    assertEquals(emptySet<String>(), registrations.attendeesOf(tomorrow.id))
+    assertEquals(emptyList<String>(), viewModel.events.unavailableIds)
+    assertNull(viewModel.state.value.message)
+  }
+
+  @Test
   fun removingOffline_keepsTheRow_andSaysWhy() {
     choose(tomorrow)
     fakeEvents.deniedIds += tomorrow.id
@@ -260,7 +281,10 @@ class MyEventsViewModelTest {
     var cancels = 0
     val slowCancel =
         object : RegistrationRepository by registrations {
-          override suspend fun cancel(eventId: String): CancelRegistrationResult {
+          override suspend fun cancel(
+              eventId: String,
+              unlessInAGroup: Boolean,
+          ): CancelRegistrationResult {
             cancels++
             return answer.await()
           }

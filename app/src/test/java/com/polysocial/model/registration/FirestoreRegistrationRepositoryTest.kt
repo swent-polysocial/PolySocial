@@ -5,6 +5,8 @@
 // Contributors: Claude (Opus 5.5, Anthropic) (cancelling deletes the check-in, #467).
 // Contributors: Claude (Opus 5.5, Anthropic) (waiting out the cancel rate limit, #414); Ayoub
 // Fechtane (directed, reviewed and owns it).
+// Contributors: Claude (Opus 5.5, Anthropic) (the group check in each cancel transaction, #390);
+// Ayoub Fechtane (directed, reviewed and owns it).
 package com.polysocial.model.registration
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -41,6 +43,7 @@ import com.polysocial.model.event.ATTENDEE_COUNT_FIELD
 import com.polysocial.model.event.EVENTS_COLLECTION
 import com.polysocial.model.event.toFirestoreMap
 import com.polysocial.model.event.validEvent
+import com.polysocial.model.group.GROUP_MEMBERS_COLLECTION
 import com.polysocial.model.network.snapshotNetworkMonitor
 import io.mockk.every
 import io.mockk.mockk
@@ -451,6 +454,63 @@ class FirestoreRegistrationRepositoryTest {
     )
     verify(exactly = 2) { transaction.update(event, ATTENDEE_COUNT_FIELD, any()) }
     assertEquals(-1L, countIncrement())
+  }
+
+  /** The student's `groupMembers` marker for the event, read in turn as [present] says. */
+  private fun stubGroupMarker(vararg present: Boolean): DocumentReference {
+    val markers = mockk<CollectionReference>()
+    val marker = mockk<DocumentReference>()
+    every { event.collection(GROUP_MEMBERS_COLLECTION) } returns markers
+    every { markers.document("student") } returns marker
+    every { transaction.get(marker) } returnsMany present.map { snapshot(it) }
+    return marker
+  }
+
+  @Test
+  fun cancel_unlessInAGroup_whileInAGroup_deletesNothing_andSaysSo() = runTest {
+    val marker = stubGroupMarker(true)
+
+    assertEquals(
+        CancelRegistrationResult.InGroup,
+        repository.cancel("event-1", unlessInAGroup = true),
+    )
+
+    verify(exactly = 1) { transaction.get(marker) }
+    verify(exactly = 0) { transaction.delete(any()) }
+    verify(exactly = 0) { transaction.update(any(), any<String>(), any()) }
+  }
+
+  @Test
+  fun cancel_unlessInAGroup_outsideAGroup_readsTheMarkerInTheTransaction_andCancels() = runTest {
+    val marker = stubGroupMarker(false)
+
+    assertEquals(
+        CancelRegistrationResult.Cancelled,
+        repository.cancel("event-1", unlessInAGroup = true),
+    )
+
+    verify(exactly = 1) { transaction.get(marker) }
+    verify(exactly = 1) { transaction.delete(attendee) }
+    assertEquals(-1L, countIncrement())
+  }
+
+  @Test
+  fun cancel_unlessInAGroup_aGroupJoinedDuringTheRateLimitWait_stopsTheRetry() = runTest {
+    // Not in a group for the counted cancel and its fallback, both refused within #414's limit,
+    // then joined from another device while waiting it out.
+    stubRegistrationMade(secondsAgo = 2)
+    refuseBothCancels()
+    val marker = stubGroupMarker(false, false, true)
+
+    assertEquals(
+        CancelRegistrationResult.InGroup,
+        repository.cancel("event-1", unlessInAGroup = true),
+    )
+
+    assertEquals(3_500L, testScheduler.currentTime)
+    verify(exactly = 3) { transaction.get(marker) }
+    // Only the two refused transactions wrote; the retry, in a group, wrote nothing.
+    verify(exactly = 2) { transaction.delete(attendee) }
   }
 
   @Test
