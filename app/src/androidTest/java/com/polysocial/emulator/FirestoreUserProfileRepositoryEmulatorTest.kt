@@ -35,12 +35,11 @@ import com.polysocial.model.user.UpdateProfileResult
 import com.polysocial.model.user.UserProfile
 import java.time.Instant
 import kotlinx.coroutines.async
-import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -297,54 +296,63 @@ class FirestoreUserProfileRepositoryEmulatorTest {
     val receipts = receiptStore()
     val writer = FirestoreUserProfileRepository(receipts) { emulator.firestore }
     try {
-      withTimeout(30_000) {
-        emulator.firestore.disableNetwork().await()
-        val queued = async { writer.saveDetails(original.copy(year = "MA1"), original) }
-        // Confirm that both the record and the local write exist before reconnecting.
-        awaitQueuedYear(original.uid)
-        assertEquals(
-            UpdateProfileResult.UnexpectedError,
-            writer.saveDetails(original.copy(section = "EL"), original),
-        )
-        val reopened = FirestoreUserProfileRepository(receipts) { emulator.firestore }
-        assertEquals(ProfileDetailsSync.Pending, reopened.observeDetailsSync(original.uid).first())
+      emulator.firestore.disableNetwork().await()
+      val queued = async { writer.saveDetails(original.copy(year = "MA1"), original) }
+      // This status is published after the receipt is durable and Firestore accepts the local
+      // write.
+      awaitStep("the offline save to enter Pending") {
+        writer.observeDetailsSync(original.uid).first { it == ProfileDetailsSync.Pending }
+      }
+      assertNotNull(receipts.read(original.uid))
+      assertEquals(
+          UpdateProfileResult.UnexpectedError,
+          writer.saveDetails(original.copy(section = "EL"), original),
+      )
+      val reopened = FirestoreUserProfileRepository(receipts) { emulator.firestore }
+      assertEquals(
+          ProfileDetailsSync.Pending,
+          awaitStep("the reopened repository to load the pending receipt") {
+            reopened.observeDetailsSync(original.uid).first()
+          },
+      )
 
-        emulator.createAsAdmin("deletedAccounts", original.uid, emptyMap())
-        emulator.firestore.enableNetwork().await()
-        assertEquals(UpdateProfileResult.UnexpectedError, queued.await())
+      emulator.createAsAdmin("deletedAccounts", original.uid, emptyMap())
+      emulator.firestore.enableNetwork().await()
+      assertEquals(
+          UpdateProfileResult.UnexpectedError,
+          awaitStep("Firestore to reject the queued write") { queued.await() },
+      )
+      awaitStep("the original repository to show the rejection") {
         writer.observeDetailsSync(original.uid).first { it == ProfileDetailsSync.Failed }
+      }
 
-        // The rejected batch leaves the original private and public values on the server.
-        emulator.deleteAsAdmin("deletedAccounts", original.uid)
-        val publicDoc =
-            emulator.firestore.collection(PUBLIC_PROFILES_COLLECTION).document(original.uid)
-        for (ref in listOf(document(original.uid), publicDoc)) {
-          assertEquals("BA3", ref.get(Source.SERVER).await().getString("year"))
-        }
+      // The rejected batch leaves the original private and public values on the server.
+      emulator.deleteAsAdmin("deletedAccounts", original.uid)
+      val publicDoc =
+          emulator.firestore.collection(PUBLIC_PROFILES_COLLECTION).document(original.uid)
+      for (ref in listOf(document(original.uid), publicDoc)) {
         assertEquals(
-            ProfileDetailsSync.Failed,
-            reopened.observeDetailsSync(original.uid).first { it != ProfileDetailsSync.Pending },
+            "BA3",
+            awaitStep("the original year to be readable from the server") {
+                  ref.get(Source.SERVER).await()
+                }
+                .getString("year"),
         )
       }
+      assertEquals(
+          ProfileDetailsSync.Failed,
+          awaitStep("the reopened repository to detect the rejected save") {
+            reopened.observeDetailsSync(original.uid).first { it != ProfileDetailsSync.Pending }
+          },
+      )
     } finally {
       emulator.firestore.enableNetwork().await()
       receipts.clear()
     }
   }
 
-  @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-  private suspend fun awaitQueuedYear(uid: String) {
-    callbackFlow<Unit> {
-          val listener =
-              document(uid).addSnapshotListener { value, failure ->
-                if (failure != null) close(failure)
-                else if (value?.getString("year") == "MA1" && value.metadata.hasPendingWrites())
-                    trySend(Unit)
-              }
-          awaitClose { listener.remove() }
-        }
-        .first()
-  }
+  private suspend fun <T : Any> awaitStep(description: String, step: suspend () -> T): T =
+      checkNotNull(withTimeoutOrNull(30_000) { step() }) { "Timed out waiting for $description" }
 
   @Test
   fun reopeningAfterAcknowledgementVerifiesAndClearsTheReceipt() = runBlocking {
