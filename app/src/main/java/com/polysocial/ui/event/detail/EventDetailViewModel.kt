@@ -1395,8 +1395,11 @@ constructor(
    * through.
    *
    * [leftGroupId], the group just left, may still show until the live read catches up: it doesn't
-   * stop the cancellation until the read has shown the student in no group. Showing again after
-   * that, it was rejoined, and stops it like any other group.
+   * stop the cancellation until a read from the server has confirmed the student is in no group
+   * ([EventDetailUiState.Loaded.groupConfirmed]). Showing again after that, it was rejoined, and
+   * stops it like any other group. A failed read or an empty cache confirms nothing, so the group
+   * showing again after one is still the stale snapshot. A rejoin before the server ever confirmed
+   * the leave can't be told from that snapshot, so it doesn't stop the cancellation.
    */
   private suspend fun cancelUnlessInAGroup(leftGroupId: String?): CancelRegistrationResult? {
     var leftGroupGone = leftGroupId == null
@@ -1406,7 +1409,7 @@ constructor(
                 .filter { state ->
                   val loaded = state as? EventDetailUiState.Loaded
                   val group = loaded?.yourGroup
-                  if (loaded != null && group == null) leftGroupGone = true
+                  if (loaded != null && group == null && loaded.groupConfirmed) leftGroupGone = true
                   group != null && (group.groupId != leftGroupId || leftGroupGone)
                 }
                 .map { null },

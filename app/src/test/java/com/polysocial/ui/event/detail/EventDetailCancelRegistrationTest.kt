@@ -5,8 +5,9 @@
 // offline vs network-error cancel-registration reason tests, #659).
 // Contributors: Claude (Opus 5.5, Anthropic) (the sheet outside a group, which cancels and reports
 // its failures itself, #390; a group joined while the sheet shows, and the Snackbar's Retry after
-// rejoining one, and a group joined, or the one just left rejoined, while the cancellation waits,
-// after Mehdi's reviews); Ayoub Fechtane (directed, reviewed and owns it).
+// rejoining one, and a group joined, or the one just left rejoined after the server confirmed the
+// leave, while the cancellation waits, after Mehdi's reviews); Ayoub Fechtane (directed, reviewed
+// and owns it).
 package com.polysocial.ui.event.detail
 
 import androidx.lifecycle.SavedStateHandle
@@ -253,6 +254,38 @@ class EventDetailCancelRegistrationTest {
     assertEquals(left.id, vm.loaded.yourGroup?.groupId)
     assertEquals(setOf(ME), registrations.attendeesOf(EVENT))
     assertEquals(Attendance.GOING, vm.loaded.attendance)
+  }
+
+  @Test
+  fun theGroupJustLeft_showingAgainAfterAFailedRead_isStale_andDoesNotStopIt() = runTest {
+    val group = groups.seedGroup(EVENT, listOf("lea", ME))
+    val reads = MutableSharedFlow<MyGroupResult>(replay = 1)
+    reads.tryEmit(MyGroupResult.Success(group, fromCache = false))
+    val gate = CompletableDeferred<Unit>()
+    val vm =
+        open(
+            object : GroupRepository by groups {
+              override fun observeMyGroup(eventId: String) = reads
+            },
+            registrationRepository = gatedRegistrations(gate),
+        )
+    vm.onCancelRegistration()
+    vm.onConfirmCancelRegistration()
+    runCurrent()
+
+    // Left, but the read fails (no confirmed absence), then shows the old snapshot again.
+    reads.emit(MyGroupResult.NetworkError)
+    runCurrent()
+    assertNull(vm.loaded.yourGroup)
+    reads.emit(MyGroupResult.Success(group, fromCache = false))
+    runCurrent()
+    gate.complete(Unit)
+    runCurrent()
+
+    // Not taken for a rejoin: the cancellation goes through without asking again.
+    assertEquals(CancelRegistrationState.Hidden, vm.registrationSheet.value)
+    assertEquals(Attendance.NOT_GOING, vm.loaded.attendance)
+    assertEquals(emptySet<String>(), registrations.attendeesOf(EVENT))
   }
 
   @Test
